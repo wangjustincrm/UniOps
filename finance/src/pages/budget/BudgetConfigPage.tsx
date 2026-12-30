@@ -7,7 +7,7 @@ import {
   Calendar, Plus, X, Search, Pencil, Trash2, Building2,
   Wallet, Upload, Download,
 } from 'lucide-react'
-import { ActionMessage, SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { useConfirmDialog, ActionMessage, SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Badge, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { canOpenBudgetConfig } from '@/lib/budgetConfigAccess'
 import { epmsApi, mdmApi, budgetApi, budgetUpload, EPMS_URL, encodeSession } from '@/lib/api'
@@ -141,15 +141,13 @@ function FiscalYearsEditor({
               className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-subtle pl-3 pr-1 py-1 text-xs font-medium text-fg-secondary"
             >
               FY {y}
-              <Button variant="danger-ghost" size="icon-xs"
+              <IconButton variant="danger-ghost" size="icon-xs"
                 type="button"
                 onClick={() => onRemove(y)}
                 className="ml-0.5"
-                aria-label={`Remove FY ${y}`}
-                title={`Remove FY ${y}`}
-              >
-                <X className="h-3 w-3" />
-              </Button>
+                label={`Remove FY ${y}`}
+                icon={<X className="h-3 w-3" />}
+              />
             </span>
           ))}
         </div>
@@ -279,7 +277,7 @@ function CompanyConfigSection() {
       <SectionCard
         icon={Gauge}
         title="Budget Alert Thresholds"
-        description="Colours the Budget Dashboard alerts, and sets the levels for the budget alert emails (switched on in Portal → Admin → Notification Settings → Budget Threshold Alerts)."
+        description="Colors the Budget Dashboard alerts, and sets the levels for the budget alert emails (switched on in Portal → Admin → Notification Settings → Budget Threshold Alerts)."
       >
         <div className="flex flex-col gap-3 max-w-2xl">
           {[
@@ -334,7 +332,7 @@ function CompanyConfigSection() {
           {[
             {
               v: 'fm_gm_opm' as const, label: 'Finance Manager + GM/OPM',
-              desc: 'Two sequential approvals required. Finance Manager verifies the budget impact; GM or OPM authorises the overspend.',
+              desc: 'Two sequential approvals required. Finance Manager verifies the budget impact; GM or OPM authorizes the overspend.',
             },
             {
               v: 'fm_only' as const, label: 'Finance Manager only',
@@ -747,7 +745,7 @@ function CostCentersSection() {
   const [search, setSearch] = useState('')
   const [filterDeptId, setFilterDeptId] = useState('')
   const [mode, setMode] = useState<'none' | 'add' | { edit: string }>('none')
-  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
+  const confirmDlg = useConfirmDialog()
   const [error, setError] = useState('')
 
   const filtered = ccs.filter((cc) => {
@@ -783,6 +781,13 @@ function CostCentersSection() {
     mutationFn: (id: string) => mdmApi.delete(`/cost-centers/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['portal-cost-centers'] }),
     onError: (e: any) => setError(e.message),
+  })
+  // A failure shows in the banner above the table, as before.
+  const askDelete = (cc: (typeof ccs)[number]) => confirmDlg.ask({
+    title: 'Delete Cost Center', tone: 'danger',
+    message: `Delete cost center ${cc.code} — ${cc.name}?`,
+    confirmLabel: 'Delete',
+    onConfirm: () => deleteMut.mutate(cc.id),
   })
 
   return (
@@ -897,17 +902,10 @@ function CostCentersSection() {
                     </Td>
                     <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
                       <TableActions align="end" className="gap-1">
-                        {deleteConfirm === cc.id ? (
-                          <>
-                            <Button aria-label="Confirm delete" variant="subtle" size="icon-xs" onClick={() => { deleteMut.mutate(cc.id); setDeleteConfirm(null) }} className="text-danger-fg hover:bg-danger-soft"><Check className="h-3.5 w-3.5" /></Button>
-                            <Button aria-label="Cancel delete" variant="subtle" size="icon-xs" onClick={() => setDeleteConfirm(null)}><X className="h-3.5 w-3.5" /></Button>
-                          </>
-                        ) : (
-                          <>
-                            <Button aria-label="Edit" variant="subtle" size="icon-xs" onClick={() => { setError(''); setMode({ edit: cc.id }); setDeleteConfirm(null) }}><Pencil className="h-3.5 w-3.5" /></Button>
-                            <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" onClick={() => { setDeleteConfirm(cc.id); setMode('none') }}><Trash2 className="h-3.5 w-3.5" /></Button>
-                          </>
-                        )}
+                        
+                            <IconButton label="Edit" variant="subtle" size="icon-xs" onClick={() => { setError(''); setMode({ edit: cc.id }) }} icon={<Pencil className="h-3.5 w-3.5" />} />
+                            <IconButton variant="danger-ghost" size="icon-xs" label="Delete" onClick={() => { setMode('none'); askDelete(cc) }} icon={<Trash2 className="h-3.5 w-3.5" />} />
+                          
                       </TableActions>
                     </Td>
                   </Tr>
@@ -921,6 +919,7 @@ function CostCentersSection() {
           {filtered.length} of {ccs.length} cost center{ccs.length !== 1 ? 's' : ''}
         </div>
       </div>
+      {confirmDlg.dialog}
     </Card>
   )
 }
@@ -953,7 +952,7 @@ function CcForm({
     <div className="mb-4 rounded-lg border border-primary-200 bg-primary-50 p-4">
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-sm font-semibold text-fg">{title}</h3>
-        <Button aria-label="Close" variant="subtle" size="icon-xs" onClick={onCancel}><X className="h-4 w-4" /></Button>
+        <IconButton label="Close" variant="subtle" size="icon-xs" onClick={onCancel} icon={<X className="h-4 w-4" />} />
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5">

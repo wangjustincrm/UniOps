@@ -55,7 +55,7 @@ const { default: HealthPage } = await import('./HealthPage')
 const { InboxRedirect } = await import('@/app/InboxRedirect')
 
 function Where() { return <p>at {useLocation().pathname}</p> }
-function renderAt(path: string, el: React.ReactNode, keys = ['sales.read', 'sales.config']) {
+function renderAt(path: string, el: React.ReactNode, keys = ['sales.read', 'sales.config', 'sales.operations.read']) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(<QueryClientProvider client={qc}><ToastProvider><PermissionProvider can={(k) => keys.includes(k)}>
     <MemoryRouter initialEntries={[path]}><RouterOpenRecord><Routes>
@@ -80,6 +80,27 @@ describe('Home → Needs attention (FR-OB-52b)', () => {
     expect(takeViewRequest('orders')).toEqual({ name: 'On Hold', state: { filters: [{ field: 'order_state', op: 'eq', value: 'On Hold' }] } })
     expect(screen.queryByRole('table', { name: 'Last runs' })).toBeNull()  // moved to the Health page
   })
+
+  // The health and the files are the technical pages' (user 2026-12-23): the operator sees them, the viewer does not.
+  const withFiles: DashboardRead = { ...dashboard, cards: [...dashboard.cards, { key: 'failed_files', label: 'Failed files', count: 3, parts: [],
+    link: { page: '/documents', resource: 'documents', filters: [] } }] }
+  it('with sales.operations.read: the health, its page and the Failed files card', async () => {
+    h.dash.mockResolvedValue(withFiles)
+    renderAt('/home', <NeedsAttention />, ['sales.read', 'sales.operations.read'])
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Health' })).toHaveTextContent('FAILED1 critical, 2 warnings'))
+    expect(screen.getByRole('button', { name: 'Open the health page' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Failed files\s*3/ })).toBeInTheDocument()
+    expect(h.health).toHaveBeenCalled()
+  })
+  it('without it: the order cards only — no health asked for, no health page, no Failed files', async () => {
+    h.dash.mockResolvedValue(withFiles)
+    renderAt('/home', <NeedsAttention />, ['sales.read', 'sales.customer.read', 'sales.settle'])
+    expect(await screen.findByRole('button', { name: /On Hold\s*4/ })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Health' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Open the health page' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Failed files/ })).toBeNull()
+    expect(h.health).not.toHaveBeenCalled()
+  })
 })
 
 describe('Health (FR-OB-52a)', () => {
@@ -98,6 +119,23 @@ describe('Health (FR-OB-52a)', () => {
     fireEvent.click(within(row).getByRole('button', { name: 'Open' }))
     expect(await screen.findByText('at /config/connections')).toBeInTheDocument()
     expect(takeOpenRequest('/config/connections')).toEqual({ id: 7 })
+  })
+
+  it('without sales.config (the operator): no way into Connections or the notification rules; the rest opens', async () => {
+    renderAt('/health', <HealthPage />, ['sales.read', 'sales.operations.read'])
+    const checks = await screen.findByRole('table', { name: 'Health checks' })
+    expect(within(within(checks).getByText('Connection radiant').closest('tr')!).queryByRole('button', { name: 'Open' })).toBeNull()
+    expect(within(within(checks).getByText('Failed inbound files').closest('tr')!).getByRole('button', { name: 'Open' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Open the notification rules' })).toBeNull()
+    const jobs = screen.getByRole('table', { name: 'Scheduled jobs' })
+    expect(within(jobs).queryByRole('button', { name: 'radiant' })).toBeNull()
+    expect(within(jobs).getByText('radiant')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Scheduler' })).queryByRole('button', { name: 'Open Connections' })).toBeNull()
+  })
+  it('with sales.config: both open', async () => {
+    renderAt('/health', <HealthPage />)
+    expect(await screen.findByRole('button', { name: 'Open the notification rules' })).toBeInTheDocument()
+    expect(within(screen.getByRole('table', { name: 'Scheduled jobs' })).getByRole('button', { name: 'radiant' })).toBeInTheDocument()
   })
 
   it('the failed-inbound card opens the documents with its filters', async () => {

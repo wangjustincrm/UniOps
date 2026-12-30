@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { AlertTriangle, Plus } from 'lucide-react'
 
 import { useRolePermissions } from '@/hooks/useConfig'
@@ -7,7 +8,7 @@ import type { VendorCredit } from '@/services/vendorCredits'
 import { useAuthStore } from '@/stores/auth.store'
 import { canApproveVendorCredit } from '@/lib/documentActions'
 import { formatAmount, formatDate } from '@/lib/utils'
-import { Alert, Button, Modal, Pagination, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useSort, Badge, ClampText, TableActions, TableScroll, errorText } from '@uniops/shell'
+import { RowAction, PageTitle, PageDescription, Alert, Button, Modal, Pagination, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useSort, Badge, ClampText, TableActions, TableScroll, errorText, SearchInput } from '@uniops/shell'
 
 type CreditSortKey =
   | 'credit_number' | 'vendor_name' | 'vendor_credit_number' | 'credit_date'
@@ -26,8 +27,18 @@ const TABS = [
 // Screen money format, "CA$1,234.00" (was "CAD 1,234.00"; ISS-0307).
 const fmt = (v: string, ccy: string) => formatAmount(Number(v), ccy)
 
+type TabKey = (typeof TABS)[number]['key']
+const isTab = (k: string | null): k is TabKey => TABS.some((t) => t.key === k)
+
 export function VendorCreditsPage() {
-  const [tab, setTab] = useState<(typeof TABS)[number]['key']>('pending_review')
+  // ?tab=available opens that tab (a link to it opened Pending Review, ISS-0455 A6).
+  const [searchParams] = useSearchParams()
+  const linkedTab = searchParams.get('tab')
+  const [tab, setTab] = useState<TabKey>(isTab(linkedTab) ? linkedTab : 'pending_review')
+  // One box for a vendor or a credit number, read by finance-api so it
+  // searches every page, not just the one shown (ISS-0455 A6).
+  const [search, setSearch] = useState('')
+  const [q, setQ] = useState('')
   const [noteFor, setNoteFor] = useState<{ credit: VendorCredit; action: 'reject' | 'void' } | null>(null)
   const [note, setNote] = useState('')
   const [showManual, setShowManual] = useState(false)
@@ -43,7 +54,11 @@ export function VendorCreditsPage() {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [sort, onSort] = useSort<CreditSortKey>(null, () => setPage(1))
-  const { data, isLoading } = useVendorCredits(tab, { page, pageSize, ...sortParams(sort) })
+  useEffect(() => {
+    const t = setTimeout(() => { setQ(search.trim()); setPage(1) }, 300)
+    return () => clearTimeout(t)
+  }, [search])
+  const { data, isLoading } = useVendorCredits(tab, { page, pageSize, ...sortParams(sort), ...(q ? { q } : {}) })
   const total = data?.total ?? 0
   // A review can move the last row of the last page to another tab.
   useEffect(() => {
@@ -78,10 +93,10 @@ export function VendorCreditsPage() {
     <div>
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold text-fg">Vendor Credits</h1>
-          <p className="mt-1 text-sm text-fg-muted">
+          <PageTitle>Vendor Credits</PageTitle>
+          <PageDescription>
             Credit notes received from vendors. Approved credits are netted off the next payment to that vendor.
-          </p>
+          </PageDescription>
         </div>
         <Button size="md" onClick={() => setShowManual(true)}
                 title="For a credit the vendor confirmed by email but will not issue a credit note for"
@@ -91,8 +106,11 @@ export function VendorCreditsPage() {
         </Button>
       </div>
 
-      <div className="mt-4">
+      <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
         <Tabs items={TABS.map((t) => ({ key: t.key, label: t.label }))} value={tab} onChange={(k) => { setTab(k as typeof tab); setPage(1) }} />
+        <SearchInput className="w-full max-w-xs" placeholder="Search vendor or credit number…"
+          aria-label="Search vendor or credit number" inputSize="sm"
+          value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch('')} />
       </div>
 
       {approveError && !openCredit && (
@@ -105,7 +123,7 @@ export function VendorCreditsPage() {
       {isLoading ? (
         <p className="mt-6 text-sm text-fg-muted">Loading…</p>
       ) : rows.length === 0 ? (
-        <p className="mt-6 text-sm text-fg-muted">No credits in this state.</p>
+        <p className="mt-6 text-sm text-fg-muted">{q ? 'No credits in this state match the search.' : 'No credits in this state.'}</p>
       ) : (
         // ISS-0322: scrolls sideways only on a narrow window; the actions stay pinned
         <TableScroll scroll="x" bare className="mt-4">
@@ -154,35 +172,29 @@ export function VendorCreditsPage() {
                   {/* A manual credit's evidence is the attached email, so it is
                       reviewed in the drawer where that file can be opened. */}
                   {canManage && c.status === 'pending_review' && c.source === 'manual' && (
-                    <Button variant="outline" size="xs"
-                     
-                      onClick={() => { review.reset(); setOpenId(c.id) }}>
-                      Review
-                    </Button>
+                    <RowAction action="view" onClick={() => { review.reset(); setOpenId(c.id) }}>Review</RowAction>
                   )}
                   {canManage && c.status === 'pending_review' && c.source !== 'manual' && (
                     <>
                       {/* ISS-0239: not offered to the person who recorded it. */}
                       {canApproveVendorCredit(c, user ?? {}, canManage) && (
-                        <Button variant="success" size="xs"
+                        <RowAction action="approve"
                           disabled={review.isPending}
                           onClick={() => review.mutate({ id: c.id, action: 'approve' })}>
                           Approve
-                        </Button>
+                        </RowAction>
                       )}
-                      <Button variant="danger-outline" size="xs"
-                       
+                      <RowAction action="reject"
                         onClick={() => { review.reset(); setNoteFor({ credit: c, action: 'reject' }); setNote('') }}>
                         Reject
-                      </Button>
+                      </RowAction>
                     </>
                   )}
                   {canManage && c.status === 'available' && Number(c.applied_amount) === 0 && (
-                    <Button variant="secondary" size="xs"
-                     
+                    <RowAction action="void"
                       onClick={() => { review.reset(); setNoteFor({ credit: c, action: 'void' }); setNote('') }}>
                       Void
-                    </Button>
+                    </RowAction>
                   )}
                   </TableActions>
                 </Td>

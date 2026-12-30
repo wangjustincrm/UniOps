@@ -1,4 +1,4 @@
-import { Badge, type BadgeTone } from '@uniops/shell'
+import { Badge, type BadgeTone, humanizeCode } from '@uniops/shell'
 
 // Generic Badge lives in @uniops/shell; re-export for convenience.
 export { Badge }
@@ -28,15 +28,12 @@ const STATUS_CONFIG: Record<string, { label: string; variant: BadgeVariant }> = 
   used:        { label: 'Used',        variant: 'success' },
 }
 
-function titleCase(status: string): string {
-  return status.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
-}
 
 export function StatusBadge({ status, label }: { status: string; label?: string }) {
   const config = STATUS_CONFIG[status]
   return (
     <Badge variant={config?.variant ?? 'neutral'} dot>
-      {label ?? config?.label ?? titleCase(status)}
+      {label ?? config?.label ?? humanizeCode(status)}
     </Badge>
   )
 }

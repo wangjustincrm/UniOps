@@ -14,9 +14,11 @@
 // leaf-only buckets (CR->raw, CP->packaging-material) that table doesn't
 // need server-side (those codes never own a BOM, so the backend never
 // classifies them) but the design spec's 5-value badge legend calls for.
-import { Badge, type BadgeTone } from '@uniops/shell'
+import { createStatusBadge, type BadgeTone } from '@uniops/shell'
 
-export type ForecastVersionStatus = 'draft' | 'confirmed' | 'superseded'
+// `released` is an MPS run in force: the version picker calls it "Active",
+// and so does the badge (ISS-0452, Cassie 23/12).
+export type ForecastVersionStatus = 'draft' | 'confirmed' | 'superseded' | 'released'
 // `powdering` replaces the old `milling` label for CS-prefix semi-products,
 // and `past` (pasteurization) is derived for materials whose name contains
 // "Pasteurized" — both are display-layer classifications applied in
@@ -29,6 +31,7 @@ export type BomTypeStatus =
 const LABEL: Record<ForecastVersionStatus | BomTypeStatus, string> = {
   draft: 'Draft',
   confirmed: 'Confirmed',
+  released: 'Active',
   superseded: 'Superseded',
   milling: 'Milling',
   powdering: 'Powdering',
@@ -42,6 +45,7 @@ const LABEL: Record<ForecastVersionStatus | BomTypeStatus, string> = {
 const TONE: Record<ForecastVersionStatus | BomTypeStatus, BadgeTone> = {
   draft: 'warning',
   confirmed: 'success',
+  released: 'success',
   superseded: 'neutral',
   milling: 'cat4',
   powdering: 'cat4',
@@ -52,12 +56,11 @@ const TONE: Record<ForecastVersionStatus | BomTypeStatus, BadgeTone> = {
   'packaging-material': 'cat7',
 }
 
+// Built on the Shell table: an unknown value reads as words, not the raw code.
+const shell = createStatusBadge(Object.fromEntries(
+  (Object.keys(LABEL) as (ForecastVersionStatus | BomTypeStatus)[]).map((k) => [k, { label: LABEL[k], tone: TONE[k] }]),
+))
+
 export function StatusBadge({ status }: { status: string }) {
-  const key = status as ForecastVersionStatus | BomTypeStatus
-  const known = key in LABEL
-  return (
-    <Badge variant={known ? TONE[key] : 'neutral'}>
-      {known ? LABEL[key] : status}
-    </Badge>
-  )
+  return <shell.StatusBadge status={status} dot={false} />
 }

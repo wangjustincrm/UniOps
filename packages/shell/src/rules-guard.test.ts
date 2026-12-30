@@ -65,7 +65,77 @@ describe('rules-guard', () => {
     expect(rules('<h1 className="text-xl">PR</h1>', 'pages/pr/PrDetailPage.tsx')).toEqual(['UI-HDR-001'])
     expect(rules('<h1>Staff</h1>', 'pages/staff/StaffDetail.tsx')).toEqual(['UI-HDR-001'])
     expect(rules('<DetailHeader title="PR" />', 'pages/pr/PrDetailPage.tsx')).toEqual([])
-    expect(rules('<h1>PRs</h1>', 'pages/pr/PrListPage.tsx')).toEqual([])
+    expect(rules('<PageTitle>PR</PageTitle>', 'pages/pr/PrDetailPage.tsx')).toEqual(['UI-HDR-001'])
+    expect(rules('<PageTitle>PRs</PageTitle>', 'pages/pr/PrListPage.tsx')).toEqual([])
+  })
+
+  it('UI-BTN-005: an icon-only button is an IconButton (ISS-0441)', async () => {
+    const guard = await load()
+    const n = (src: string) => (guard.iconOnlyHits(src) as unknown[]).length
+    expect(n('<Button size="xs" onClick={() => go()}><X className="h-4 w-4" /></Button>')).toBe(1)
+    expect(n('<Button aria-label="x">{open ? <Eye className="a" /> : <EyeOff />}</Button>')).toBe(1)
+    expect(n('<Button icon={<X />} aria-label="Close" />')).toBe(1)
+    expect(n('<Button size="icon-xs">{x}</Button>')).toBe(1)
+    expect(n('<Button size="xs"><X /> Close</Button>')).toBe(0)
+    expect(n('<Button icon={<X />}>Close</Button>')).toBe(0)
+    expect(n('<IconButton label="Close" icon={<X />} />')).toBe(0)
+  })
+
+  it('UI-TXT-001: British spelling in text users read; keys and code are left (ISS-0455 B5)', async () => {
+    const guard = await load()
+    const n = (src: string) => (guard.spellingHits(src) as unknown[]).length
+    expect(n('<p>Before it can be finalised</p>')).toBe(1)
+    expect(n("const l = 'Brand Colour'")).toBe(1)
+    expect(n('<Th>Cost Centre</Th>')).toBe(1)
+    expect(n("label: 'Authorised PO total'")).toBe(1)
+    expect(n('<p>Before it can be finalized</p>')).toBe(0)
+    expect(n("const tab = 'centre'")).toBe(0)
+    expect(n('row.cost_centre_code')).toBe(0)
+    expect(n("'Pending Acknowledgement'")).toBe(0)
+  })
+
+  it('UI-BTN-006: a disabled button gives its reason with disabledReason, not a conditional title (ISS-0452 E)', async () => {
+    const guard = await load()
+    const n = (src: string) => (guard.disabledTitleHits(src) as unknown[]).length
+    expect(n("<Button disabled={!bank} title={!bank ? 'Select a bank first' : undefined}>Run</Button>")).toBe(1)
+    expect(n("<DocAction action=\"submit\" disabled={x}\n  title={x ? 'Attach a receipt' : undefined} />")).toBe(1)
+    expect(n("<Button disabled={!bank} disabledReason={!bank ? 'Select a bank first' : undefined}>Run</Button>")).toBe(0)
+    expect(n('<Button disabled={busy} title="Re-read this tab">Refresh</Button>')).toBe(0)
+    expect(n("<Button title={open ? 'Close' : 'Open'}>x</Button>")).toBe(0)
+  })
+
+  it('UI-ROW-001: actions cells use RowAction or IconButton (ISS-0441)', async () => {
+    const guard = await load()
+    const n = (src: string) => (guard.rowActionHits(src) as unknown[]).length
+    expect(n('<Td pin="end"><Button size="xs">Edit</Button></Td>')).toBe(1)
+    expect(n('<Td align="right" pin="end" className={cn(a && "b")}><Link to="/x">View</Link></Td>')).toBe(1)
+    expect(n('<Td pin="end"><RowAction as={Link} action="view" to="/x">View</RowAction></Td><Td><Button>x</Button></Td>')).toBe(0)
+    expect(n('<Td pin="end" /><Td><Link to="/x">PR-1</Link></Td>')).toBe(0)
+  })
+
+  it('UI-TTL-001: a page title is the Shell PageTitle, without its own size (ISS-0443)', async () => {
+    const guard = await load()
+    const rules = (src: string) => (guard.frontendHits(src, 'pages/pr/PrListPage.tsx') as Hit[]).map((h) => h.rule)
+    expect(rules('<h1 className="text-xl">PRs</h1>')).toEqual(['UI-TTL-001'])
+    expect(rules('<PageTitle className="mt-2 text-xl">PRs</PageTitle>')).toEqual(['UI-TTL-001'])
+    expect(rules('<PageTitle className="mt-2">PRs</PageTitle>')).toEqual([])
+  })
+
+  it('UI-DATE-004: dates through the Shell date helpers, time fields are TimeInput (ISS-0448)', async () => {
+    const guard = await load()
+    const hits = (src: string) => (guard.dateHits(guard.strip(src)) as (Hit & { fn: string })[]).map((h) => h.fn)
+    expect(hits("d.toLocaleDateString('en-CA', { weekday: 'long' })")).toEqual(['toLocaleDateString'])
+    expect(hits("d.toLocaleTimeString()")).toEqual(['toLocaleTimeString'])
+    expect(hits("new Intl.DateTimeFormat('en-CA', { hour: 'numeric' })")).toEqual(['Intl.DateTimeFormat'])
+    expect(hits("now.toLocaleString('en-CA', { month: 'long', year: 'numeric' })")).toEqual(['toLocaleString'])
+    expect(hits("n.toLocaleString('en-US', { maximumFractionDigits: 2 })")).toEqual([])
+    expect(hits("const t = new Date().toISOString().slice(0, 10)")).toEqual(['toISOString'])
+    expect(hits("const at = new Date().toISOString()")).toEqual([])
+    expect(hits('<Input type="time" value={v} />')).toEqual(['type=time'])
+    expect(hits('<TimeInput value={v} onChange={setV} />')).toEqual([])
+    expect(hits('export function timeAgo(iso: string) {}\nconst daysSince = (x) => 0')).toEqual(['timeAgo', 'daysSince'])
+    // a comment that names the old way is fine
+    expect(hits('// not `new Date().toISOString().slice(0, 10)`')).toEqual([])
   })
 
   it('NUM-001: a next-number function must call uniops_numbering.next_number', async () => {
@@ -92,6 +162,23 @@ describe('rules-guard', () => {
     expect(rules('async def _next_run_no(db):\n    return stamp()\n')).toEqual(['NUM-001'])
     expect(rules('VALUE = 1\n', 'svc-api/app/crud/_numbering.py')).toEqual(['NUM-001'])
     expect(rules('def number_of_lines(x):\n    return len(x)\n')).toEqual([])
+  })
+
+  it('UI-TAB-001: a route title never contains a route parameter (ISS-0452)', async () => {
+    const guard = await load()
+    const n = (src: string) => (guard.routeTitleHits(src) as Hit[]).length
+    expect(n("{ path: '/pr/:id', tab: { title: (p) => `PR ${short(p.id)}`, icon: 'X' } },")).toBe(1)
+    expect(n("{ path: '/:visitId', tab: { title: (p) => `Visit ${p.visitId}`, icon: 'X' } },")).toBe(1)
+    expect(n("{ path: '/pr/:id', tab: { title: loadingTitle('PR'), icon: 'X' } },")).toBe(0)
+    expect(n("{ path: '/chain/:material', tab: { title: (p) => `Chain ${p.material ?? ''}`, icon: 'X' } },")).toBe(0)
+    expect(n("tab: { title: 'Dashboard', icon: 'X' }")).toBe(0)
+  })
+
+  it('TASK-001: a task document_number is never made from an id (ISS-0452)', async () => {
+    const guard = await load()
+    const rules = (src: string) => (guard.backendHits(src, 'svc-api/app/services/tasks.py') as Hit[]).map((h) => h.rule)
+    expect(rules('        document_number=str(visit.id)[:8],')).toEqual(['TASK-001'])
+    expect(rules('        document_number=visit_reference(visit, visitor),')).toEqual([])
   })
 
   it('NUM-001: a number put together by hand, wherever it is (08/12)', async () => {
@@ -215,6 +302,9 @@ describe('rules-guard', () => {
     expect(n("if (Array.isArray(detail)) {\n  return detail.map((d: any) => d.msg).join('; ')\n}")).toBe(1)
     expect(n("} else if (Array.isArray(err.detail) && err.detail.length > 0) {\n  detail = err.detail.map((e) => e.msg)\n}")).toBe(1)
     expect(n('throw new Error(detailText(err.detail, `HTTP ${res.status}`))')).toBe(0)
+    // raw JSON of a detail on screen (ISS-0452)
+    expect(n("detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail)")).toBe(1)
+    expect(n('body: JSON.stringify(body)')).toBe(0)
     // a list that is not a server detail is fine
     expect(n('if (Array.isArray(detail.locked)) setLocked(detail.locked)')).toBe(0)
   })

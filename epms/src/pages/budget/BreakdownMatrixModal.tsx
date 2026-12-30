@@ -23,7 +23,7 @@ import type { ApiBreakdown, ApiFactor, ApiFactorValue } from '@/services/budget'
 import { spreadEvenly, spreadProportional, spreadFill } from './spreadUtils'
 import { isMatrixMove, nextMatrixCell } from './matrixNav'
 
-import { Checkbox, DropdownPortal, Input, Modal, TBody, THead, Table, Td, Textarea, Th, Tr, useAnchorRect } from '@uniops/shell'
+import { IconButton, Checkbox, DropdownPortal, Input, Modal, TBody, THead, Table, Td, Textarea, Th, Tr, useAnchorRect } from '@uniops/shell'
 const MONTHS = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const MAX_FACTORS_IN_MATRIX = 3
 
@@ -619,24 +619,22 @@ export function BreakdownMatrixModal({
                     <Copy className="h-3.5 w-3.5" /> Copy Last Year
                   </Button>
                 ) : null}
-                <Button variant="secondary" size="xs"
+                <IconButton variant="secondary" size="xs"
                   type="button"
                   onClick={undo}
                   disabled={!canUndo}
                  
                   title={`Undo (${navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}+Z)`}
-                >
-                  <Undo2 className="h-3.5 w-3.5" />
-                </Button>
-                <Button variant="secondary" size="xs"
+                  label="Undo" icon={<Undo2 className="h-3.5 w-3.5" />}
+                />
+                <IconButton variant="secondary" size="xs"
                   type="button"
                   onClick={redo}
                   disabled={!canRedo}
                  
                   title={`Redo (${navigator.platform.includes('Mac') ? '⌘⇧' : 'Ctrl+Shift'}+Z)`}
-                >
-                  <Redo2 className="h-3.5 w-3.5" />
-                </Button>
+                  label="Redo" icon={<Redo2 className="h-3.5 w-3.5" />}
+                />
                 <Button variant="secondary" size="xs"
                   type="button"
                   onClick={handleReset}
@@ -771,7 +769,8 @@ function MatrixTable(props: MatrixTableProps) {
   } = props
 
   return (
-    <Table density="compact" className="min-w-full">
+    // A factor matrix: an editor grid that scrolls sideways by design (ISS-0447).
+    <Table density="compact" fit={false} className="min-w-full">
       <THead>
         {/* Top header row (only when 3 factors → col group labels) */}
         {subColFactor && (
@@ -1267,7 +1266,7 @@ function BaselineSidebar({
             {formatAmount(grandTotal, 'CAD')}
           </p>
           <p className="text-2xs text-fg-muted mt-0.5">
-            Saved to plan_line.amount on Save.
+            Becomes the plan line amount when you save.
           </p>
         </Section>
       </div>

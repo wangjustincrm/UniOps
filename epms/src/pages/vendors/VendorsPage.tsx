@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react'
 import {
-  Search, Plus, Pencil, X, Check, Filter,
-  Building2, ToggleLeft, ToggleRight, Download, Upload, Database, AlertTriangle,
+  Search, Plus, X, Check, Filter,
+  Building2, Download, Upload, Database, AlertTriangle,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -18,7 +18,7 @@ import {
   PRESET_PAYMENT_TERMS, MAX_NET_DAYS, customDaysToTerms, formatPaymentTerms, isPresetTerms, netDays,
 } from '@/lib/paymentTerms'
 import { ErpVendorImportDrawer } from './ErpVendorImportDrawer'
-import { FileInput, Modal, Radio, Segmented, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Badge, ClampText, Pagination, errorText } from '@uniops/shell'
+import { RowAction, IconButton, PageTitle, PageDescription, FileInput, Modal, Radio, Segmented, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Badge, ClampText, Pagination, errorText } from '@uniops/shell'
 
 type VendorSortKey =
   | 'code' | 'erp_id' | 'name' | 'category' | 'contact'
@@ -602,10 +602,10 @@ export default function VendorsPage() {
       {/* Page header */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Vendors</h1>
-          <p className="mt-0.5 text-sm text-fg-muted">
+          <PageTitle>Vendors</PageTitle>
+          <PageDescription>
             Manage your supplier and vendor directory
-          </p>
+          </PageDescription>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="secondary" onClick={handleExport}>
@@ -671,17 +671,13 @@ export default function VendorsPage() {
               </ul>
             )}
           </div>
-          <Button aria-label="Dismiss" variant="subtle" size="icon-xs" onClick={() => setImportResult(null)} className="shrink-0">
-            <X className="h-4 w-4" />
-          </Button>
+          <IconButton label="Dismiss" variant="subtle" size="icon-xs" onClick={() => setImportResult(null)} className="shrink-0" icon={<X className="h-4 w-4" />} />
         </div>
       )}
       {importError && (
         <div className="rounded-lg border border-danger-line bg-danger-soft px-4 py-3 text-sm flex items-start justify-between gap-3">
           <p className="text-danger-fg">{importError}</p>
-          <Button aria-label="Dismiss" variant="subtle" size="icon-xs" onClick={() => setImportError(null)} className="shrink-0">
-            <X className="h-4 w-4" />
-          </Button>
+          <IconButton label="Dismiss" variant="subtle" size="icon-xs" onClick={() => setImportError(null)} className="shrink-0" icon={<X className="h-4 w-4" />} />
         </div>
       )}
 
@@ -792,7 +788,7 @@ export default function VendorsPage() {
                   <Td className="text-fg font-medium">
                     <ClampText className="min-w-40 max-w-56">{vendor.name}</ClampText>
                     {vendor.notes && (
-                      <p className="max-w-56 text-xs text-fg-muted truncate" title={vendor.notes ?? undefined}>{vendor.notes}</p>
+                      <ClampText className="max-w-56 text-xs text-fg-muted">{vendor.notes}</ClampText>
                     )}
                   </Td>
 
@@ -807,14 +803,12 @@ export default function VendorsPage() {
                       <p className="text-fg-secondary font-medium text-xs">{vendor.contact_name}</p>
                     )}
                     {vendor.contact_email && (
-                      <p className="text-xs text-fg-muted truncate max-w-44">
-                        {vendor.contact_email}
-                      </p>
+                      <ClampText className="max-w-44 text-xs text-fg-muted">{vendor.contact_email}</ClampText>
                     )}
                     {vendor.remittance_email && (
-                      <p className="text-xs text-fg-muted truncate max-w-44" title="Remittance email">
+                      <ClampText className="max-w-44 text-xs text-fg-muted" title={`Remittance email: ${vendor.remittance_email}`}>
                         ↳ {vendor.remittance_email}
-                      </p>
+                      </ClampText>
                     )}
                   </Td>
 
@@ -842,36 +836,16 @@ export default function VendorsPage() {
                         {/* No delete (ISS-0268): vendors have no delete in the PRD
                             (EPMS §3.10, Portal "There is no delete"); deactivate
                             retires a vendor. */}
-                        <Button aria-label="Edit vendor" variant="subtle" size="icon-xs"
-                          onClick={() => openEdit(vendor)}
-                         
-                          title="Edit vendor"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          size="icon-xs"
-                          variant="subtle"
-                          aria-label={vendor.is_active ? 'Deactivate vendor' : 'Activate vendor'}
+                        <RowAction action="edit" onClick={() => openEdit(vendor)}>Edit</RowAction>
+                        <RowAction action={vendor.is_active ? 'deactivate' : 'activate'}
                           onClick={() => {
                             updateVendor.mutate({
                               id: vendor.id,
                               body: { is_active: !vendor.is_active },
                             })
-                          }}
-                          className={cn('text-fg-muted',
-                            vendor.is_active
-                              ? 'hover:bg-warning-soft hover:text-warning-fg'
-                              : 'hover:bg-success-soft hover:text-success-fg'
-                          )}
-                          title={vendor.is_active ? 'Deactivate vendor' : 'Activate vendor'}
-                        >
-                          {vendor.is_active ? (
-                            <ToggleRight className="h-3.5 w-3.5" />
-                          ) : (
-                            <ToggleLeft className="h-3.5 w-3.5" />
-                          )}
-                        </Button>
+                          }}>
+                          {vendor.is_active ? 'Deactivate' : 'Activate'}
+                        </RowAction>
                       </div>
                     </Td>
                   )}

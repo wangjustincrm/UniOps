@@ -12,7 +12,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
   AlertTriangle, ChevronDown, ChevronUp, Search, X,
 } from 'lucide-react'
-import { SortTh, sortParams, useSort, Checkbox, ClampText, Input, TBody, THead, Table, Td, Th, Tr, Button, Pagination, errorText } from '@uniops/shell'
+import { SortTh, sortParams, useSort, Checkbox, ClampText, Input, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Pagination, errorText } from '@uniops/shell'
 import { isApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { formatDateOnly, inventoryApi, isPositiveQty, qty, type MaterialSortKey } from './inventoryApi'
@@ -153,10 +153,9 @@ export function MaterialsTab({
             className="w-full"
           />
           {searchInput && (
-            <Button variant="subtle" size="icon-xs" type="button" onClick={() => setSearchInput('')} aria-label="Clear search"
-              className="shrink-0">
-              <X className="h-4 w-4" />
-            </Button>
+            <IconButton variant="subtle" size="icon-xs" type="button" onClick={() => setSearchInput('')} label="Clear search"
+              className="shrink-0"
+              icon={<X className="h-4 w-4" />} />
           )}
         </div>
 

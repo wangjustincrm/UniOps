@@ -12,6 +12,7 @@ this file covers everything vms-api owns.
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import httpx
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -85,7 +86,7 @@ def test_sync_leaves_pending_approval_alone_when_engine_still_running():
 # ── End-to-end through the visits API (uses stubbed submit) ────────────────-
 
 async def _make_visitor(client) -> str:
-    resp = await client.post("/api/v1/visitors", json={
+    resp = await client.post("/api/v1/visitors", json={"id_verified": True,  # a badge prints only for verified visitors (VMS-CI-005, ISS-0449)
         "first_name": "Approval",
         "last_name":  f"Test{uuid.uuid4().hex[:4]}",
         "company_name": "ApprovalCo",
@@ -397,7 +398,10 @@ async def test_engine_errors_are_shown_in_plain_words(
     assert resubmit.status_code == 502
     monkeypatch.setattr(approval_svc, "run_action", _fail)
     action = await client.post(f"/api/v1/visits/{created['id']}/action", json={"action": "approve"})
-    assert action.status_code == 502
+    # A refusal the engine explains keeps its own status, so the page re-reads
+    # the visit instead of reporting an outage (ISS-0450); anything else is 502.
+    refused = isinstance(exc, httpx.HTTPStatusError) and expected == _NO_MANAGER
+    assert action.status_code == (422 if refused else 502)
 
     for text in (created["approval_submit_error"], resubmit.json()["detail"], action.json()["detail"]):
         assert expected in text

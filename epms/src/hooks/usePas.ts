@@ -133,6 +133,11 @@ export function useConfirmSettlement(id: string) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['pas'] })
       queryClient.invalidateQueries({ queryKey: ['pas', id] })
+      // Settling moves the linked invoices (Matched → Paid) and the PO: the
+      // Document Chain showed the old invoice status until Refresh (ISS-0452 C).
+      queryClient.invalidateQueries({ queryKey: ['invoices'] })
+      queryClient.invalidateQueries({ queryKey: ['pos'] })
+      queryClient.invalidateQueries({ queryKey: ['gr'] })
       queryClient.invalidateQueries({ queryKey: ['tasks'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
     },

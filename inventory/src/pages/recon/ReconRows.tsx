@@ -1,7 +1,7 @@
 // Reconciliation table pieces: one material row, its expansion (causes, GL by
 // source, batch groups), and the small GL tables under the main table.
 import { ChevronDown, ChevronRight, Route } from 'lucide-react'
-import { Badge, TBody, THead, Table, TableScroll, Td, Th, Tr, Button, Card, ClampText } from '@uniops/shell'
+import { Badge, TBody, THead, Table, TableScroll, Td, Th, Tr, Button, IconButton, Card, ClampText } from '@uniops/shell'
 import { cn, formatDate } from '@/lib/utils'
 import { absExceeds, addDecimal, formatMoney, formatQty, isNegative, isZero } from '@/lib/number'
 import { MaterialCell, Uom } from '@/pages/nc/NcUi'
@@ -245,10 +245,9 @@ export function ReconRowView({ r, showAmt, tol, date, open, onToggle, onShowBatc
       <Tr className={cn('cursor-pointer border-t border-line-subtle hover:bg-surface-subtle', open && 'bg-surface-subtle')}
         onClick={onToggle}>
         <Td className="w-8 text-fg-muted">
-          <Button variant="subtle" size="icon-xs" type="button" aria-expanded={open} aria-label={open ? 'Hide details' : 'Show details'}
-            onClick={(e) => { e.stopPropagation(); onToggle() }}>
-            {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-          </Button>
+          <IconButton variant="subtle" size="icon-xs" type="button" aria-expanded={open} label={open ? 'Hide details' : 'Show details'}
+            onClick={(e) => { e.stopPropagation(); onToggle() }}
+            icon={open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />} />
         </Td>
         <Td>
           <div className="flex flex-col gap-1">

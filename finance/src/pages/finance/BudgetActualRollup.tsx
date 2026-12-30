@@ -23,7 +23,7 @@ import { cn, currentMonthISO, formatAmount } from '@/lib/utils'
 import { UnallocatedLinesModal } from './UnallocatedLinesModal'
 import { JvDetailModal } from './JvDetailModal'
 
-import { Button, Checkbox, MenuItem, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Badge, Card, LoadingState, Spinner } from '@uniops/shell'
+import { Button, IconButton, Checkbox, MenuItem, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Badge, Card, LoadingState, Spinner } from '@uniops/shell'
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
                 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -209,7 +209,7 @@ export function BudgetActualRollup({ fiscalYear, onFiscalYearChange, window: win
         <>
           {/* company — clicking the header resets the composition to everything */}
           <MenuItem active={scope?.kind === 'company'} aria-pressed={scope?.kind === 'company'}
-                  onClick={() => onScopeChange({ kind: 'company', key: '', label: 'All cost centres' })}
+                  onClick={() => onScopeChange({ kind: 'company', key: '', label: 'All cost centers' })}
                   className={cn('border-b border-line-subtle px-4 py-2 text-xs',
                     scope?.kind === 'company' ? 'font-medium text-accent-fg' : 'text-fg-muted')}>
             Whole company — click for its composition
@@ -235,7 +235,7 @@ export function BudgetActualRollup({ fiscalYear, onFiscalYearChange, window: win
 
           {/* tree */}
           <div className="flex items-center gap-1 border-t border-line-subtle px-3 py-2">
-            {([['centre', 'By expense centre'], ['department', 'By department']] as const)
+            {([['centre', 'By expense center'], ['department', 'By department']] as const)
               .map(([t, label]) => (
                 <Button key={t} onClick={() => { setTab(t); setOpen(new Set()) }}
                         variant={tab === t ? 'primary' : 'subtle'} size="xs" aria-pressed={tab === t}>
@@ -243,7 +243,7 @@ export function BudgetActualRollup({ fiscalYear, onFiscalYearChange, window: win
                 </Button>
               ))}
             <span className="ml-2 text-xs text-fg-muted">
-              Same cost centres, two ways in
+              Same cost centers, two ways in
             </span>
 
             {multiMonth && (
@@ -282,12 +282,13 @@ export function BudgetActualRollup({ fiscalYear, onFiscalYearChange, window: win
           )}
 
           <div className="overflow-x-auto">
-            <Table density="compact" className="min-w-[60rem]"
-                   style={months.length ? { minWidth: `${60 + months.length * 11}rem` } : undefined}>
+            {/* ISS-0447: no min width of its own: the amounts never wrap, so the
+                table is as wide as its figures; with months it scrolls in the card. */}
+            <Table density="compact">
               <THead>
                 <Tr>
                   <Th>
-                    {tab === 'centre' ? 'Expense centre' : 'Department'}
+                    {tab === 'centre' ? 'Expense center' : 'Department'}
                   </Th>
                   {months.map((m, i) => (
                     <MonthHeads key={m} month={m} first={i === 0} />
@@ -320,7 +321,7 @@ export function BudgetActualRollup({ fiscalYear, onFiscalYearChange, window: win
                       <span className="font-medium">Category-level (not allocated)</span>
                     </Button>
                     <p className="pl-5 text-xs text-fg-muted">
-                      Tracked by category, never spread over cost centres
+                      Tracked by category, never spread over cost centers
                     </p>
                   </Td>
                   <MonthActualOnly months={months} cells={data.unallocated.monthly} />
@@ -371,7 +372,7 @@ export function BudgetActualRollup({ fiscalYear, onFiscalYearChange, window: win
                     {money(data.reconciliation.total_actual_period)}
                   </Td>
                   <Td colSpan={6} className="text-xs font-normal text-fg-muted">
-                    = {money(data.reconciliation.placed_actual_period)} in cost centres
+                    = {money(data.reconciliation.placed_actual_period)} in cost centers
                     + {money(data.reconciliation.unallocated_actual_period)} category-level
                   </Td>
                 </Tr>
@@ -412,11 +413,10 @@ function Row({ node, isOpen, onToggle, tab, months, scope, onScopeChange }: {
             {/* The chevron expands in place; the label drives the composition
                 below. Two separate targets, because "show me the cost centres"
                 and "show me what this is made of" are different questions. */}
-            <Button variant="subtle" size="icon-xs" onClick={onToggle} aria-label="Expand rows"
-                    className="shrink-0">
-              <ChevronRight className={cn('h-3.5 w-3.5 text-fg-muted transition-transform',
-                isOpen && 'rotate-90')} />
-            </Button>
+            <IconButton variant="subtle" size="icon-xs" onClick={onToggle} label="Expand rows"
+                    className="shrink-0"
+                    icon={<ChevronRight className={cn('h-3.5 w-3.5 text-fg-muted transition-transform',
+                isOpen && 'rotate-90')} />} />
             <Button variant="link" size="xs" onClick={() => onScopeChange({ kind, key: node.code, label: node.label })}
                     className="h-auto text-left text-sm text-fg hover:text-accent-fg">
               <span className="font-medium text-fg">{node.label}</span>

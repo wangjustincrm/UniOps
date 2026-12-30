@@ -7,7 +7,7 @@ import {
   MAX_SPLITTABLE_PAGES, describeGroup, groupsFromCuts, type PageGroup,
 } from '@/lib/pdf-split'
 import { Button } from '@/components/ui/button'
-import { ChoiceCard, Overlay, LoadingState, Spinner } from '@uniops/shell'
+import { IconButton, ChoiceCard, Overlay, LoadingState, Spinner } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 
 // Where a multi-page PDF is cut into one file per invoice — by a person,
@@ -122,7 +122,8 @@ function PagePreview({ pdf, page, pageCount, groupIndex, startsInvoice, onToggle
             type="button"
             onClick={onToggleStart}
             disabled={page === 1}
-            title={page === 1 ? 'The first page always starts the first invoice' : undefined}
+            disabledReason={page === 1 ? 'The first page always starts the first invoice.' : undefined}
+            reasonPlacement="beside" reasonClassName="text-fg-on-inverse-muted"
             variant={page !== 1 && startsInvoice ? 'primary' : 'inverse'}
             size="xs"
           >
@@ -134,10 +135,8 @@ function PagePreview({ pdf, page, pageCount, groupIndex, startsInvoice, onToggle
             {fit ? <><Maximize2 className="h-3.5 w-3.5" /> Actual size</>
                  : <><Minimize2 className="h-3.5 w-3.5" /> Fit to window</>}
           </Button>
-          <Button aria-label="Close" variant="inverse" size="icon-sm" type="button" onClick={onClose}
-                 >
-            <X className="h-4 w-4" />
-          </Button>
+          <IconButton label="Close" variant="inverse" size="icon-sm" type="button" onClick={onClose} icon={<X className="h-4 w-4" />}
+                 />
         </div>
       </div>
 
@@ -156,16 +155,14 @@ function PagePreview({ pdf, page, pageCount, groupIndex, startsInvoice, onToggle
                 className={cn('mx-auto block rounded bg-surface shadow-lg', rendering && 'hidden')} />
       </div>
 
-      <Button variant="inverse" size="icon" aria-label="Previous page" type="button" disabled={page === 1}
+      <IconButton variant="inverse" size="icon" label="Previous page" type="button" disabled={page === 1}
               onClick={(e) => { e.stopPropagation(); onGo(page - 1) }}
-              className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full disabled:opacity-20">
-        <ChevronLeft className="h-5 w-5" />
-      </Button>
-      <Button variant="inverse" size="icon" aria-label="Next page" type="button" disabled={page === pageCount}
+              className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full disabled:opacity-20"
+              icon={<ChevronLeft className="h-5 w-5" />} />
+      <IconButton variant="inverse" size="icon" label="Next page" type="button" disabled={page === pageCount}
               onClick={(e) => { e.stopPropagation(); onGo(page + 1) }}
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full disabled:opacity-20">
-        <ChevronRight className="h-5 w-5" />
-      </Button>
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full disabled:opacity-20"
+              icon={<ChevronRight className="h-5 w-5" />} />
     </Overlay>
   )
 }
@@ -322,17 +319,15 @@ export function PdfSplitPanel({ file, onConfirm, onCancel, busy = false }: Props
                       </span>
                     </div>
                     {page < pageCount && (
-                      <Button
+                      <IconButton
                         type="button"
                         variant={isCut ? 'primary' : 'subtle'}
                         onClick={() => toggleCut(page)}
-                        title={isCut ? `Join page ${page} and ${page + 1}` : `Start a new invoice at page ${page + 1}`}
-                        aria-label={isCut ? `Join page ${page} and ${page + 1}` : `Start a new invoice at page ${page + 1}`}
+                        label={isCut ? `Join page ${page} and ${page + 1}` : `Start a new invoice at page ${page + 1}`}
                         aria-pressed={isCut}
                         className="mx-0.5 h-auto w-6 shrink-0 self-stretch px-0"
-                      >
-                        <Scissors className="h-3.5 w-3.5" />
-                      </Button>
+                        size="md" icon={<Scissors className="h-3.5 w-3.5" />}
+                      />
                     )}
                   </div>
                 )

@@ -10,7 +10,7 @@
  * handlers (not during render) for new question ids.
  */
 import { useMemo, useState } from 'react'
-import { Input, Select, Textarea, Button, cardClass } from '@uniops/shell'
+import { Input, Select, Textarea, Button, IconButton, cardClass } from '@uniops/shell'
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Plus, RotateCcw, X } from 'lucide-react'
 import {
   useHealthQuestionsAdmin, useSetHealthQuestions,
@@ -191,19 +191,22 @@ export default function HealthQuestionsPage() {
                 <option value="no">fail on NO</option>
               </Select>
               <div className="flex items-center gap-1">
-                <Button variant="subtle" size="icon-xs" aria-label="Move up"
+                <IconButton variant="subtle" size="icon-xs" label="Move up"
                   onClick={() => move(idx, -1)}
                   disabled={idx === 0}
-                ><ChevronUp className="h-3.5 w-3.5" /></Button>
-                <Button variant="subtle" size="icon-xs" aria-label="Move down"
+                  icon={<ChevronUp className="h-3.5 w-3.5" />}
+                />
+                <IconButton variant="subtle" size="icon-xs" label="Move down"
                   onClick={() => move(idx, 1)}
                   disabled={idx === current.questions.length - 1}
+                  icon={<ChevronDown className="h-3.5 w-3.5" />}
                  
-                ><ChevronDown className="h-3.5 w-3.5" /></Button>
-                <Button variant="subtle" size="icon-xs" aria-label="Remove question"
+                />
+                <IconButton variant="subtle" size="icon-xs" label="Remove question"
                   onClick={() => removeQuestion(idx)}
                   className="text-danger-fg hover:bg-danger-soft"
-                ><X className="h-3.5 w-3.5" /></Button>
+                  icon={<X className="h-3.5 w-3.5" />}
+                />
               </div>
             </div>
           </div>

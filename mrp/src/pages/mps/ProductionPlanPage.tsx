@@ -11,7 +11,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { RefreshCw, Sparkles, AlertTriangle, Download, PackageCheck } from 'lucide-react'
-import { Button, ConfirmDialog, FormField, Input, Select, MenuItem, Modal, Badge, Card, LoadingState, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { PageTitle, Button, ConfirmDialog, FormField, Input, Select, MenuItem, Modal, Badge, Card, LoadingState, errorText, ActionMessages, useActionMessages, runAction } from '@uniops/shell'
 import { isApiError } from '@/lib/api'
 import { StatusBadge } from '@/components/StatusBadge'
 import { RunPicker, SetActiveButton } from './RunPicker'
@@ -22,7 +22,7 @@ import { bomStatusApi } from '@/pages/forecast/bomStatusApi'
 import { capacityApi, findExistingException } from '@/pages/capacity/capacityApi'
 import { closesWeek, findSkuClosure } from '@/pages/capacity/closedWeek'
 import { mpsApi, type MpsLine, type WeekGridEntry } from './mpsApi'
-import { ProductionMatrix } from './ProductionMatrix'
+import { ProductionMatrix, DEMAND_ROW_NOTE } from './ProductionMatrix'
 import { PlanningRulesPanel } from './PlanningRulesPanel'
 import { AdjustDrawer } from './AdjustDrawer'
 import { WeekDrawer } from './WeekDrawer'
@@ -228,6 +228,10 @@ export default function ProductionPlanPage() {
     return Promise.all([
       queryClient.invalidateQueries({ queryKey: ['mps-run', runId] }),
       queryClient.invalidateQueries({ queryKey: ['mps-runs'] }),
+      // The comparison names "the plan in force": after Set as active or a
+      // release it must be read again, or it still names the old one
+      // (ISS-0452 C).
+      queryClient.invalidateQueries({ queryKey: ['mps-diff'] }),
     ])
   }
 
@@ -262,9 +266,9 @@ export default function ProductionPlanPage() {
     // A refusal throws: the dialog shows it and stays open.
     setActivating(true)
     try {
-      await mpsApi.setDefault(runId)
-      await queryClient.invalidateQueries({ queryKey: ['mps-runs'] })
-      await invalidateRun()
+      // runAction: the other open tabs (Purchase Suggestions …) re-read too.
+      await runAction(() => mpsApi.setDefault(runId))
+      await invalidateRunAndList()
       msgs.success('This plan is now the one purchasing works from.')
       setConfirmActivate(false)
     } finally {
@@ -380,7 +384,7 @@ export default function ProductionPlanPage() {
     if (!selectedVersionId) return
     setGenerating(true)
     try {
-      const result = await mpsApi.generate(selectedVersionId, { production_lead_weeks: leadWeeks })
+      const result = await runAction(() => mpsApi.generate(selectedVersionId, { production_lead_weeks: leadWeeks }))
       selectRun(result.id)
       await queryClient.invalidateQueries({ queryKey: ['mps-runs'] })
       msgs.success(`Generated ${result.run_no} — ${result.lines.length} line(s).`)
@@ -395,7 +399,7 @@ export default function ProductionPlanPage() {
     if (!runId) return
     setRecalculating(true)
     try {
-      const result = await mpsApi.recalculate(runId)
+      const result = await runAction(() => mpsApi.recalculate(runId))
       msgs.success(`Recalculated ${result.run_no} — ${result.lines.length} line(s).`)
       await invalidateRunAndList()
     } catch (err) {
@@ -523,7 +527,7 @@ export default function ProductionPlanPage() {
     // A refusal throws: the dialog shows it and stays open.
     setReleasing(true)
     try {
-      const result = await mpsApi.confirmRelease(runId)
+      const result = await runAction(() => mpsApi.confirmRelease(runId))
       msgs.success(`Released ${result.run_no} — demand written to the MRP requirements table.`)
       setReleaseConfirmOpen(false)
       await invalidateRunAndList()
@@ -535,7 +539,7 @@ export default function ProductionPlanPage() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-lg font-semibold text-fg">Production Plan</h1>
+        <PageTitle>Production Plan</PageTitle>
         {run && (
           <div className="flex items-center gap-2 text-sm text-fg-secondary">
             <span className="font-mono text-xs text-fg-muted">{run.run_no}</span>
@@ -867,6 +871,12 @@ export default function ProductionPlanPage() {
           diffByCell={diffByCell}
           onAdjustCell={handleAdjustCell}
         />
+        {/* ISS-0455 C3: numbers unchanged (mps_export.py counts a demand
+            month in full in each plan month it spans, on purpose); the note
+            says how to read the row. */}
+        <p className="mt-2 text-xs text-fg-muted">
+          {DEMAND_ROW_NOTE}
+        </p>
         </div>
         <PlanningRulesPanel run={run} />
         </div>

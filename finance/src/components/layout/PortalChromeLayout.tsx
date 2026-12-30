@@ -9,6 +9,7 @@
  */
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { PageTitle, PageDescription } from '@uniops/shell'
 
 interface PortalChromeLayoutProps {
   /** Ignored here — the tab shell tracks the active tab. Kept for call-site compat. */
@@ -38,8 +39,8 @@ export function PortalChromeLayout({
       {(title || headerActions) && (
         <div className="mb-4 flex items-start justify-between gap-4">
           <div className="min-w-0">
-            {title && <h1 className="text-2xl font-semibold text-fg">{title}</h1>}
-            {subtitle && <p className="mt-1 text-sm text-fg-muted">{subtitle}</p>}
+            {title && <PageTitle>{title}</PageTitle>}
+            {subtitle && <PageDescription>{subtitle}</PageDescription>}
           </div>
           {headerActions && <div className={cn('flex shrink-0 items-center gap-2')}>{headerActions}</div>}
         </div>

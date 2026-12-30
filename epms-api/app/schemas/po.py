@@ -190,6 +190,11 @@ class PoListResponse(BaseModel):
 class PoActionRequest(BaseModel):
     action: str = Field(min_length=1, max_length=20)
     comment: str | None = None
+    # approve / return / reject: the approval step shown on the caller's page.
+    # The engine refuses the decision once the document has moved past it, so
+    # a dialog left open on an old page never decides the next step (ISS-0079,
+    # ISS-0450).
+    expected_step: int | None = None
 
 
 class PlaceOrderRequest(BaseModel):

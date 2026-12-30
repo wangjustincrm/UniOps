@@ -7,7 +7,7 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronsDown, ChevronsUp, FileDown, Network, Search } from 'lucide-react'
-import { Button, FormField, Input, Segmented, Badge, Card, LoadingState, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { PageTitle, Button, FormField, Input, Segmented, Badge, Card, LoadingState, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
 import { isApiError } from '@/lib/api'
 import { cn, todayISO } from '@/lib/utils'
 import { usePermissions } from '@/hooks/usePermissions'
@@ -130,9 +130,9 @@ export default function BomExplorerPage() {
     <div className="flex flex-col gap-4">
       {/* Header — title + always-visible sync freshness / Sync button */}
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h1 className="flex items-center gap-2 text-lg font-semibold text-fg">
+        <PageTitle className="flex items-center gap-2">
           <Network className="h-5 w-5 text-primary-600" /> BOM Explorer
-        </h1>
+        </PageTitle>
         <SyncSection canSync={canSync} />
       </div>
 

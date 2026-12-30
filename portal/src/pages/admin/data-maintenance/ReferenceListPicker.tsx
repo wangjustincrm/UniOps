@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { adminApi, type RefHit } from '@/services/adminApi'
 
-import { Button, Input, MenuItem } from '@uniops/shell'
+import { Button, IconButton, Input, MenuItem } from '@uniops/shell'
 export interface RefListItem { id: string; label: string }
 
 interface Props {
@@ -75,9 +75,10 @@ export function ReferenceListPicker({ system, source, value, onChange }: Props) 
             <li key={v.id}
               className="flex items-center gap-2 rounded-lg border border-line bg-surface-subtle px-2.5 py-1.5">
               <span className="min-w-0 flex-1 truncate text-xs" title={v.label}>{v.label}</span>
-              <Button variant="danger-ghost" size="xs" type="button" onClick={() => remove(v.id)}
+              <IconButton variant="danger-ghost" size="xs" type="button" onClick={() => remove(v.id)}
                 className="shrink-0"
-                aria-label={`Remove ${v.label}`}><X className="h-3 w-3" /></Button>
+                label={`Remove ${v.label}`}
+                icon={<X className="h-3 w-3" />} />
             </li>
           ))}
         </ul>

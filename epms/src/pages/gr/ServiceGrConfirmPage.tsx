@@ -2,7 +2,7 @@ import { useState, useRef } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import { NotFoundState } from '@/components/shared/NotFoundState'
-import { ChoiceCard, FileInput, Input, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Card } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, ChoiceCard, FileInput, Input, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Card, docTabTitle } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, CheckCircle2, AlertTriangle, Upload, X, FileText } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -29,7 +29,7 @@ export default function ServiceGrConfirmPage() {
   const { id } = useParams<{ id: string }>()
   const replaceTab = useReplaceTab(epmsRoutes)
   const { data: gr, isLoading } = useGr(id ?? '')
-  useDocTabTitle(gr?.number && `Confirm ${gr.number}`)
+  useDocTabTitle(docTabTitle('GR', { loading: isLoading, found: !!gr, number: gr?.number, prefix: 'Confirm ' }))
   const grAction = useGrAction(id ?? '')
   const { user } = useAuthStore()
 
@@ -161,11 +161,11 @@ export default function ServiceGrConfirmPage() {
         <div>
           <div className="flex items-center gap-2">
             <CheckCircle2 className="h-5 w-5 text-primary-600" />
-            <h1 className="text-2xl font-semibold text-fg">Confirm Service Completion</h1>
+            <PageTitle>Confirm Service Completion</PageTitle>
           </div>
-          <p className="mt-1 text-sm text-fg-muted">
+          <PageDescription>
             {gr.number} · {gr.po_number} · {gr.vendor_name}
-          </p>
+          </PageDescription>
         </div>
       </div>
 
@@ -180,7 +180,7 @@ export default function ServiceGrConfirmPage() {
         </div>
 
         {/* Service line items */}
-        <div className="mt-4 rounded-lg border border-line overflow-hidden">
+        <div className="mt-4 rounded-lg border border-line overflow-x-auto">
           <Table density="compact">
             <THead>
               <Tr>
@@ -342,12 +342,11 @@ export default function ServiceGrConfirmPage() {
                     {f.uploaded && <span className="text-xs text-success-fg">Uploaded</span>}
                   </div>
                   {/* An uploaded file is the GR's now: removed on GR Detail. */}
-                  <Button type="button" variant="danger-ghost" size="icon-xs" aria-label="Remove"
+                  <IconButton type="button" variant="danger-ghost" size="icon-xs" label="Remove"
                     disabled={f.uploaded || uploading}
                     onClick={(e) => { e.stopPropagation(); setFiles((p) => p.filter((x) => x.key !== f.key)) }}
-                  >
-                    <X className="h-4 w-4" />
-                  </Button>
+                    icon={<X className="h-4 w-4" />}
+                  />
                 </div>
               ))}
             </div>

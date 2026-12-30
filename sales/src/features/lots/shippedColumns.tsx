@@ -1,4 +1,4 @@
-import { Badge, type ColumnDef, columnsOf } from '@/platform-ui'
+import { Mark, type ColumnDef, columnsOf } from '@/platform-ui'
 import type { ShippedRead } from './lotsApi'
 
 const col = columnsOf<ShippedRead>()
@@ -13,7 +13,7 @@ export const shippedColumns: ColumnDef<ShippedRead, unknown>[] = [
   col.date('expiry', 'Expiry'),
   col.number('qty_shipped_ea', 'Qty EA'),
   { accessorKey: 'delivery_confirmed', header: 'Delivery', cell: ({ row }) => (row.original.delivery_confirmed
-    ? <Badge variant="success">Confirmed</Badge> : <Badge variant="neutral">Not confirmed</Badge>) },
+    ? <Mark of="column" tone="success">Confirmed</Mark> : <Mark of="column">Not confirmed</Mark>) },
   col.tracking('tracking', 'Tracking', { url: 'tracking_url' }),
   col.text('ship_to_city', 'Ship-to city'),
 ]
@@ -25,7 +25,7 @@ export const recallColumns: ColumnDef<ShippedRead, unknown>[] = [
   col.date('ship_date', 'Ship date'),
   col.number('qty_shipped_ea', 'EA'),
   { accessorKey: 'delivery_confirmed', header: 'Delivery', cell: ({ row }) => (row.original.delivery_confirmed
-    ? <Badge variant="success">Confirmed</Badge> : <Badge variant="neutral">Not confirmed</Badge>) },
+    ? <Mark of="column" tone="success">Confirmed</Mark> : <Mark of="column">Not confirmed</Mark>) },
   col.tracking('tracking', 'Tracking', { url: 'tracking_url' }),
   col.text('ship_to_city', 'Ship-to city'),
 ]

@@ -1,4 +1,4 @@
-import { Badge, ListPage, type ColumnDef , columnsOf } from '@/platform-ui'
+import { Mark, ListPage, type ColumnDef, columnsOf } from '@/platform-ui'
 import { historyClient, type NotificationRead } from './notificationsApi'
 
 const colNotificationRead = columnsOf<NotificationRead>()
@@ -16,7 +16,7 @@ const columns: ColumnDef<NotificationRead, unknown>[] = [
   { id: 'recipients', header: 'To', cell: ({ row }) => row.original.recipients.join(', ') || 'the operator' },
   colNotificationRead.text('subject', 'Subject'),
   { id: 'delivery', header: 'Delivery', cell: ({ row: { original: n } }) => n.delivery
-    ? <Badge variant={DELIVERY[n.delivery] ?? 'neutral'}>{DELIVERY_LABEL[n.delivery] ?? n.delivery}</Badge> : '—' },
+    ? <Mark of="column" tone={DELIVERY[n.delivery] ?? 'neutral'}>{DELIVERY_LABEL[n.delivery] ?? n.delivery}</Mark> : '—' },
 ]
 
 /** Operations → Notification history (FR-OB-56: "the history of notifications sent"). */

@@ -1,6 +1,6 @@
 /** VMS home dashboard (PRD §6.5.5 / §2.5.2 VMS-AU-016). */
 import { Link } from 'react-router-dom'
-import { SortTh, useSort, sortParams, TBody, THead, Table, Td, Tr, Card as ShellCard, ClampText, TableScroll, buttonVariants, Stat } from '@uniops/shell'
+import { PageTitle, PageDescription, SortTh, useSort, sortParams, TBody, THead, Table, Td, Tr, Card as ShellCard, ClampText, TableScroll, buttonVariants, Stat } from '@uniops/shell'
 import {
   UserCheck, CalendarCheck, CalendarRange, AlertTriangle, ArrowRight,
   ShieldCheck, FileWarning, MoonStar, Inbox, Plus,
@@ -10,7 +10,7 @@ import {
   type Visit,
 } from '@/services/api'
 import { StatusBadge, AccessAreaBadge } from '@/components/StatusBadge'
-import { displayTimeZone, formatDate, formatDateTime, localToday } from '@/lib/utils'
+import { formatDate, formatDateTime, formatWeekday, localToday } from '@/lib/utils'
 import type { VisitSortKey } from './VisitListPage'
 
 export default function DashboardPage() {
@@ -42,10 +42,10 @@ export default function DashboardPage() {
     <div>
       <div className="flex items-start justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Dashboard</h1>
-          <p className="mt-1 text-sm text-fg-muted">
-            {new Date().toLocaleDateString('en-CA', { weekday: 'long', timeZone: displayTimeZone() })}, {formatDate(new Date())}
-          </p>
+          <PageTitle>Dashboard</PageTitle>
+          <PageDescription>
+            {formatWeekday(new Date())}, {formatDate(new Date())}
+          </PageDescription>
         </div>
         {/* Shared primary-button look (filled accent, ISS-0302); still a Link,
             so middle-click opens a new browser tab. */}
@@ -194,7 +194,7 @@ export default function DashboardPage() {
                       <ClampText>
                         {v.visitor
                           ? `${v.visitor.first_name} ${v.visitor.last_name}`
-                          : `Visit #${v.id.slice(0, 8)}`}
+                          : 'Unknown visitor'}
                       </ClampText>
                     </Link>
                     {v.visitor?.company_name && (

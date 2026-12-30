@@ -16,7 +16,7 @@ import { localToday } from '@/lib/utils'
 import { badgeAreaStyle, zoneOptions } from '@/lib/visitOptions'
 
 
-import { Checkbox, Input, Select, Button, cardClass } from '@uniops/shell'
+import { Checkbox, Input, Select, Button, IconButton, cardClass } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 // Sample data so the preview shows a realistic badge while editing.
 const SAMPLE_VISIT = {
@@ -165,10 +165,10 @@ export default function BadgeTemplatesPage() {
                 <span className="w-32 shrink-0 text-2xs text-fg-muted">{f.key}</span>
                 <Input className="flex-1" value={f.label}
                   onChange={(e) => update((c) => { c.meta_fields[i].label = e.target.value })} />
-                <Button variant="subtle" size="icon-xs" aria-label="Move up" onClick={() => moveMeta(i, -1)} disabled={i === 0}
-                 ><ArrowUp className="h-3.5 w-3.5" /></Button>
-                <Button variant="subtle" size="icon-xs" aria-label="Move down" onClick={() => moveMeta(i, 1)} disabled={i === cfg.meta_fields.length - 1}
-                 ><ArrowDown className="h-3.5 w-3.5" /></Button>
+                <IconButton variant="subtle" size="icon-xs" label="Move up" onClick={() => moveMeta(i, -1)} disabled={i === 0} icon={<ArrowUp className="h-3.5 w-3.5" />}
+                 />
+                <IconButton variant="subtle" size="icon-xs" label="Move down" onClick={() => moveMeta(i, 1)} disabled={i === cfg.meta_fields.length - 1} icon={<ArrowDown className="h-3.5 w-3.5" />}
+                 />
               </div>
             ))}
           </div>

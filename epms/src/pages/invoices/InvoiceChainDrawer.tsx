@@ -1,3 +1,4 @@
+import { statusLabel } from '@/components/ui/badge'
 /**
  * The document chain behind one invoice, shown when its Due Date cell is
  * clicked in the Invoice List.
@@ -15,7 +16,7 @@ import { cn, formatDate } from '@/lib/utils'
 import { dueInfo, type DueTone } from '@/lib/dueDate'
 import type { ChainStep, ChainStepKey, ChainStepRef, ChainStepState } from '@/services/invoices'
 
-import { Drawer, Badge, LoadingState } from '@uniops/shell'
+import { Drawer, Badge, LoadingState, docRef } from '@uniops/shell'
 const STEP_TITLES: Record<ChainStepKey, string> = {
   match_po: 'Match PO',
   link_gr: 'Link GR',
@@ -76,7 +77,7 @@ function RefLink({ refItem }: { refItem: ChainStepRef }) {
       to={`${REF_PATHS[refItem.doc_type]}/${refItem.id}`}
       className="font-mono text-xs text-primary-600 hover:underline"
     >
-      {refItem.number ?? refItem.id.slice(0, 8)}
+      {docRef(refItem.number)}
     </Link>
   )
 }
@@ -106,8 +107,8 @@ function StepRow({ step, last }: { step: ChainStep; last: boolean }) {
             {step.refs.map((r) => <RefLink key={r.id} refItem={r} />)}
             {/* For a PA this is its approval status; for Payment, when it was paid. */}
             {step.detail && (
-              <Badge size="sm" className="capitalize">
-                {step.key === 'payment' ? formatDate(step.detail) : step.detail.replace(/_/g, ' ')}
+              <Badge size="sm">
+                {step.key === 'payment' ? formatDate(step.detail) : statusLabel(step.detail)}
               </Badge>
             )}
           </div>

@@ -14,16 +14,12 @@
 // produces a number that describes nothing. Raw ingredients are all KGM, so
 // the default view is a single row and reads like a plain dashboard.
 import { AlertTriangle, Info } from 'lucide-react'
-import { cn, formatDate } from '@/lib/utils'
+import { addDaysISO, cn, formatDate } from '@/lib/utils'
 import { isPositiveQty, qty, type InventorySummaryLine } from './inventoryApi'
 
 import { CellButton, TBody, THead, Table, TableScroll, Td, Th, Tr, Card } from '@uniops/shell'
-/** Add whole days to a 'YYYY-MM-DD' on a UTC clock — never through the local
- *  timezone, which shifts a date-only value by a day. */
-function shiftIso(iso: string, days: number): string {
-  const [y, m, d] = iso.slice(0, 10).split('-').map(Number)
-  return new Date(Date.UTC(y, m - 1, d) + days * 86_400_000).toISOString().slice(0, 10)
-}
+/** Add whole days to a 'YYYY-MM-DD' — calendar arithmetic, the Shell addDaysISO. */
+const shiftIso = (iso: string, days: number): string => addDaysISO(iso, days)
 
 export function InventorySummary({
   summary, asOf, warningDays, isLoading, expiringFilterActive, onToggleExpiring,

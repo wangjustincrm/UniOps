@@ -9,7 +9,7 @@ import { useState } from 'react'
 import { Search, UserPlus, X } from 'lucide-react'
 import { useVisitors, type Visitor } from '@/services/api'
 
-import { Button, Input, MenuItem, Card, usePickerKeys } from '@uniops/shell'
+import { Button, IconButton, Input, MenuItem, Card, usePickerKeys } from '@uniops/shell'
 interface Props {
   primary: Visitor | null
   additional: Visitor[]
@@ -170,15 +170,13 @@ function VisitorChip({
           {visitor.email ? ` · ${visitor.email}` : ''}
         </p>
       </div>
-      <Button variant="ghost" size="icon-xs"
+      <IconButton variant="ghost" size="icon-xs"
         type="button"
         onClick={onRemove}
-        title="Remove visitor"
-        aria-label="Remove visitor"
+        label="Remove visitor"
         className="shrink-0"
-      >
-        <X className="h-4 w-4" />
-      </Button>
+        icon={<X className="h-4 w-4" />}
+      />
     </div>
   )
 }

@@ -13,7 +13,7 @@ import { createPortal } from 'react-dom'
 import { X, Search } from 'lucide-react'
 import { api } from '@/lib/api'
 
-import { Input, Button, MenuItem, usePickerKeys } from '@uniops/shell'
+import { Input, IconButton, MenuItem, usePickerKeys } from '@uniops/shell'
 export interface Traveler { user_id: string; user_name: string }
 interface DirectoryUser { id: string; full_name: string; email?: string }
 
@@ -101,9 +101,7 @@ export function TravelerPicker({ value, onChange }: {
         {value.map(t => (
           <span key={t.user_id} className="inline-flex items-center gap-1 rounded-full bg-primary-100 px-2.5 py-1 text-xs font-medium text-primary-700">
             {t.user_name}
-            <Button variant="ghost" size="icon-xs" type="button" onClick={() => remove(t.user_id)} aria-label={`Remove ${t.user_name}`}>
-              <X className="h-3 w-3" />
-            </Button>
+            <IconButton variant="ghost" size="icon-xs" type="button" onClick={() => remove(t.user_id)} label={`Remove ${t.user_name}`} icon={<X className="h-3 w-3" />} />
           </span>
         ))}
       </div>

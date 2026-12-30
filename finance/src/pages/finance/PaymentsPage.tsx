@@ -19,7 +19,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Alert, Button, Checkbox, Input, MenuItem, Select, SortTh, TBody, THead, Table, Td, Th, Tr, deriveTabMeta, sortParams, useOptionalTabStoreApi, useSort, Badge, type BadgeTone, Card, ClampText, TableScroll, Pagination } from '@uniops/shell'
+import { Alert, Button, IconButton, Checkbox, Input, MenuItem, Select, SortTh, TBody, THead, Table, Td, Th, Tr, deriveTabMeta, sortParams, useOptionalTabStoreApi, useSort, Badge, type BadgeTone, Card, ClampText, TableScroll, Pagination, humanizeCode } from '@uniops/shell'
 import { Download, Receipt, Send, X } from 'lucide-react'
 import { financeRoutes } from '@/app/routes'
 import { financeApi, financeDownload, isForbidden, mdmApi } from '@/lib/api'
@@ -164,8 +164,8 @@ const PAYMENT_STATUS_TONE: Record<string, BadgeTone> = {
  * shared `StatusBadge` in `@uniops/shell`. */
 function PaymentStatusBadge({ status }: { status: string }) {
   return (
-    <Badge variant={PAYMENT_STATUS_TONE[status] ?? 'neutral'} className="capitalize">
-      {status}
+    <Badge variant={PAYMENT_STATUS_TONE[status] ?? 'neutral'}>
+      {humanizeCode(status)}
     </Badge>
   )
 }
@@ -265,11 +265,10 @@ function VendorFilter({ vendorId, vendorName, onChange }: {
           state sets its own translate, which dropped a -50% one and moved
           the X from under the pointer, so the click never landed. */}
       {vendorId && (
-        <Button aria-label="Clear vendor filter" variant="subtle" size="icon-xs" type="button" title="Clear vendor filter"
+        <IconButton label="Clear vendor filter" variant="subtle" size="icon-xs" type="button"
                 className="absolute right-1.5 top-1.5"
-                onClick={() => { onChange(null); setQuery(''); setOpen(false) }}>
-          <X className="h-3.5 w-3.5" />
-        </Button>
+                onClick={() => { onChange(null); setQuery(''); setOpen(false) }}
+                icon={<X className="h-3.5 w-3.5" />} />
       )}
       {open && createPortal(
         <div ref={overlayRef}
@@ -519,7 +518,7 @@ export default function PaymentsPage() {
           </label>
           <label className="text-xs text-fg-secondary">
             Currency
-            <Select value={filters.currency} className="block w-24"
+            <Select value={filters.currency} className="block w-24" narrow
                     onChange={(e) => setFilter({ currency: e.target.value })}>
               <option value="">All</option>
               {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
@@ -527,7 +526,7 @@ export default function PaymentsPage() {
           </label>
           <label className="text-xs text-fg-secondary">
             Method
-            <Select value={filters.payment_method} className="block w-28"
+            <Select value={filters.payment_method} className="block w-40"
                     onChange={(e) => setFilter({ payment_method: e.target.value })}>
               <option value="">All</option>
               {methods.map((m) => <option key={m} value={m}>{paymentMethodLabel(m)}</option>)}
@@ -535,7 +534,7 @@ export default function PaymentsPage() {
           </label>
           <label className="text-xs text-fg-secondary">
             Document
-            <Select value={filters.doc_kind} className="block w-32"
+            <Select value={filters.doc_kind} className="block w-40"
                     onChange={(e) => setFilter({ doc_kind: e.target.value })}>
               <option value="">All</option>
               {DOC_KINDS.map((k) => <option key={k} value={k}>{sourceDocTypeLabel(k)}</option>)}
@@ -543,7 +542,7 @@ export default function PaymentsPage() {
           </label>
           <label className="text-xs text-fg-secondary">
             Status
-            <Select value={filters.status} className="block w-28"
+            <Select value={filters.status} className="block w-40"
                     onChange={(e) => setFilter({ status: e.target.value })}>
               <option value="">All</option>
               {PAYMENT_STATUSES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -551,7 +550,7 @@ export default function PaymentsPage() {
           </label>
           <label className="text-xs text-fg-secondary">
             Batch
-            <Select value={filters.batch_id} className="block w-36"
+            <Select value={filters.batch_id} className="block w-44"
                     onChange={(e) => setFilter({ batch_id: e.target.value })}>
               <option value="">All</option>
               {batchOptions.map((b) => <option key={b.id} value={b.id}>{b.batch_number}</option>)}
@@ -569,7 +568,7 @@ export default function PaymentsPage() {
           </label>
           <label className="text-xs text-fg-secondary">
             Source
-            <Select value={filters.source} className="block w-24"
+            <Select value={filters.source} className="block w-24" narrow
                     onChange={(e) => setFilter({ source: e.target.value })}>
               <option value="">All</option>
               <option value="batch">Batch</option>
@@ -578,7 +577,7 @@ export default function PaymentsPage() {
           </label>
           <label className="text-xs text-fg-secondary">
             Remittance
-            <Select value={filters.remittance} className="block w-28"
+            <Select value={filters.remittance} className="block w-40"
                     onChange={(e) => setFilter({ remittance: e.target.value })}>
               <option value="">All</option>
               <option value="sent">Sent</option>

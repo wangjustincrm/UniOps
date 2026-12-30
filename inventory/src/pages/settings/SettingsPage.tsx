@@ -8,6 +8,7 @@ import { SyncStatusCard } from './SyncStatusCard'
 import { ParametersCard } from './ParametersCard'
 import { WarehouseClassesCard } from './WarehouseClassesCard'
 import { NoBatchMaterialsCard } from './NoBatchMaterialsCard'
+import { PageTitle } from '@uniops/shell'
 
 export default function SettingsPage() {
   const perms = usePermissions()
@@ -16,7 +17,7 @@ export default function SettingsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-semibold text-fg">Settings</h1>
+        <PageTitle>Settings</PageTitle>
         {!canAdmin && (
           <p className="mt-1 flex items-center gap-1.5 text-sm text-fg-muted">
             <ShieldAlert aria-hidden className="h-4 w-4" />

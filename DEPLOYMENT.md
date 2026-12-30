@@ -652,10 +652,10 @@ steps for the first HR release:
    `0026_hr_performance` (the `hr.performance.admin` key and the `hr_performance`
    role; ★ never granted to `system_admin`), then hr-api `alembic upgrade head`
    (its own `alembic_version_hr`; seeds HR's four forms). Both are in
-   `migrate-prod.sh`. `0032_merge_sales_hr_perf` joins it with the Sales
-   roles (`0031_sales_roles_trim`); a branch that adds another identity
-   revision on top of `0031_*` needs its own merge revision, or `upgrade head`
-   fails with multiple heads.
+   `migrate-prod.sh`. `0032_merge_sales_hr_perf` and
+   `0033_merge_hr_sales_ops` join it with the Sales revisions; a branch that
+   adds another identity revision on an older head needs its own merge
+   revision, or `upgrade head` fails with multiple heads.
 4. **Grant access** — Portal → Admin → Access Control: give the additional role
    **HR — Performance** to the HR Generalist and the HR Manager. Until then
    nobody has HR access to Performance Review (everyone still sees their own

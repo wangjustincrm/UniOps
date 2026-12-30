@@ -15,7 +15,7 @@ from tests.test_orders_api import GRANTS, api  # noqa: F401 — api is a fixture
 
 GONE = 99_999
 ALL = {"sales.read", "sales.order.operate", "sales.invoice.manage", "sales.transfer.manage", "sales.inventory.adjust",
-       "sales.file.retry", "sales.config"}
+       "sales.file.retry", "sales.config", "sales.operations.read"}
 
 # Path → the record type it reads (for /attachments: per entity_type word).
 READS = {
@@ -144,7 +144,7 @@ def test_every_history_service_on_a_record_type_reads_with_the_type_s_read():
     from app.platform.services import ReadOnlyService
     seen, wrong = set(), []
     names = [m.name for m in pkgutil.walk_packages(app.services.__path__, prefix="app.services.") if not m.ispkg]
-    assert len(names) == 71, names
+    assert len(names) == 72, names
     for name in names:
         mod = importlib.import_module(name)
         for obj in vars(mod).values():

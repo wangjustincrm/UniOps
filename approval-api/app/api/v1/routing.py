@@ -94,7 +94,7 @@ async def get_routing(db: AsyncSession = Depends(get_db), _: CurrentUser = ...):
 @router.put("")
 async def put_routing(body: dict, db: AsyncSession = Depends(get_db), user: CurrentUser = ...):
     if user.get("role") != "system_admin":
-        raise HTTPException(status_code=403, detail="system_admin only")
+        raise HTTPException(status_code=403, detail="Only a System Admin can do this.")
 
     departments = body.get("departments") or []
     backups = body.get("backups") or {}
@@ -195,7 +195,7 @@ async def resync_inflight(db: AsyncSession = Depends(get_db), user: CurrentUser 
     only touches documents that are actually out of sync. system_admin only.
     """
     if user.get("role") != "system_admin":
-        raise HTTPException(status_code=403, detail="system_admin only")
+        raise HTTPException(status_code=403, detail="Only a System Admin can do this.")
     result = await resync_inflight_approvals(db)
     await db.commit()
     # `resynced` / `errors` are the per-document detail lists — the ** spread of
@@ -265,7 +265,7 @@ async def resync_document(body: dict, db: AsyncSession = Depends(get_db), user: 
     resync-inflight). Used after an admin corrects a document's Requester so the
     department-derived approvers follow. system_admin only."""
     if user.get("role") != "system_admin":
-        raise HTTPException(status_code=403, detail="system_admin only")
+        raise HTTPException(status_code=403, detail="Only a System Admin can do this.")
     doc_type = body.get("doc_type")
     doc_id = body.get("doc_id")
     if not doc_type or not doc_id:

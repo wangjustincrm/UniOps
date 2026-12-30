@@ -5,7 +5,7 @@ import { financeApi } from '@/lib/api'
 import { cn, formatAmount, formatDate, formatDateTime, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
-import { Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, Card, ClampText, TableActions, TableScroll, useConfirmDialog, LoadingState, Pagination } from '@uniops/shell'
+import { Input, Select, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Badge, Card, ClampText, TableActions, TableScroll, useConfirmDialog, LoadingState, Pagination } from '@uniops/shell'
 /**
  * Exchange Rates — Finance's one history of FX rates (finance-api /fx).
  *
@@ -218,7 +218,7 @@ export default function ExchangeRatesPage() {
           <Card inset className="p-4">
             <div className="mb-3 flex items-center justify-between">
               <div className="text-sm font-medium text-fg">Set a rate by hand (kept as manual; the daily fetch will not overwrite it)</div>
-              <Button aria-label="Close" variant="subtle" size="icon-xs" onClick={() => setEdit(null)}><X className="h-4 w-4" /></Button>
+              <IconButton label="Close" variant="subtle" size="icon-xs" onClick={() => setEdit(null)} icon={<X className="h-4 w-4" />} />
             </div>
             <div className="flex flex-wrap items-end gap-3">
               <label className="text-xs text-fg-muted">Currency
@@ -274,11 +274,11 @@ export default function ExchangeRatesPage() {
                   <Td align="right" pin="end" className={cn(i % 2 && 'bg-surface-subtle')}>
                     {canManage && (
                       <TableActions align="end">
-                        <Button aria-label="Set this day by hand" variant="subtle" size="icon-xs" title="Set this day by hand" onClick={() => setEdit({ from_currency: r.from_currency, effective_date: r.effective_date, rate: r.rate, note: r.note ?? '' })}
-                               ><Pencil className="h-3.5 w-3.5" /></Button>
+                        <IconButton label="Set this day by hand" variant="subtle" size="icon-xs" onClick={() => setEdit({ from_currency: r.from_currency, effective_date: r.effective_date, rate: r.rate, note: r.note ?? '' })} icon={<Pencil className="h-3.5 w-3.5" />}
+                               />
                         {r.source === 'manual' && (
-                          <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" title="Remove the manual rate" onClick={() => removeOverride(r)}
-                                 ><Trash2 className="h-3.5 w-3.5" /></Button>
+                          <IconButton variant="danger-ghost" size="icon-xs" label="Remove" title="Remove the manual rate" onClick={() => removeOverride(r)} icon={<Trash2 className="h-3.5 w-3.5" />}
+                                 />
                         )}
                       </TableActions>
                     )}

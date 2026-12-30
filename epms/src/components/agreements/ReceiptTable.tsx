@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, XCircle, Trash2, Paperclip } from 'lucide-react'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, errorText } from '@uniops/shell'
+import { AlertTriangle, Paperclip } from 'lucide-react'
+import { ClampText, RowAction, SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, errorText } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { StatusBadge, statusLabel } from '@/components/ui/badge'
-import { formatAmount, formatDate, cn } from '@/lib/utils'
+import { formatAmount, formatDate } from '@/lib/utils'
 import { useVoidReceipt, useApReviewReceipt } from '@/hooks/useAgreementReceipts'
 import { agreementReceiptAttachmentService, receiptAttachmentsQueryKey } from '@/services/agreementReceiptAttachments'
 import { receiptTotal, type ApiReceipt } from '@/services/agreementReceipts'
@@ -62,11 +62,12 @@ function ReceiptAttachmentsCell({ agreementId, receiptId }: { agreementId: strin
             // download() rejects on a failed fetch (it used to swallow it silently);
             // an unreported failure here reads as "the Download link does nothing".
             .catch((err: unknown) => setDownloadError(errorText(err, 'Download failed', (e) => e instanceof Error))) }}
-          className="max-w-[9rem] truncate text-xs"
+          className="max-w-[9rem] whitespace-normal text-left text-xs"
           title={att.filename}
         >
           <Paperclip className="h-3 w-3 shrink-0" />
-          <span className="truncate">{att.filename}</span>
+          {/* Two lines, full name on hover (ISS-0447 B2). */}
+          <ClampText wrap="anywhere" className="min-w-0">{att.filename}</ClampText>
         </Button>
       ))}
       {downloadError && <span role="alert" className="max-w-[9rem] text-xs text-danger-fg">{downloadError}</span>}
@@ -224,16 +225,12 @@ export function ReceiptTable({ agreementId, receipts, users, currency, canWrite,
                     <Td>
                       <StatusBadge status={receipt.status as DocumentStatus} />
                       {/* The entire point of the AP-review step is to weigh this reason —
-                          without it AP is just clicking Approve/Reject blind. Truncated
-                          inline, full text on hover/title since there's no room for a
-                          multi-line reason in a table cell. */}
+                          without it AP is just clicking Approve/Reject blind. Two lines,
+                          full text on hover (ISS-0447 B2). */}
                       {receipt.status === 'pending_ap_review' && receipt.missing_receipt_reason && (
-                        <p
-                          className="mt-1 max-w-[14rem] truncate text-xs text-fg-muted"
-                          title={receipt.missing_receipt_reason}
-                        >
+                        <ClampText className="mt-1 max-w-[14rem] text-xs text-fg-muted">
                           {receipt.missing_receipt_reason}
-                        </p>
+                        </ClampText>
                       )}
                     </Td>
                     <Td>
@@ -244,37 +241,24 @@ export function ReceiptTable({ agreementId, receipts, users, currency, canWrite,
                         <div className="flex items-center gap-2">
                           {canReview && (
                             <>
-                              <Button
-                                size="sm"
-                                variant="success-outline"
+                              <RowAction action="approve"
                                 onClick={() => handleReview(receipt.id, 'approve')}
-                                disabled={apReview.isPending}
-                              >
-                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                disabled={apReview.isPending}>
                                 {rowApprovePending ? 'Working…' : 'Approve'}
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="secondary"
+                              </RowAction>
+                              <RowAction action="reject"
                                 onClick={() => setRejectTarget(receipt)}
-                                disabled={apReview.isPending}
-                              >
-                                <XCircle className="h-3.5 w-3.5" />
+                                disabled={apReview.isPending}>
                                 {rowRejectPending ? 'Working…' : 'Reject'}
-                              </Button>
+                              </RowAction>
                             </>
                           )}
                           {canVoid && (
-                            <Button
-                              size="sm"
-                              variant="secondary"
+                            <RowAction action="delete"
                               onClick={() => handleVoid(receipt.id, receipt.receipt_ref)}
-                              disabled={voidReceipt.isPending}
-                              className={cn('text-danger-fg hover:text-danger-800')}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              disabled={voidReceipt.isPending}>
                               {rowVoidPending ? 'Working…' : 'Remove'}
-                            </Button>
+                            </RowAction>
                           )}
                           {!canReview && !canVoid && <span className="text-fg-faint">—</span>}
                         </div>

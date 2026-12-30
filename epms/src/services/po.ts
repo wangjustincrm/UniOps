@@ -1,3 +1,4 @@
+import type { DocActionBody } from '@uniops/shell'
 import { api, fetchAllPages } from '@/lib/api'
 import type { FeeStatus } from './poFee'
 import type { ApiEvent } from './pr'
@@ -201,10 +202,8 @@ export interface ManualLineBody {
   sample?: string | null
 }
 
-export interface PoActionBody {
-  action: PoAction
-  comment?: string
-}
+// approve / return / reject carry expected_step, the step on screen (ISS-0450).
+export type PoActionBody = DocActionBody<PoAction>
 
 export interface PlaceOrderBody {
   method: 'email' | 'online'
@@ -292,11 +291,13 @@ export const poService = {
   submitSignoff: (id: string, justification: string) =>
     api.post<PoSignoffState>(`/po/${id}/signoff/submit`, { justification }),
 
-  signSignoff: (id: string, comment?: string) =>
-    api.post<PoSignoffState>(`/po/${id}/signoff/sign`, { comment }),
+  // expectedStep: the sign-off step shown on the page — the server refuses a
+  // signature or return once the sign-off has moved past it (ISS-0450).
+  signSignoff: (id: string, expectedStep: number, comment?: string) =>
+    api.post<PoSignoffState>(`/po/${id}/signoff/sign`, { comment, expected_step: expectedStep }),
 
-  returnSignoff: (id: string, comment: string) =>
-    api.post<PoSignoffState>(`/po/${id}/signoff/return`, { comment }),
+  returnSignoff: (id: string, expectedStep: number, comment: string) =>
+    api.post<PoSignoffState>(`/po/${id}/signoff/return`, { comment, expected_step: expectedStep }),
 
   addSignoffNote: (id: string, comment: string) =>
     api.post<PoSignoffState>(`/po/${id}/signoff/note`, { comment }),

@@ -162,3 +162,76 @@ export function SortTh<K extends string>({
     </th>
   )
 }
+
+export interface SortThStackItem<K extends string> {
+  label: string
+  sortKey: K
+}
+
+export interface SortThStackProps<K extends string> {
+  /** The fields of the column, top first: same order as the <CellStack> rows. */
+  items: readonly SortThStackItem<K>[]
+  sort: Sort<K> | null
+  onSort: (key: K) => void
+  align?: 'left' | 'right'
+  /** Classes for the <th> — pass the table's usual header-cell classes. */
+  className?: string
+}
+
+/**
+ * Header of a stacked column (ISS-0447 A3): two fields share one column, one
+ * under the other, so a wide report fits its card without sideways scroll.
+ * Each name sorts on its own, with its own arrow, like <SortTh>. The rows put
+ * the values in the same order with <CellStack>.
+ */
+export function SortThStack<K extends string>({
+  items, sort, onSort, align = 'left', className,
+}: SortThStackProps<K>) {
+  const density = useTableDensity()
+  const fit = useTableFit()
+  const activeItem = items.find((it) => sort?.key === it.sortKey)
+  return (
+    <th scope="col" className={cn(thClass(density, align, fit), headRule(className), className)}
+        aria-sort={activeItem ? (sort!.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+      <span className={cn('flex flex-col gap-0.5', align === 'right' ? 'items-end' : 'items-start')}>
+        {items.map((it, i) => {
+          const active = sort?.key === it.sortKey
+          const Icon = !active ? ArrowUpDown : sort!.dir === 'asc' ? ArrowUp : ArrowDown
+          return (
+            <button key={it.sortKey} type="button" onClick={() => onSort(it.sortKey)}
+                    title={`Sort by ${it.label}`}
+                    className={cn(
+                      'inline-flex items-baseline gap-1 select-none whitespace-nowrap',
+                      '[text-transform:inherit] hover:text-fg',
+                      i === 0 ? '[font-weight:inherit]' : 'font-normal',
+                      align === 'right' && 'flex-row-reverse',
+                      active && 'text-fg')}>
+              {it.label}
+              <Icon aria-hidden className={cn('h-3.5 w-3.5 shrink-0 self-center', active ? 'text-accent-fg' : 'text-fg-faint')} />
+            </button>
+          )
+        })}
+      </span>
+    </th>
+  )
+}
+
+/**
+ * Cell of a stacked column (see <SortThStack>): `top` above `bottom`. The
+ * second line is the smaller, muted one unless `muted="top"` (a code above
+ * the text it belongs to, e.g. Material ID above Description).
+ */
+export function CellStack({ top, bottom, align = 'left', muted = 'bottom' }: {
+  top: ReactNode
+  bottom: ReactNode
+  align?: 'left' | 'right'
+  muted?: 'top' | 'bottom'
+}) {
+  const quiet = 'text-xs text-fg-muted'
+  return (
+    <span className={cn('flex flex-col gap-0.5', align === 'right' ? 'items-end' : 'items-start')}>
+      <span className={muted === 'top' ? quiet : undefined}>{top}</span>
+      <span className={muted === 'bottom' ? quiet : undefined}>{bottom}</span>
+    </span>
+  )
+}

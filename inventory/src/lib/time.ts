@@ -20,24 +20,12 @@ export function formatDateTimeToronto(iso: string | null | undefined): string {
   return zone ? `${local} ${zone}` : local
 }
 
-/** "just now" / "6 min ago" / "3 h ago" / "2 days ago" (same scale as MRP's
- *  WMS freshness strip). null for a missing/invalid timestamp. */
-export function relativeAge(iso: string | null, now: Date = new Date()): string | null {
-  if (!iso) return null
-  const then = new Date(iso)
-  if (Number.isNaN(then.getTime())) return null
-  const seconds = Math.round((now.getTime() - then.getTime()) / 1000)
-  if (seconds < 60) return 'just now'
-  const minutes = Math.round(seconds / 60)
-  if (minutes < 60) return `${minutes} min ago`
-  const hours = Math.round(minutes / 60)
-  if (hours < 24) return `${hours} h ago`
-  const days = Math.round(hours / 24)
-  return `${days} day${days === 1 ? '' : 's'} ago`
-}
+// "… ago" is the Shell formatAgo (ISS-0448: one style in every module).
 
-/** 1234 → "1.2 s", 95000 → "1 min 35 s". */
-export function formatDuration(ms: number | null | undefined): string {
+/** How long a sync RUN took, to the second: 1234 → "1.2 s", 95000 →
+ *  "1 min 35 s". (Lengths of time on the minute scale — "3 h 20 min" — are
+ *  the Shell formatDuration.) */
+export function formatRunTime(ms: number | null | undefined): string {
   if (ms == null) return '—'
   if (ms < 1000) return `${ms} ms`
   const s = ms / 1000

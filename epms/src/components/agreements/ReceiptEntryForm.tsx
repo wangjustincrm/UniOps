@@ -15,7 +15,7 @@ import {
   type ReceiptVendorValue,
 } from '@/components/agreements/ReceiptVendorPicker'
 import { UserCombobox } from '@/components/agreements/UserCombobox'
-import { useNoticeDialog, Spinner } from '@uniops/shell'
+import { IconButton, useNoticeDialog, Spinner } from '@uniops/shell'
 
 import { FileInput, Textarea } from '@uniops/shell'
 interface ReceiptEntryFormProps {
@@ -456,9 +456,7 @@ export function ReceiptEntryForm({ agreementId, receiptType = 'counter_slip', on
           <div className="flex items-center gap-2 rounded-md border border-line bg-surface-subtle px-3 py-2 text-sm">
             <Paperclip className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
             <span className="flex-1 truncate text-fg-secondary">{file.name}</span>
-            <Button size="icon-xs" variant="danger-ghost" type="button" onClick={clearFile} aria-label="Remove attachment">
-              <X className="h-3.5 w-3.5" />
-            </Button>
+            <IconButton size="icon-xs" variant="danger-ghost" type="button" onClick={clearFile} label="Remove attachment" icon={<X className="h-3.5 w-3.5" />} />
           </div>
         )}
 

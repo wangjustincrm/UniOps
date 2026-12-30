@@ -30,6 +30,9 @@ class ApprovalItem(BaseModel):
     href: str
     requester_name: str = ""
     dept_name: str = ""
+    # The approval step the document waits at — a one-click decision sends it
+    # back as expected_step, so it is refused once the document moved on (ISS-0450).
+    approval_step_idx: int = 0
 
 
 class BudgetGroupRow(BaseModel):

@@ -3,14 +3,19 @@ import { twMerge } from 'tailwind-merge'
 import {
   currentMonthISO, displayTimeZone, formatDate, formatDateTime, formatMoney, formatTime, isoDateInZone,
   setDisplayTimeZone, timeZoneAbbrev, toLocalDate, todayISO, wallClockToISO, zonedParts,
+  formatWhen, formatTimeRange, formatDuration, elapsedMs, formatAgo, formatWeekday,
+  plantDaysBetween, plantDaysSince, addDaysISO,
 } from '@uniops/shell'
 
 // Dates and times have ONE implementation, in @uniops/shell (lib/date.ts):
 // display format YYYY-MMM-DD / YYYY-MMM-DD HH:mm (UI-DATE-002), instants on
-// the plant's time zone from Company Settings, bare dates never shifted.
+// the plant's time zone from Company Settings, bare dates never shifted;
+// "… ago", lengths of time and plant calendar day counts too (ISS-0448).
 export {
   currentMonthISO, displayTimeZone, formatDate, formatDateTime, formatTime, isoDateInZone,
   setDisplayTimeZone, timeZoneAbbrev, toLocalDate, todayISO, wallClockToISO, zonedParts,
+  formatWhen, formatTimeRange, formatDuration, elapsedMs, formatAgo, formatWeekday,
+  plantDaysBetween, plantDaysSince, addDaysISO,
 }
 
 export function cn(...inputs: ClassValue[]) {
@@ -29,16 +34,4 @@ export function formatAmount(
   const n = typeof amount === 'string' ? parseFloat(amount) : amount
   if (isNaN(n)) return '—'
   return formatMoney(n, currency || 'CAD', opts)
-}
-
-export function timeAgo(date: string | Date | null | undefined): string {
-  if (!date) return ''
-  const d = toLocalDate(date)
-  const diff = Date.now() - d.getTime()
-  const mins = Math.floor(diff / 60_000)
-  if (mins < 1) return 'just now'
-  if (mins < 60) return `${mins}m ago`
-  const hrs = Math.floor(mins / 60)
-  if (hrs < 24) return `${hrs}h ago`
-  return `${Math.floor(hrs / 24)}d ago`
 }

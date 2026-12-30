@@ -1,10 +1,12 @@
+import { DashLink } from '@/components/dashboard/DashLink'
+import { ArrowRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
 import { formatAmount } from '@/lib/utils'
 import { useConfig } from '@/hooks/useConfig'
 import { cn } from '@/lib/utils'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr } from '@uniops/shell'
+import { PageTitle, SortTh, useSortableRows, TBody, THead, Table, Td, Tr } from '@uniops/shell'
 
 export default function CfoDashboard() {
   const { data } = useDashboard()
@@ -26,7 +28,7 @@ export default function CfoDashboard() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold text-fg">CFO Dashboard</h1>
+      <PageTitle>CFO Dashboard</PageTitle>
 
       {/* Stats bar */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -34,10 +36,10 @@ export default function CfoDashboard() {
         <StatCard title="Total Committed" value={kpi('Total Committed')?.value ?? '—'} subtitle="Open POs and obligations" />
         <StatCard title="Total Spent" value={kpi('Total Spent')?.value ?? '—'} subtitle="Actual expenditure YTD" />
         <StatCard
-          title="Budget Utilisation"
-          value={kpi('Budget Utilisation')?.value ?? '—'}
+          title="Budget Utilization"
+          value={kpi('Budget Utilization')?.value ?? '—'}
           subtitle="Committed + spent vs budget"
-          alert={kpi('Budget Utilisation')?.alert}
+          alert={kpi('Budget Utilization')?.alert}
         />
       </div>
 
@@ -48,7 +50,7 @@ export default function CfoDashboard() {
           <div className="rounded-xl bg-surface shadow-sm p-5">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-base font-semibold text-fg">Budget by Group</h2>
-              <Link to="/budget" className="text-xs text-primary-600 hover:underline">Full Dashboard →</Link>
+              <DashLink to="/budget">Full Dashboard</DashLink>
             </div>
             <div className="overflow-x-auto">
               <Table fit>
@@ -59,7 +61,7 @@ export default function CfoDashboard() {
                     <SortTh label="Committed" sortKey="committed" sort={sort} onSort={onSort} align="right" className="pb-2 font-medium text-fg-muted" />
                     <SortTh label="Spent" sortKey="actual_spent" sort={sort} onSort={onSort} align="right" className="pb-2 font-medium text-fg-muted" />
                     <SortTh label="Available" sortKey="available" sort={sort} onSort={onSort} align="right" className="pb-2 font-medium text-fg-muted" />
-                    <SortTh label="Utilisation" sortKey="utilisation_pct" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted w-24" />
+                    <SortTh label="Utilization" sortKey="utilisation_pct" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted w-24" />
                   </Tr>
                 </THead>
                 <TBody>
@@ -121,7 +123,7 @@ export default function CfoDashboard() {
                 </span>
               </div>
             </div>
-            <Link to="/pa" className="mt-4 block text-xs text-primary-600 hover:underline">View all PAs →</Link>
+            <DashLink to="/pa" className="mt-4">View all PAs</DashLink>
           </div>
 
           {/* Budget dashboard link */}
@@ -129,7 +131,7 @@ export default function CfoDashboard() {
             <h2 className="mb-3 text-base font-semibold text-fg">Budget Management</h2>
             <p className="text-sm text-fg-muted">View detailed budget breakdown, configure thresholds, and manage accounts.</p>
             <Link to="/budget" className="mt-4 flex items-center justify-between rounded-lg bg-accent-fill px-4 py-3 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
-              <span>Full Budget Dashboard</span><span>→</span>
+              <span>Full Budget Dashboard</span><ArrowRight aria-hidden className="h-4 w-4 shrink-0" />
             </Link>
           </div>
         </div>

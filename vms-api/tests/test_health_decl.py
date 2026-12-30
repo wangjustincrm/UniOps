@@ -44,7 +44,7 @@ async def _mark_compliance_fresh(visitor_id: str) -> None:
 # ── Helpers ─────────────────────────────────────────────────────────────────-
 
 async def _make_visitor(client) -> str:
-    resp = await client.post("/api/v1/visitors", json={
+    resp = await client.post("/api/v1/visitors", json={"id_verified": True,  # a badge prints only for verified visitors (VMS-CI-005, ISS-0449)
         "first_name": "Health",
         "last_name":  f"Test{uuid.uuid4().hex[:4]}",
         "company_name": "HealthCo",

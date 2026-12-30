@@ -1,6 +1,7 @@
 import type { ApiEvent } from '@/services/pr'
 import type { CurrentStep } from '@/types'
 import { api, fetchAllPages } from '@/lib/api'
+import type { DocActionBody } from '@uniops/shell'
 
 export type AgreementStatus =
   | 'draft'
@@ -187,10 +188,8 @@ export interface UpdateAgreementBody {
   milestones?: MilestoneRowIn[] | null
 }
 
-export interface AgreementActionBody {
-  action: AgreementAction
-  comment?: string
-}
+// approve / return / reject carry expected_step, the step on screen (ISS-0450).
+export type AgreementActionBody = DocActionBody<AgreementAction>
 
 export interface AgreementFilters {
   // Server-side column sort (GET … ?sort=<key>&dir=asc|desc); omitted = API default order.

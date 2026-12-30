@@ -22,7 +22,7 @@ from tests.conftest import make_token
 from tests.test_orders import env, shopify_order  # noqa: F401 — env is a fixture
 
 GRANTS = {"finance": {"sales.read", "sales.settle"}, "op": {"sales.read", "sales.order.operate", "sales.invoice.manage",
-                                                           "sales.config"}}
+                                                           "sales.config", "sales.operations.read"}}
 FINANCE, OPERATOR = ({"Authorization": f"Bearer {make_token(r)}"} for r in ("finance", "op"))
 TODAY = date(2026, 11, 23)
 

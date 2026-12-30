@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useReplaceTab, Button, Checkbox, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Card, TableScroll } from '@uniops/shell'
+import { PageTitle, PageDescription, useReplaceTab, Button, IconButton, Checkbox, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Card, TableScroll } from '@uniops/shell'
 import { oaRoutes } from '@/app/routes'
 import { useQuery } from '@tanstack/react-query'
 import { Plus, Trash2, AlertTriangle } from 'lucide-react'
@@ -285,14 +285,13 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
       </div>
     ),
     remove: trips.length > 1 ? (
-      <Button variant="danger-ghost" size="icon-xs"
+      <IconButton variant="danger-ghost" size="icon-xs"
         type="button"
-        aria-label={`Remove line ${idx + 1}`}
+        label={`Remove line ${idx + 1}`}
         onClick={() => setTrips((prev) => prev.filter((_, i) => i !== idx).map((t, i) => ({ ...t, trip_number: i + 1 })))}
+        icon={<Trash2 className="h-3.5 w-3.5" />}
        
-      >
-        <Trash2 className="h-3.5 w-3.5" />
-      </Button>
+      />
     ) : null,
   })
 
@@ -308,10 +307,10 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
       {/* Page header — wraps on a phone instead of squeezing the buttons (ISS-0224) */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">
+          <PageTitle>
             {editing ? `Edit ${editing.claim_number}` : 'New Mileage Claim'}
-          </h1>
-          <p className="mt-0.5 text-sm text-fg-muted">Personal vehicle reimbursement at {formatAmount(currentRate, 'CAD', { decimals: 4 })}/km</p>
+          </PageTitle>
+          <PageDescription>Personal vehicle reimbursement at {formatAmount(currentRate, 'CAD', { decimals: 4 })}/km</PageDescription>
         </div>
         <div className="flex shrink-0 gap-2">
           <Button type="button" variant="secondary" size="sm" className="whitespace-nowrap"

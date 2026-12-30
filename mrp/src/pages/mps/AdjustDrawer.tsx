@@ -362,7 +362,7 @@ export function AdjustDrawer({
                     ? 'A capacity-gap line is unmet demand, not committed production, and cannot be merged.'
                     : qtyDirty
                       ? 'Save or discard your Quantity change first — Merge moves this line’s SAVED quantity and would silently drop an unsaved edit.'
-                      : 'Moves this line onto the neighbouring week and locks both lines — the matrix already shows the ' +
+                      : 'Moves this line onto the neighboring week and locks both lines — the matrix already shows the ' +
                         'combined total right away (it aggregates by product + week); Recalculate is only needed to fold ' +
                         'the two into one stored line so the merge survives future edits.'}
                 </p>

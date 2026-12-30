@@ -10,11 +10,11 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Inbox, ArrowRight, Clock, ShieldCheck, HardHat, UserCheck, ChevronDown, ChevronRight } from 'lucide-react'
 import { useMyVmsTasks } from '@/services/api'
-import { timeAgo } from '@/lib/utils'
+import { formatAgo } from '@/lib/utils'
 import { groupTasks } from '@/lib/groupTasks'
 import { vmsRoleLabel } from '@/lib/vmsRoles'
 
-import { Badge, Button, Card, cardClass } from '@uniops/shell'
+import { PageTitle, PageDescription, Badge, Button, Card, cardClass, labelOf } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 function taskHref(docType: string, docId: string): string {
   if (docType === 'vms_train' || docType === 'vms_ppe') {
@@ -57,7 +57,7 @@ export default function TaskInboxPage() {
   const groups = groupTasks(
     tasks,
     (t) => t.document_type,
-    (k) => VMS_GROUP_LABELS[k] ?? k,
+    (k) => labelOf(VMS_GROUP_LABELS, k),
     VMS_GROUP_ORDER,
   )
 
@@ -65,11 +65,11 @@ export default function TaskInboxPage() {
     <div>
       <div className="flex items-start justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Task Inbox</h1>
-          <p className="mt-1 text-sm text-fg-muted">
+          <PageTitle>Task Inbox</PageTitle>
+          <PageDescription>
             Visit approvals + training / PPE confirmations waiting on you.
             Same list as the Portal task inbox.
-          </p>
+          </PageDescription>
         </div>
       </div>
 
@@ -128,7 +128,7 @@ export default function TaskInboxPage() {
                               <span>{vmsRoleLabel(t.assigned_role)}</span>
                               <span className="inline-flex items-center gap-1">
                                 <Clock className="h-3 w-3" />
-                                {timeAgo(t.created_at)}
+                                {formatAgo(t.created_at)}
                               </span>
                               {t.priority === 'urgent' && (
                                 <Badge variant="danger" size="sm">

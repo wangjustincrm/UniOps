@@ -15,9 +15,9 @@ export const PAGE_HELP: Record<string, HelpEntry> = {
       'Open an order to act on it: Send 940 now, Release hold, Confirm delivery.',
       'New manual order: a customer order typed in by hand, with its reason (Gift, Replacement, Sample …).',
       'A gift or replacement: on their order, More → Reorder for this customer; add lines and a reason, then submit.',
-      'Export CSV: every order the list selects, with ship-to as the list shows it. Who exported what is kept in the Audit log.',
+      'Export CSV: every order the list selects, with ship-to as the list shows it. The Audit log keeps who exported what.',
       'Manual orders by reason: gifts, replacements, samples … by month and reason, with the EA.',
-      'Payment (Finance): the To settle view; tick orders → Mark settled, or an order\'s ⋯ menu.',
+      'Payment (Sales Finance): the To settle view; tick orders → Mark settled, or an order\'s ⋯ menu.',
     ],
   },
   'page:auditLog': {
@@ -69,14 +69,17 @@ export const PAGE_HELP: Record<string, HelpEntry> = {
   },
   'page:home': {
     title: 'Home',
-    body: 'How Sales is going: sell-in by channel and product, and the online store, for the days you choose — against the days before and the same days last year. Below, what needs attention.',
-    about: { title: 'How it is counted', text: 'All channels, past orders from Zoho, Shopify and Amazon included; never Draft or Cancelled. An order counts on its order date (the PO date; the day an online order was placed). Value is before shipping and taxes: online net of refunds, retail at the PO price. Units: EA ordered net of returns; cases: EA ÷ the item\'s case. Channel: the account in Customer groups (else the partner); Amazon CA is its own, its refunds not taken off yet. Online store: our Shopify store only. Weeks start on Sunday; week 1 holds 1 January. Currencies are never added together.' },
+    body: 'How Sales is going, for the days you choose, against the days before and the same days last year: all channels together, then Retail, then Online. Below, what needs attention.',
+    about: { title: 'How it is counted', text: 'The line under each section says what it counts. Retail: EDI purchase orders at the PO price. Online: Shopify and Amazon, net of refunds; Amazon counts once Shipped, before that it is Pending. Manual orders are not sales (the Not in sales line). Draft and Cancelled never count. Day: the order date, else the day received. Cans: EA ordered net of returns, Product items only; cases: cans ÷ the case. Weeks start on Sunday. Currencies are never added.' },
     tasks: [
       'Choose the days: This week, Last week, Last 4 weeks, This month, Year to date, or Custom days.',
       'Read each card\'s change: against the days before (e.g. vs LW) and the same days last year (vs LY).',
-      'Switch the weekly chart between Value and Cases; the days chosen are shaded.',
-      'Open the orders behind a number: a card, a bar or a segment of it, a point of a line, a row of a table.',
-      'Needs attention: the order lists to work, orders in review, deliveries to confirm, open tasks and the health.',
+      'Read the line under a section\'s title for what it counts: sources, cans, day, days, statuses left out.',
+      'Retail: open a retailer\'s details to see its DCs; products show their brand.',
+      'Online: Pending is Amazon orders not shipped yet; Shopify only: customers, order sizes, top cities.',
+      'Open the orders behind a number: a card, a bar, a point of a line, a row, Pending or Not in sales.',
+      'Needs attention: order lists to work, orders in review, deliveries to confirm, open tasks.',
+      'Sales Operator also sees failed files and the health there (the Operations pages).',
     ],
   },
   'page:health': {
@@ -88,13 +91,13 @@ export const PAGE_HELP: Record<string, HelpEntry> = {
 
 /** Why an unfiltered list is empty and what to do. */
 export const EMPTY_TEXT = {
-  orders: 'Orders arrive from Shopify, Amazon and retailer 850s on each run; check Connections if none come. Or make a New manual order.',
+  orders: 'Orders arrive from Shopify, Amazon and retailer 850s on each run; if none come, a Sales Operator checks Health. Or make a New manual order.',
   delivery: 'Shipped orders appear here once their delivery is due.',
   invoices: 'An invoice is made when a delivery is confirmed.',
   transfers: 'Make a New transfer to send stock to the warehouse (Radiant).',
   payments: 'They are read from Shopify with its orders.',
-  settlements: 'They are read from Authorize.Net, PayPal and Amazon once each connection has a start date (Configuration → Connections).',
+  settlements: 'They are read from Authorize.Net, PayPal and Amazon once each connection has a start date (System Admin: Connections).',
   documents: 'Every file read from or sent to a partner appears here.',
   inventory: 'Stock appears as transfers are received (944) and orders ship (945).',
-  runs: 'Run now, or turn on automatic runs in Connections.',
+  runs: 'Run now, or ask System Admin to turn on automatic runs (Connections).',
 } as const

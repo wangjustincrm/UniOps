@@ -1488,7 +1488,8 @@ async def pa_action(
                 credit_ids=body.credit_ids,
             )
         else:
-            result = await delegate_action("pa", str(pa_id), body.action, body.comment, token)
+            result = await delegate_action("pa", str(pa_id), body.action, body.comment, token,
+                                           expected_step=body.expected_step)
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc))
     except LookupError as exc:

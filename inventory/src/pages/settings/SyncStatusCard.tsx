@@ -9,8 +9,8 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, RefreshCw, XCircle } from 'lucide-react'
 import { ActionMessages, useActionMessages, Badge, Button, Card, CardContent, CardHeader, CardTitle, ClampText, SortTh, sortParams, useSort, TBody, THead, Table, TableScroll, Td, Th, Tr, Pagination, DescriptionList } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
-import { cn, displayTimeZone } from '@/lib/utils'
-import { formatDateTimeToronto, formatDuration, formatNumber, relativeAge } from '@/lib/time'
+import { cn, displayTimeZone, formatAgo } from '@/lib/utils'
+import { formatDateTimeToronto, formatNumber, formatRunTime } from '@/lib/time'
 import { usePageFor } from '@/pages/nc/usePageFor'
 import {
   settingsApi, tieoutCheckLabel, type NcSyncStatus, type TieoutSort,
@@ -195,7 +195,7 @@ export function SyncStatusCard({ canAdmin, source = 'nc' }: {
   const refresh = useMutation({
     mutationFn: cfg.run,
     onSuccess: (r) => {
-      if (r.tieout_ok) msgs.success(`${cfg.name} synced in ${formatDuration(r.duration_ms)} — tie-out OK.`)
+      if (r.tieout_ok) msgs.success(`${cfg.name} synced in ${formatRunTime(r.duration_ms)} — tie-out OK.`)
       else msgs.error(`${cfg.name} synced, but the tie-out found ${r.issues} issue${r.issues === 1 ? '' : 's'}.`)
     },
     onError: (err) => {
@@ -221,7 +221,7 @@ export function SyncStatusCard({ canAdmin, source = 'nc' }: {
 
   const s = statusQuery.data
   const busy = refresh.isPending || !!s?.running
-  const age = relativeAge(s?.last_success_at ?? null)
+  const age = s?.last_success_at ? formatAgo(s.last_success_at) : null
 
   return (
     <Card>
@@ -230,7 +230,8 @@ export function SyncStatusCard({ canAdmin, source = 'nc' }: {
           variant="secondary" size="sm"
           onClick={() => refresh.mutate()}
           disabled={busy || (s != null && !s.configured)}
-          title={s && !s.configured ? `The ${cfg.name} connection is not configured on this server` : cfg.refreshTitle}
+          disabledReason={s && !s.configured ? `The ${cfg.name} connection is not configured on this server.` : undefined}
+          title={cfg.refreshTitle}
           loading={busy}
           icon={<RefreshCw aria-hidden className="h-3.5 w-3.5" />}
         >
@@ -288,7 +289,7 @@ export function SyncStatusCard({ canAdmin, source = 'nc' }: {
                   </>
                 ),
               },
-              { label: 'Duration', value: formatDuration(s.duration_ms) },
+              { label: 'Duration', value: formatRunTime(s.duration_ms) },
               {
                 label: 'Automatic sync',
                 value: (

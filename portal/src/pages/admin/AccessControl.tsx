@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { Lock, Search, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { Lock, AlertCircle, CheckCircle2 } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Checkbox, Chip, Input, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useSortableRows, Card, LoadingState } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, Checkbox, Chip, SearchInput, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useSortableRows, Card, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { epmsApi } from '@/lib/api'
 import { userResyncMessage } from '@/lib/routingResync'
@@ -145,10 +145,10 @@ export default function AccessControl() {
     <PortalPageLayout activeKey="portal:/admin/access-control">
       <div className="flex flex-col gap-5">
         <div>
-          <h1 className="text-lg font-semibold">Access Control</h1>
-          <p className="text-sm text-fg-muted">
+          <PageTitle>Access Control</PageTitle>
+          <PageDescription>
             Manage the role permission matrix and per-user role assignments across every module.
-          </p>
+          </PageDescription>
         </div>
 
         <Tabs items={[{ key: 'matrix', label: 'Permission Matrix' }, { key: 'users', label: 'User Roles' }]} value={tab} onChange={setTab} />
@@ -281,7 +281,9 @@ function PermissionMatrixTab() {
       )}
 
       <Card className="overflow-x-auto">
-        <Table density="compact" className="min-w-max">
+        {/* Left as it is on purpose (03/12 table work, ISS-0447): a role ×
+            permission matrix that scrolls sideways. */}
+        <Table density="compact" fit={false} className="min-w-max">
           <THead>
             <Tr>
               <Th className="sticky left-0 bg-surface-subtle">
@@ -305,7 +307,7 @@ function PermissionMatrixTab() {
                       i === group.perms.length - 1 && 'border-b-0',
                     )}
                   >
-                    <Td className="sticky left-0 whitespace-nowrap bg-surface text-fg-secondary">
+                    <Td className="sticky left-0 z-[1] whitespace-nowrap bg-surface text-fg-secondary">
                       {/* permission_defs labels are worded from the key ("View Pr"); the
                           short forms are capitalised for display only, data unchanged (ISS-0307). */}
                       {acronymCase(perm.label)}
@@ -370,8 +372,10 @@ function FragmentGroup({ module, children }: { module: string; children: React.R
   return (
     <>
       <Tr>
-        <Td colSpan={999} className="sticky left-0 bg-surface-sunken text-xs font-semibold text-fg-muted">
-          {module.toUpperCase()}
+        {/* The cell is as wide as the table, so only the name inside it can stay
+            in view while the table scrolls sideways (ISS-0443). */}
+        <Td colSpan={999} className="bg-surface-sunken text-xs font-semibold text-fg-muted">
+          <span className="sticky left-3 inline-block">{module.toUpperCase()}</span>
         </Td>
       </Tr>
       {children}
@@ -477,15 +481,10 @@ function UserRolesTab() {
 
   return (
     <div className="flex flex-col gap-3">
-      <Card inset className="flex items-center gap-2 px-3 py-2 max-w-xs">
-        <Search className="h-4 w-4 shrink-0 text-fg-muted" />
-        <Input
-          className="flex-1"
-          placeholder="Search name or email…"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-        />
-      </Card>
+      {/* The Shell search box alone, not an Input inside a second box
+          (ISS-0455 A5, as ISS-0304). */}
+      <SearchInput className="max-w-xs" placeholder="Search name or email…" aria-label="Search name or email"
+        value={filter} onChange={(e) => setFilter(e.target.value)} onClear={() => setFilter('')} />
       <p className="text-xs text-fg-muted">
         Finance BP approves documents only when it is given as an additional role.
       </p>
@@ -494,7 +493,8 @@ function UserRolesTab() {
         {filtered.length === 0 ? (
           <div className="py-10 text-center text-sm text-fg-muted">No users found.</div>
         ) : (
-          <Table>
+          // Left as it is on purpose (03/12 table work, ISS-0447).
+          <Table fit={false}>
             <THead>
               <Tr>
                 <SortTh label="Name / Email" sortKey="name" sort={sorted.sort} onSort={sorted.onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />

@@ -8,7 +8,7 @@
  */
 import { Clock, MapPin, Users, Video, CheckCircle2, AlertTriangle } from 'lucide-react'
 import type { BookingSlimOut, SuggestOut, RoomWithStatusOut } from '@/lib/types'
-import { formatDate, formatDateTime, formatTime } from '@/lib/utils'
+import { formatDate, formatDateTime, formatTime, formatTimeRange } from '@/lib/utils'
 import { ROOM_STATUS_TONE, ROOM_STATUS_LABEL } from '@/lib/roomStatus'
 import { Button, ChoiceCard, Badge } from '@uniops/shell'
 
@@ -20,8 +20,10 @@ interface Props {
   onPickRoom: (room: RoomWithStatusOut) => void
 }
 
+/** "14:00–15:00" today; with the date on another day, and the end date when
+ *  the slot ends on a later day (ISS-0448). */
 function formatSlot(starts: string, ends: string): string {
-  return `${formatTime(starts)}–${formatTime(ends)}`
+  return formatTimeRange(starts, ends)
 }
 
 export function SuggestionPanel({ conflicts, occurrenceConflicts, suggestions, onPickSlot, onPickRoom }: Props) {

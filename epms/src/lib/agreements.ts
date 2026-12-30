@@ -1,6 +1,6 @@
 import type { AgreementType, ApiAgreement } from '@/services/agreement'
 import { statusLabel } from '@/components/ui/badge'
-import { formatDate, todayISO } from '@/lib/utils'
+import { addDaysISO, formatDate, todayISO } from '@/lib/utils'
 
 // DELIBERATELY LOOSER than the backend rule, and only safe because of that.
 //
@@ -27,18 +27,17 @@ import { formatDate, todayISO } from '@/lib/utils'
 export function isAgreementAdmissible(agreement: ApiAgreement): boolean {
   if (agreement.status === 'active') return true
   if (agreement.status !== 'expired') return false
-  const daysSinceExpiry = Math.floor(
-    (Date.now() - new Date(agreement.valid_to).getTime()) / 86_400_000
-  )
-  return daysSinceExpiry <= agreement.grace_days
+  // The plant's today against the last admissible plant day (AGR-012), in
+  // calendar days — elapsed milliseconds from UTC midnight of valid_to turned
+  // the day over at 19:00/20:00 Toronto time (ISS-0448).
+  return todayISO() <= lastAdmissibleDay(agreement)
 }
 
 /** valid-to + grace days, 'YYYY-MM-DD': the last plant day on which the
  *  agreement takes new invoice matches and new PAs (AGR-012). Calendar
  *  arithmetic on the bare date — no clock, no time zone. */
 export function lastAdmissibleDay(agreement: Pick<ApiAgreement, 'valid_to' | 'grace_days'>): string {
-  const [y, m, d] = agreement.valid_to.slice(0, 10).split('-').map(Number)
-  return new Date(Date.UTC(y, m - 1, d + (agreement.grace_days ?? 0))).toISOString().slice(0, 10)
+  return addDaysISO(agreement.valid_to, agreement.grace_days ?? 0)
 }
 
 /** Why Create Deposit PA is not available (AGR-095: disabled, with the
@@ -61,7 +60,10 @@ export function depositPaBlockReasons(
   const reasons: string[] = []
   if (agreement.status !== 'active' && agreement.status !== 'expired') {
     reasons.push(`The agreement is ${statusLabel(agreement.status)} — a deposit PA can be raised only once the agreement is approved (Active).`)
-  } else if (today > lastAdmissibleDay(agreement)) {
+  }
+  // Every reason that applies, not else-if: a Draft past Valid To + Grace
+  // Days listed only "Draft" and left out that it has ended (ISS-0452 E).
+  if (today > lastAdmissibleDay(agreement)) {
     const grace = agreement.grace_days ?? 0
     reasons.push(`The agreement ended on ${formatDate(agreement.valid_to)} (grace ${grace} ${grace === 1 ? 'day' : 'days'}, last day ${formatDate(lastAdmissibleDay(agreement))}) — a deposit PA can no longer be raised.`)
   }

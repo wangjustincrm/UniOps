@@ -21,6 +21,8 @@ import { customersClient, fetchCustomer } from '@/features/customers/customersAp
 import { CustomerRecord } from '@/features/customers/CustomerRecord'
 import LotRecordPage from './LotRecordPage'
 import { RecordRoute } from './RecordRoute'
+import { Permitted } from '@/app/Permitted'
+import { PARENT, SETTLE } from '@/hooks/usePermissions'
 
 // The records with a page of their own (the user, 2026-12-01: "a feature, not a different implementation for each
 // table and record"). ONE declaration per record type, here; everything else is derived from it: its route and record
@@ -47,6 +49,10 @@ export interface RecordPageDecl<K extends string = string> {
   tabTitle: (key: string) => string
   /** Its page: `sheetOf(…)` (its list's record view) or a view of its own. */
   view: RecordView
+  /** Who may open it (the server's record type `read`; sales.read when not said): the route answers "not permitted"
+   *  without it (Permitted). An Item's and a Document's page stay on sales.read though their lists are the technical
+   *  pages' (user 2026-12-23): every order links to them. */
+  perm?: string
 }
 
 const declare = <const K extends string>(d: RecordPageDecl<K>) => d
@@ -116,12 +122,14 @@ export const RECORD_PAGES = [
   declare({
     // A deposit a gateway paid out (item 41): its figures and its payments, in its own tab.
     type: 'sales.gateway_settlement', noun: 'Settlement', path: '/settlements/:id', icon: 'Landmark', list: { path: '/settlements', title: 'Settlements' },
+    perm: SETTLE,  // Finance's (user 2026-12-23)
     tabTitle: (id) => `Settlement ${id}`,
     view: sheetOf(byListField(settlementsClient, 'id'), (s) => `Settlement ${s.id}`, (s) => <SettlementDetail s={s} />, (id) => `Settlement ${id}`),
   }),
   declare({
     // An online buyer (sales.customer.read: personal data; the server refuses the read to anyone else).
     type: 'sales.customer', noun: 'Customer', path: '/customers/:id', icon: 'Users', list: { path: '/customers', title: 'Customers' },
+    perm: 'sales.customer.read',
     tabTitle: (id) => `Customer #${id}`,
     view: sheetOf(byId(customersClient, fetchCustomer), (c) => c.name ?? c.email, (c) => <CustomerRecord row={c} />, (id) => `Customer #${id}`),
   }),
@@ -142,6 +150,6 @@ function RecordPageRoute({ d }: { d: RecordPageDecl }) {
 /** Every record's route: its own tab, one per record (keyStrategy 'param'). */
 export const recordRoutes: RouteDef[] = RECORD_PAGES.map((d) => ({
   path: d.path,
-  element: <RecordPageRoute d={d} />,
+  element: <Permitted perm={(d as RecordPageDecl).perm ?? PARENT}><RecordPageRoute d={d} /></Permitted>,
   tab: { title: (p: Record<string, string>) => d.tabTitle(p[paramOf(d.path)] ?? ''), icon: d.icon, keyStrategy: 'param', paramName: paramOf(d.path) },
 }))

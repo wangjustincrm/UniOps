@@ -143,9 +143,10 @@ export function SetActiveButton({
       // button that vanishes reads as a broken page, and the planner needs
       // to know the rule, not just be blocked by it.
       disabled={pending || wrongGroup}
-      title={wrongGroup
+      disabledReason={wrongGroup
         ? 'The plan group only moves forward — versions can be switched within a group, never across one.'
-        : 'Make this the plan purchasing works from'}
+        : undefined}
+      title="Make this the plan purchasing works from"
       onClick={onActivate}
     >
       Set as active

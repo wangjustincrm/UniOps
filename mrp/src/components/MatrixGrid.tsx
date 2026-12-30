@@ -25,7 +25,7 @@ import {
   type ReactNode, type MouseEvent as ReactMouseEvent,
 } from 'react'
 import { Undo2, Redo2, Lock, AlertTriangle, History } from 'lucide-react'
-import { Button, Badge, ConfirmDialog, Input, TBody, TFoot, THead, Table, Td, Th, Tr } from '@uniops/shell'
+import { Button, IconButton, Badge, ClampText, ConfirmDialog, Input, TBody, TFoot, THead, Table, Td, Th, Tr } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 import {
   initHistory, commitCells, commitCellsAndRows, undo as undoHistory, redo as redoHistory,
@@ -44,6 +44,8 @@ import { pruneFocus, type FocusCell } from './matrixGrid/focus'
 export type { GridRow, GridCol }
 
 const ROW_HEIGHT = 32
+/** Width of the pinned first column (product name), ISS-0447. */
+const ROW_HEADER_WIDTH = 256
 const OVERSCAN = 8
 const CONFIRM_THRESHOLD = 100
 
@@ -602,24 +604,22 @@ export function MatrixGrid({
     <div className="flex flex-col gap-2">
       {!readOnly && (
         <div className="flex items-center gap-2">
-          <Button
+          <IconButton
             type="button" size="icon-sm" variant="secondary"
             disabled={!canUndo || locked}
             onClick={() => setHistory((h) => undoHistory(h))}
             title="Undo (Ctrl+Z)"
-            aria-label="Undo"
-          >
-            <Undo2 className="h-3.5 w-3.5" />
-          </Button>
-          <Button
+            label="Undo"
+            icon={<Undo2 className="h-3.5 w-3.5" />}
+          />
+          <IconButton
             type="button" size="icon-sm" variant="secondary"
             disabled={!canRedo || locked}
             onClick={() => setHistory((h) => redoHistory(h))}
             title="Redo (Ctrl+Y)"
-            aria-label="Redo"
-          >
-            <Redo2 className="h-3.5 w-3.5" />
-          </Button>
+            label="Redo"
+            icon={<Redo2 className="h-3.5 w-3.5" />}
+          />
           <span className="text-xs text-fg-muted">
             Click a cell, Tab/arrows to move, Enter moves down · paste a block from Excel
             {resolveMaterial && ', or paste a full table (product code, optional name, month values) to add new product rows — even on an empty grid'}
@@ -732,10 +732,11 @@ export function MatrixGrid({
         className="overflow-x-auto overflow-y-auto rounded-lg border border-line"
         style={{ height, maxWidth: '100%' }}
       >
-        <Table density="compact" className="min-w-full" aria-describedby={report ? `${gridId}-report` : undefined}>
+        {/* A planning matrix scrolls sideways by design (ISS-0447). */}
+        <Table density="compact" fit={false} className="min-w-full" aria-describedby={report ? `${gridId}-report` : undefined}>
             <THead className="z-20">
               <Tr>
-                <Th className="sticky left-0 z-30 bg-surface-subtle border-b border-r border-line min-w-32">
+                <Th pin="start" pinWidth={ROW_HEADER_WIDTH} className="z-30 bg-surface-subtle border-b border-r border-line">
                   {rowHeaderLabel}
                 </Th>
                 {cols.map((c) => (
@@ -766,15 +767,21 @@ export function MatrixGrid({
                 const rowIdx = startIdx + i
                 return (
                   <Tr key={row.id} style={{ height: ROW_HEIGHT }}>
+                    {/* ISS-0447: the Shell pinned first cell keeps its width; a long
+                        name ends in "…" with the full name on hover (one line:
+                        the rows are virtualized at ROW_HEIGHT) instead of making
+                        the column grow. */}
                     <Td
+                      pin="start"
+                      pinWidth={ROW_HEADER_WIDTH}
                       className={cn(
-                        'sticky left-0 z-10 border-b border-r border-line px-3 py-1.5 text-left font-medium text-fg',
+                        'z-10 border-b border-r border-line px-3 py-1.5 text-left font-medium text-fg',
                         tintRowIds?.has(row.id) ? 'bg-warning-soft' : 'bg-surface',
                       )}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="truncate flex items-center gap-1.5">
-                          {row.label}
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <ClampText lines={1} wrap="anywhere" className="min-w-0">{row.label}</ClampText>
                           {rowBadge?.(row)}
                         </span>
                         {!readOnly && rowActions?.(row)}
@@ -835,7 +842,7 @@ export function MatrixGrid({
                 last data row. */}
             <TFoot className="sticky bottom-0 z-20">
               <Tr className="bg-surface-subtle">
-                <Td className="sticky left-0 z-30 bg-surface-subtle border-t border-r border-line text-left text-2xs font-semibold text-fg-secondary">
+                <Td pin="start" pinWidth={ROW_HEADER_WIDTH} className="z-30 bg-surface-subtle border-t border-r border-line text-left text-2xs font-semibold text-fg-secondary">
                   {colTotalLabel}
                 </Td>
                 {cols.map((_c, colIdx) => (
@@ -953,15 +960,13 @@ function MatrixCell({
         {frozen && <span className="sr-only">Frozen — not editable.</span>}
         {hasEntry ? formatValue(value) : '—'}
         {onHistoryClick && (
-          <Button variant="subtle" size="icon-xs"
+          <IconButton variant="subtle" size="icon-xs"
             type="button"
             onClick={onHistoryClick}
-            aria-label="View change history"
-            title="View change history"
+            label="View change history"
             className="absolute bottom-0 right-0.5 h-4 w-4 rounded-sm"
-          >
-            <History aria-hidden className="h-2.5 w-2.5" />
-          </Button>
+            icon={<History aria-hidden className="h-2.5 w-2.5" />}
+          />
         )}
       </Td>
     )
@@ -1019,15 +1024,13 @@ function MatrixCell({
       />
       {invalidRaw && <span className="sr-only">{`"${invalidRaw}" was not a valid number and was not applied.`}</span>}
       {onHistoryClick && (
-        <Button variant="subtle" size="icon-xs"
+        <IconButton variant="subtle" size="icon-xs"
           type="button"
           onClick={onHistoryClick}
-          aria-label="View change history"
-          title="View change history"
+          label="View change history"
           className="absolute bottom-0 right-0.5 h-4 w-4 rounded-sm"
-        >
-          <History aria-hidden className="h-2.5 w-2.5" />
-        </Button>
+          icon={<History aria-hidden className="h-2.5 w-2.5" />}
+        />
       )}
     </Td>
   )

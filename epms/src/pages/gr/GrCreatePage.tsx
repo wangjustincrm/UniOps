@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
-import { useReplaceTab, FileInput, Input, Radio, TBody, THead, Table, Td, Textarea, Th, Tr, MenuItem, Card, FormField } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, useReplaceTab, FileInput, Input, Radio, TBody, THead, Table, Td, Textarea, Th, Tr, MenuItem, Card, FormField } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, AlertTriangle, CheckCircle2, Package, Paperclip, X, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -303,16 +303,16 @@ export default function GrCreatePage() {
           <ArrowLeft className="h-5 w-5" />
         </Link>
         <div>
-          <h1 className="text-2xl font-semibold text-fg">
+          <PageTitle>
             {selectedPo?.type === 4 ? 'Service Confirmation' : selectedPo?.type === 6 ? 'Project Completion' : 'New Goods Receipt'}
-          </h1>
-          <p className="mt-1 text-sm text-fg-muted">
+          </PageTitle>
+          <PageDescription>
             {selectedPo?.type === 4
               ? 'Confirm service completion against an approved Purchase Order'
               : selectedPo?.type === 6
                 ? 'Confirm project completion against an approved Purchase Order'
                 : 'Record received goods against an issued Purchase Order'}
-          </p>
+          </PageDescription>
         </div>
       </div>
 
@@ -354,12 +354,10 @@ export default function GrCreatePage() {
               error={!!(submitted && !shownPo)}
             />
             {shownPo && (
-              <Button variant="subtle" size="icon-xs" aria-label="Clear"
+              <IconButton variant="subtle" size="icon-xs" label="Clear" icon={<X className="h-3.5 w-3.5" />}
                 className="absolute right-1.5 top-1/2 -translate-y-1/2"
                 onClick={() => { setSelectedPoId(''); setPoSearch(''); setShowPoDropdown(true) }}
-              >
-                ×
-              </Button>
+              />
             )}
             {showPoDropdown && !shownPo && (
               <div className="absolute z-10 mt-1 w-full rounded-lg border border-line bg-surface shadow-lg max-h-64 overflow-y-auto">
@@ -492,12 +490,18 @@ export default function GrCreatePage() {
                 label="Storage Location / Bay"
                 required={isPhysicalGr(selectedPo.type)}
                 error={submitted && !storageLocation.trim() && isPhysicalGr(selectedPo.type) ? 'Required' : ''}
-                hint={!isPhysicalGr(selectedPo.type) ? 'Not applicable for service / project GR' : ''}
+                hint={!isPhysicalGr(selectedPo.type) ? 'Not applicable for service / project GR'
+                  : storageLocation && storageLocation === selectedPo.delivery_address
+                    ? 'Filled in from the PO delivery address. Click in and type to replace it with the bay.' : ''}
               >
+                {/* Pre-filled from the PO delivery address (PRD GR-P-002).
+                    Clicking in selects it, so typing a bay replaces it instead
+                    of landing inside the address (ISS-0452 D). */}
                 <Input
                   type="text"
                   placeholder="e.g. Bay 3A, Technical Warehouse"
                   value={storageLocation}
+                  selectOnFocus
                   onChange={(e) => setStorageLocation(e.target.value)}
                   disabled={!isPhysicalGr(selectedPo.type)}
                   className="w-full"
@@ -555,14 +559,13 @@ export default function GrCreatePage() {
                     <Paperclip className="h-4 w-4 text-fg-muted shrink-0" />
                     <span className="flex-1 text-sm text-fg-secondary truncate">{file.name}</span>
                     <span className="text-xs text-fg-muted shrink-0">{(file.size / 1024).toFixed(0)} KB</span>
-                    <Button variant="danger-ghost" size="icon-xs"
+                    <IconButton variant="danger-ghost" size="icon-xs"
                       type="button"
                       onClick={(e) => { e.stopPropagation(); removeFile(idx) }}
                      
-                      aria-label="Remove file"
-                    >
-                      <X className="h-4 w-4" />
-                    </Button>
+                      label="Remove file"
+                      icon={<X className="h-4 w-4" />}
+                    />
                   </li>
                 ))}
               </ul>
@@ -731,7 +734,7 @@ function LineRow({
                 onChange({ qty_received: isNaN(v) ? 0 : v })
               }}
               placeholder="0"
-              error={!!qtyError} warning={!!over} inputSize="sm" className="w-20 text-right font-mono"
+              error={!!qtyError} warning={!!over} inputSize="sm" className="w-full text-right font-mono"
             />
             {qtyError && <span className="text-2xs text-danger-fg">Cannot be negative</span>}
             {over && <span className="text-2xs text-warning-fg">Over open qty</span>}

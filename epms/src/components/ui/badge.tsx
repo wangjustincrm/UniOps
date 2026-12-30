@@ -1,4 +1,4 @@
-import { Badge, type BadgeTone } from '@uniops/shell'
+import { Badge, humanizeCode, warnMissingLabel, type BadgeTone } from '@uniops/shell'
 import type { DocumentStatus } from '@/types'
 
 // Generic Badge now lives in @uniops/shell; re-export it for existing imports.
@@ -53,6 +53,28 @@ const STATUS_CONFIG: Record<
   voided: { label: 'Removed', variant: 'outline' },
 }
 
+// Statuses of other documents that reach StatusBadge through a document chain
+// (a GR, an invoice): one word each, as on their own pages (ISS-0452:
+// pending_ack had six spellings, partially_paid two).
+const OTHER_STATUS: Record<string, { label: string; variant: BadgeVariant }> = {
+  pending_ack: { label: 'Pending Acknowledgement', variant: 'warning' },
+  collection_pending: { label: 'Collection Pending', variant: 'warning' },
+  discrepancy: { label: 'Discrepancy', variant: 'danger' },
+  unmatched: { label: 'Unmatched', variant: 'warning' },
+  exception: { label: 'Exception', variant: 'danger' },
+  match_review: { label: 'Pending Review', variant: 'info' },
+  partially_paid: { label: 'Partially Paid', variant: 'warning' },
+}
+
+function configOf(status: string): { label: string; variant: BadgeVariant } {
+  const hit = (STATUS_CONFIG as Partial<Record<string, { label: string; variant: BadgeVariant }>>)[status] ?? OTHER_STATUS[status]
+  if (hit) return hit
+  if (!status) return { label: '—', variant: 'neutral' }
+  // Never the raw code: words, and a warning in development (ISS-0452).
+  warnMissingLabel('status label', String(status))
+  return { label: humanizeCode(String(status)), variant: 'neutral' }
+}
+
 // The wording in STATUS_CONFIG above is the ONLY place a status is spelled out
 // for a human in this app. Callers that need the words WITHOUT the badge — e.g.
 // InvoiceReceiptsPanel's empty state, which has to say "2 Removed" inside a
@@ -60,14 +82,14 @@ const STATUS_CONFIG: Record<
 // map, or the two copies drift and the same status ends up with two names on
 // two screens. Takes a plain string (not DocumentStatus) so callers holding a
 // narrower union — ReceiptStatus, schedule-row status — can pass it without a
-// cast, and falls back to the raw value for anything not in the table, exactly
-// as StatusBadge does.
+// cast, and shows anything not in the table in words, exactly as StatusBadge
+// does.
 export function statusLabel(status: string): string {
-  return STATUS_CONFIG[status as DocumentStatus]?.label ?? String(status)
+  return configOf(status).label
 }
 
 export function StatusBadge({ status, label }: { status: DocumentStatus; label?: string }) {
-  const config = STATUS_CONFIG[status] ?? { label: String(status), variant: 'neutral' as BadgeVariant }
+  const config = configOf(status)
   return (
     <Badge variant={config.variant} dot>
       {label ?? config.label}

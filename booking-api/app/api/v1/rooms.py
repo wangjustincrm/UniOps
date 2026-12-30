@@ -164,7 +164,7 @@ async def get_available_rooms(
     if ends_at <= starts_at:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="ends_at must be after starts_at",
+            detail="The end time must be after the start time.",
         )
 
     tz = plant_tz()

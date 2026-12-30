@@ -1,8 +1,8 @@
 import {
-  Badge, CountdownCell, HelpTip, Hint, RelativeCell, StatusCell, TourMark, dateAndTime, Cluster, Text,
+  Mark, CountdownCell, HelpTip, Hint, RelativeCell, StatusCell, TourMark, dateAndTime, Cluster, Text,
 } from '@/platform-ui'
 import type { OrderRead } from '../ordersApi'
-import { orderStatusColour, shopifyBadges, statusDetailText } from '../model/orderStatus'
+import { OVER_SHIPPED, SHIPMENTS, SHORT_SHIPPED, orderStatusColour, shopifyBadges, statusDetailText } from '../model/orderStatus'
 
 /** The Status, and beside it its marks (never a status of their own): Short shipped when the 945s left something unshipped,
  *  "2 shipments" from two 945s that count, Over shipped with the EA above what the 940 carried.
@@ -14,13 +14,13 @@ export function OrderStatusBadge({ o }: { o: Pick<OrderRead, 'order_status' | 'o
         <StatusCell value={o.order_status_label} className={orderStatusColour(o.order_status)} />
       </HelpTip>
       {o.short_shipped && (
-        <HelpTip id="detail:Short shipped" label='What "Short shipped" means'><Badge variant="warning">Short shipped</Badge></HelpTip>
+        <HelpTip id="detail:Short shipped" label='What "Short shipped" means'><Mark of={SHORT_SHIPPED} tone="warning">Short shipped</Mark></HelpTip>
       )}
       {(o.applied_945s ?? 0) > 1 && (
-        <HelpTip id="detail:Shipments" label='What "shipments" counts'><Badge variant="info">{o.applied_945s} shipments</Badge></HelpTip>
+        <HelpTip id="detail:Shipments" label='What "shipments" counts'><Mark of={SHIPMENTS} tone="info">{o.applied_945s} shipments</Mark></HelpTip>
       )}
       {(o.over_shipped_ea ?? 0) > 0 && (
-        <HelpTip id="detail:Over shipped" label='What "Over shipped" means'><Badge variant="warning">Over shipped {o.over_shipped_ea} EA</Badge></HelpTip>
+        <HelpTip id="detail:Over shipped" label='What "Over shipped" means'><Mark of={OVER_SHIPPED} tone="warning">Over shipped {o.over_shipped_ea} EA</Mark></HelpTip>
       )}
     </Cluster>
   )
@@ -76,7 +76,7 @@ export function ShopifyCell({ o }: { o: Parameters<typeof shopifyBadges>[0] }) {
   if (o.source_type !== 'SHOPIFY') return <Hint>—</Hint>
   return (
     <Cluster as="span" inline gap={1} align="center">
-      {shopifyBadges(o).map((b) => <Badge key={b.label} variant={b.tone}>{b.label}</Badge>)}
+      {shopifyBadges(o).map((b) => <Mark key={b.label} of={b.of} tone={b.tone}>{b.label}</Mark>)}
     </Cluster>
   )
 }

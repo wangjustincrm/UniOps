@@ -10,7 +10,7 @@ import {
 } from './traceApi'
 import { ScrollTable } from '@/components/ScrollTable'
 
-import { TBody, THead, Table, TableScroll, Td, Th, Tr, Button, Card, Badge } from '@uniops/shell'
+import { TBody, THead, Table, TableScroll, Td, Th, Tr, IconButton, Card, Badge } from '@uniops/shell'
 const numCls = 'text-right font-mono text-xs tabular-nums whitespace-nowrap'
 
 function qtyTone(v: string | null | undefined): string {
@@ -244,11 +244,10 @@ export function MovementsTable({ rows, indices, highlight, registerRow, closing,
                   </Td>
                   <Td className={cn('border-x border-line-subtle py-1.5', r.kind !== 'pair' && 'bg-danger-soft')}>
                     <div className="flex items-start gap-1.5">
-                      <Button variant="subtle" size="xs" type="button" onClick={() => toggle(i)} aria-expanded={isOpen}
-                        aria-label={isOpen ? 'Hide details' : 'Show details'}
-                        className="mt-0.5">
-                        {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-                      </Button>
+                      <IconButton variant="subtle" size="xs" type="button" onClick={() => toggle(i)} aria-expanded={isOpen}
+                        label={isOpen ? 'Hide details' : 'Show details'}
+                        className="mt-0.5"
+                        icon={isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />} />
                       <div className="flex min-w-[11rem] flex-col gap-0.5">
                         <span className="font-mono text-2xs text-fg-secondary">{formatTraceTimeDisplay(r.time, onlyDateNc)}</span>
                         <span className="text-xs">{(r.nc[0] ?? r.wms[0])?.category_label ?? r.category}</span>

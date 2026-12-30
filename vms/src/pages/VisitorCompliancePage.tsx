@@ -16,11 +16,11 @@ import {
 } from '@/services/api'
 import { formatDateTime } from '@/lib/utils'
 
-import { Button, DetailBackButton, DetailHeader } from '@uniops/shell'
+import { Button, DetailBackButton, DetailHeader, docTabTitle } from '@uniops/shell'
 export default function VisitorCompliancePage() {
   const { visitorId } = useParams<{ visitorId: string }>()
   const { data: visitor, isLoading, error } = useVisitor(visitorId)
-  useDocTabTitle(visitor ? `Compliance ${visitor.first_name} ${visitor.last_name}` : undefined)
+  useDocTabTitle(docTabTitle('Visitor', { loading: isLoading, found: !!visitor, number: visitor && `${visitor.first_name} ${visitor.last_name}`, prefix: 'Compliance ' }))
   const confirmTraining = useConfirmTraining(visitorId ?? '')
   const confirmPpe      = useConfirmPpe(visitorId ?? '')
 
@@ -127,8 +127,9 @@ function ComplianceCard({
         <Button size="sm"
           type="button"
           onClick={onConfirm}
+          // Fresh: the button reads "Confirmed" and the line above says when;
+          // a title on a disabled button never shows (ISS-0452 E).
           disabled={isPending || fresh}
-          title={fresh ? 'Already fresh — no action needed' : undefined}
           className="shrink-0"
           loading={isPending} icon={<CheckCircle2 className="h-4 w-4" />}
         >

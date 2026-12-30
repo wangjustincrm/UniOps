@@ -10,7 +10,7 @@ import uuid
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -270,9 +270,21 @@ class UnknownSortKey(ValueError):
 async def get_all(db: AsyncSession, *, status: str | None = None,
                   vendor_id: uuid.UUID | None = None,
                   sort: str | None = None, dir: str = "asc",
-                  limit: int = 100, offset: int = 0) -> tuple[list[VendorCredit], int]:
+                  limit: int = 100, offset: int = 0,
+                  search: str | None = None) -> tuple[list[VendorCredit], int]:
     q = select(VendorCredit)
     c = select(func.count()).select_from(VendorCredit)
+    term = (search or "").strip()
+    if term:
+        # ISS-0455 A6: one box finds a credit by vendor or by credit number
+        # (ours, CR-…, or the vendor's own), case-insensitive, part of a word.
+        escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        like = "%" + escaped + "%"
+        match = or_(VendorCredit.vendor_name.ilike(like, escape="\\"),
+                    VendorCredit.credit_number.ilike(like, escape="\\"),
+                    VendorCredit.vendor_credit_number.ilike(like, escape="\\"))
+        q = q.where(match)
+        c = c.where(match)
     if status:
         q = q.where(VendorCredit.status == status)
         c = c.where(VendorCredit.status == status)

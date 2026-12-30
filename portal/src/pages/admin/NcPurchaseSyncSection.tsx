@@ -11,7 +11,7 @@ import { AlertTriangle, DatabaseZap } from 'lucide-react'
 import { epmsApi } from '@/lib/api'
 import { formatDate, formatDateTime } from '@/lib/utils'
 
-import { Input, Radio, Button, Spinner } from '@uniops/shell'
+import { Input, Radio, Button, Spinner, humanizeCode } from '@uniops/shell'
 
 const FULL_CONFIRM = 'FULL RELOAD'
 
@@ -113,7 +113,7 @@ function RunSummary({ run, label }: { run: NcPurchaseSyncRun; label: string }) {
   return (
     <div className="rounded-lg bg-surface-subtle px-3 py-2 text-xs text-fg-secondary">
       <span className="font-medium text-fg-secondary">{label}:</span>{' '}
-      {run.mode} · {run.status}
+      {humanizeCode(run.mode)} · {humanizeCode(run.status)}
       {run.started_at && ` · ${localTime(run.started_at)}`}
       {/* NC modifiedtime, zone-less wall clock: same format, not shifted (UI-DATE-002, ISS-0307). */}
       {run.watermark_to && <> · watermark {formatDateTime(run.watermark_to)}</>}
@@ -223,7 +223,7 @@ export function NcPurchaseSyncSection() {
               <div className="rounded-lg border border-line px-3 py-3 text-sm">
                 <div className="flex items-center gap-2 text-fg-secondary">
                   <Spinner className="text-current" />
-                  Sync in progress ({running.mode})…
+                  Sync in progress ({humanizeCode(running.mode)})…
                 </div>
                 <RunCounters run={running} />
               </div>

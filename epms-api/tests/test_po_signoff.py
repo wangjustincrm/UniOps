@@ -91,7 +91,7 @@ def stub_engine(monkeypatch, test_engine):
         assert doc_type == "posign"
         return _WORKFLOW
 
-    async def _delegate(doc_type, doc_id, action, comment, token):  # noqa: ANN001
+    async def _delegate(doc_type, doc_id, action, comment, token, expected_step=None):  # noqa: ANN001
         calls.append((action, comment or ""))
         async with _factory(test_engine)() as db:
             po = (await db.execute(select(PurchaseOrder).where(
@@ -477,3 +477,36 @@ async def test_outsiders_cannot_add_to_the_thread(
         resp = await c.post(f"/api/v1/po/{po_id}/signoff/note",
                             json={"comment": "Just passing by."})
     assert resp.status_code == 403, resp.text
+
+# ── the step on screen (ISS-0450) ─────────────────────────────────────────
+# Last in the file on purpose: it leaves signers with signatures behind, which
+# the submit-refusal tests above must not see.
+
+async def test_sign_and_return_forward_the_step_on_screen(
+    test_engine, stub_engine, admin_client, monkeypatch,
+):
+    from app.services import approval_client
+    inner = approval_client.delegate_action
+    steps: list[tuple[str, object]] = []
+
+    async def _wrap(doc_type, doc_id, action, comment, token, expected_step=None):  # noqa: ANN001
+        steps.append((action, expected_step))
+        return await inner(doc_type, doc_id, action, comment, token, expected_step=expected_step)
+    monkeypatch.setattr(approval_client, "delegate_action", _wrap)
+
+    officer = await _make_user(test_engine, "erp_pa_officer")
+    pm = await _make_user(test_engine, "procurement_manager", signature=_PNG)
+    opm = await _make_user(test_engine, "opm", signature=_PNG)
+    po_id = await _make_po(test_engine, officer)
+    await admin_client.post(f"/api/v1/po/{po_id}/signoff/submit", json={"justification": "Why."})
+
+    async with _client_for(pm) as c:
+        resp = await c.post(f"/api/v1/po/{po_id}/signoff/sign", json={"expected_step": 0})
+    assert resp.status_code == 200, resp.text
+    async with _client_for(opm) as c:
+        resp = await c.post(f"/api/v1/po/{po_id}/signoff/return",
+                            json={"comment": "Fix the quantity.", "expected_step": 1})
+    assert resp.status_code == 200, resp.text
+
+    assert ("approve", 0) in steps
+    assert ("return", 1) in steps

@@ -9,7 +9,7 @@
 import { useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { SortTh, useSortableRows, Input, TBody, TFoot, THead, Table, Td, Th, Tr, Button, Badge, cardClass, ClampText, TableScroll, LoadingState } from '@uniops/shell'
+import { RowAction, SortTh, useSortableRows, Input, TBody, TFoot, THead, Table, Td, Th, Tr, Badge, cardClass, ClampText, TableScroll, LoadingState, labelOf } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn, currentMonthISO, formatAmount } from '@/lib/utils'
@@ -170,7 +170,7 @@ export default function BudgetActualPage() {
           <Input type="month" value={period} onChange={(e) => setPeriod(e.target.value)}
                  className="w-40" />
           <span className="text-xs text-fg-muted">
-            Per cost centre × budget account, with a Vouchers drill on every row
+            Per cost center × budget account, with a Vouchers drill on every row
           </span>
         </div>
 
@@ -182,7 +182,7 @@ export default function BudgetActualPage() {
               <div key={cat.account_code} className="overflow-hidden rounded-lg border border-line">
                 <div className="flex items-center justify-between bg-surface-subtle px-3 py-2">
                   <span className="text-sm font-semibold text-fg-secondary">
-                    {CATEGORY_LABEL[cat.category] ?? cat.category} ({cat.account_code})
+                    {labelOf(CATEGORY_LABEL, cat.category)} ({cat.account_code})
                   </span>
                   <Badge variant={cat.tie_ok ? 'success' : 'danger'}>
                     {cat.tie_ok ? 'Tied to NC' : 'Tie-out OFF'}
@@ -222,7 +222,10 @@ export default function BudgetActualPage() {
                           <Td className={cn('px-3 py-2 text-right font-mono',
                             Number(r.variance) < 0 && 'text-danger-fg')}>{money(r.variance)}</Td>
                           <Td align="right" pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
-                            <Button variant="link" size="xs" onClick={() => openDetailDrill(cat.account_code, r)}>Vouchers</Button>
+                            <RowAction action="view"
+                              onClick={() => openDetailDrill(cat.account_code, r)}>
+                              Vouchers
+                            </RowAction>
                           </Td>
                         </Tr>
                       ))}
@@ -287,15 +290,17 @@ export default function BudgetActualPage() {
                             ? <ClampText className="min-w-32" title={`${u.income_expense_code} ${u.income_expense_name ?? ''}`.trim()}><span className="font-mono text-xs">{u.income_expense_code}</span><span className="ml-1 text-fg-secondary">{u.income_expense_name}</span></ClampText>
                             : <span className="text-fg-muted">—</span>}
                         </Td>
-                        <Td className="whitespace-nowrap text-xs">{(u.missing ?? ['cost_center']).map((m) => MISSING_LABEL[m] ?? m).join(', ')}</Td>
+                        <Td className="whitespace-nowrap text-xs">{(u.missing ?? ['cost_center']).map((m) => labelOf(MISSING_LABEL, m)).join(', ')}</Td>
                         <Td align="right" className="font-mono">{money(u.actual)}</Td>
                         <Td align="right" className="font-mono text-fg-muted">{u.line_count}</Td>
                         <Td align="right" pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
-                          <Button variant="link" size="xs"
-                                  onClick={() => setDrill({
+                          <RowAction action="view"
+                            onClick={() => setDrill({
                                     accountCode: u.account_code, vouchersPath: exceptionVouchersPath(u, period),
                                     title: `Vouchers — ${u.account_code}${u.income_expense_code ? ` · ${u.income_expense_code}` : ''} · no ${(u.missing ?? ['cost_center']).map((m) => MISSING_LABEL[m]?.toLowerCase() ?? m).join(' / ')} · ${period}`,
-                                  })}>Vouchers</Button>
+                                  })}>
+                            Vouchers
+                          </RowAction>
                         </Td>
                       </Tr>
                     ))}

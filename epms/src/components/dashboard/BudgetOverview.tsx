@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { DashLink } from '@/components/dashboard/DashLink'
 import { cn } from '@/lib/utils'
 import type { BudgetGroupRow } from '@/services/dashboard'
 
@@ -82,9 +82,7 @@ export function BudgetOverview({ groups, yellow: propYellow, red: propRed }: Bud
           <BudgetBar key={item.dept} dept={item.dept} tone={item.tone} label={item.label} barPct={item.barPct} />
         ))
       )}
-      <Link to="/budget" className="mt-2 block text-xs text-primary-600 hover:underline">
-        Full Dashboard →
-      </Link>
+      <DashLink to="/budget" className="mt-2">Full Dashboard</DashLink>
     </div>
   )
 }

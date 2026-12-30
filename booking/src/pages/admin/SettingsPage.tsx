@@ -15,7 +15,7 @@ import { AlertCircle, Eye, EyeOff } from 'lucide-react'
 import { useAdminConfig, useAdminUpdateConfig } from '@/services/api'
 import type { BookingRules, SmtpSettings } from '@/lib/types'
 
-import { ActionMessage, Checkbox, FormField, Input, LoadingState, Select, Button, Card } from '@uniops/shell'
+import { PageTitle, ActionMessage, Checkbox, FormField, Input, LoadingState, Select, Button, IconButton, Card, TimeInput } from '@uniops/shell'
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 // ── Rules card ────────────────────────────────────────────────────────────────
@@ -152,17 +152,15 @@ function RulesCard({ rules: initialRules, onSave, saving }: RulesCardProps) {
             />
           </FormField>
           <FormField label="Default Open Start" error={fieldErrors.default_open_start}>
-            <Input
-              type="time"
+            <TimeInput
               value={form.default_open_start ?? ''}
-              onChange={(e) => setStr('default_open_start', e.target.value)}
+              onChange={(v) => setStr('default_open_start', v)}
             />
           </FormField>
           <FormField label="Default Open End" error={fieldErrors.default_open_end}>
-            <Input
-              type="time"
+            <TimeInput
               value={form.default_open_end ?? ''}
-              onChange={(e) => setStr('default_open_end', e.target.value)}
+              onChange={(v) => setStr('default_open_end', v)}
             />
           </FormField>
         </div>
@@ -292,13 +290,12 @@ function SmtpCard({ smtp: initialSmtp, organizerMode: initialMode, onSave, savin
                 placeholder={form.password ? '••••••••' : 'Enter password'}
                 autoComplete="new-password"
               />
-              <Button variant="subtle" size="icon-xs"
+              <IconButton variant="subtle" size="icon-xs"
                 type="button"
                 onClick={() => setShowPw((s) => !s)}
                 className="absolute right-1.5 top-1/2 -translate-y-1/2"
-              >
-                {showPw ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-              </Button>
+                label={showPw ? 'Hide password' : 'Show password'} icon={showPw ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              />
             </div>
           </FormField>
           <FormField label="From Email">
@@ -412,7 +409,7 @@ export default function SettingsPage() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         <div className="max-w-2xl space-y-6">
-          <h1 className="text-2xl font-semibold text-fg">Settings</h1>
+          <PageTitle>Settings</PageTitle>
           <RulesCard
             rules={rules}
             onSave={handleRulesSave}

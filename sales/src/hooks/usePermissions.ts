@@ -19,10 +19,16 @@ export interface MyPermissions {
 // app/core/permissions.py, enforced by its check_permission), so the module is reachable with sales.read; each nav
 // item is gated by its own key (design §7, the Finance pattern).
 export const MODULE_PERMS = ['sales.read', 'sales.order.operate', 'sales.file.retry', 'sales.transfer.manage', 'sales.inventory.adjust', 'sales.invoice.manage', 'sales.config', 'sales.settle',
-  'sales.order.create', 'sales.transfer.create'] as const
+  'sales.order.create', 'sales.transfer.create', 'sales.operations.read'] as const
 
 /** The parent of every other Sales key. */
 export const PARENT = 'sales.read'
+/** The technical pages, read only (user 2026-12-23; identity 0032_sales_operations_read: Sales Operator's). */
+export const OPERATIONS_READ = 'sales.operations.read'
+/** Finance's: Payments and Settlements (user 2026-12-23), Mark settled. */
+export const SETTLE = 'sales.settle'
+/** Configuration: System Admin's. */
+export const CONFIG = 'sales.config'
 
 /** The Sales Clerk's keys (user 2026-12-14) and the operator's keys that include them: whoever holds the broad key holds
  *  the narrow one too, granted or not — the server's `included_in` (sales-api app/core/permissions.py). A button for

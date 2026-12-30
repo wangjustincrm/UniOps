@@ -231,7 +231,9 @@
   --shadow-sm: 0 1px 3px rgb(26 39 48 / 0.08), 0 1px 2px rgb(26 39 48 / 0.04);
   --shadow-md: 0 4px 12px rgb(26 39 48 / 0.08), 0 1px 3px rgb(26 39 48 / 0.05);
   --shadow-lg: 0 12px 32px rgb(26 39 48 / 0.12), 0 2px 6px rgb(26 39 48 / 0.06);
-  --shadow-focus: 0 0 0 3px rgb(10 124 124 / 0.18);
+  /* Colour from --focus-ring, which each theme sets: Tailwind copies this value
+     into focus:shadow-focus, so a theme overriding --shadow-focus alone is ignored. */
+  --shadow-focus: 0 0 0 3px var(--focus-ring);
   /* Sticky bars at the bottom of a scroll area (lifts upward). */
   --shadow-up: 0 -1px 8px rgb(26 39 48 / 0.06);
 
@@ -252,6 +254,7 @@
 
   :root {
     color-scheme: light;
+    --focus-ring: rgb(10 124 124 / 0.18);
   }
 
   html {

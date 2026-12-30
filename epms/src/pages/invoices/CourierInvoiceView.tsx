@@ -23,7 +23,7 @@ import {
   cents, num,
 } from '@/pages/freight/freightUi'
 import { useStaticTabNav } from '@/hooks/useStaticTabNav'
-import { useConfirmDialog, LoadingState, DescriptionList, errorText } from '@uniops/shell'
+import { useConfirmDialog, LoadingState, DescriptionList, errorText, labelOf } from '@uniops/shell'
 import { linkChoices, notOnThisInvoice } from './courierPending'
 import { otherPackages, trackingChangeNotice, trackingEdit } from './courierTracking'
 
@@ -131,13 +131,13 @@ export function CourierInvoiceView({ id }: { id: string }) {
   }
 
   const handleAutoMatch = () => { if (!busy) run(autoMatch.mutateAsync(), 'Auto-match failed') }
-  const handleFinalize = () => { if (!busy) run(finalize.mutateAsync(), 'Could not finalise the invoice') }
+  const handleFinalize = () => { if (!busy) run(finalize.mutateAsync(), 'Could not finalize the invoice') }
   const handleReopen = () => {
     if (busy) return
     confirmDlg.ask({
       title: 'Reopen invoice',
       subtitle: inv.vendor_invoice_number,
-      message: 'Reopen this invoice for matching? Its shipments go back to pending until it is finalised again.',
+      message: 'Reopen this invoice for matching? Its shipments go back to pending until it is finalized again.',
       confirmLabel: 'Reopen',
       tone: 'primary',
       onConfirm: () => reopen.mutateAsync(),
@@ -229,7 +229,8 @@ export function CourierInvoiceView({ id }: { id: string }) {
                     : <span className="text-xs text-fg-muted">Read-only — courier invoices are matched by the freight manager or the person AP assigns</span>}
             </div>
             <div className="overflow-x-auto">
-              <Table density="compact">
+              {/* The Charges table is handled in ISS-0310: left as it is (ISS-0447). */}
+              <Table density="compact" fit={false}>
                 <THead>
                   <Tr>
                     {/* The date sits under the type, and the inputs are kept narrow, so the
@@ -296,7 +297,7 @@ export function CourierInvoiceView({ id }: { id: string }) {
             {editable && (
               <>
                 <Button onClick={handleFinalize} disabled={busy || inv.finalize_blockers.length > 0} className="gap-2">
-                  <CheckCircle2 className="h-4 w-4" /> {finalize.isPending ? 'Finalising…' : 'Finalize'}
+                  <CheckCircle2 className="h-4 w-4" /> {finalize.isPending ? 'Finalizing…' : 'Finalize'}
                 </Button>
                 <Button variant="secondary" onClick={handleAutoMatch} disabled={busy} className="gap-2">
                   <RefreshCw className={cn('h-4 w-4', autoMatch.isPending && 'animate-spin')} /> Re-run auto-match
@@ -328,10 +329,10 @@ export function CourierInvoiceView({ id }: { id: string }) {
             <div className={cn('rounded-xl border p-5 shadow-sm',
               inv.finalize_blockers.length ? 'border-warning-line bg-warning-soft' : 'border-success-line bg-success-soft')}>
               {inv.finalize_blockers.length === 0 ? (
-                <p className="flex items-center gap-2 text-sm font-medium text-success-fg"><CheckCircle2 className="h-4 w-4" /> Ready to finalise</p>
+                <p className="flex items-center gap-2 text-sm font-medium text-success-fg"><CheckCircle2 className="h-4 w-4" /> Ready to finalize</p>
               ) : (
                 <>
-                  <p className="flex items-center gap-2 text-sm font-medium text-warning-fg mb-2"><AlertTriangle className="h-4 w-4" /> Before it can be finalised</p>
+                  <p className="flex items-center gap-2 text-sm font-medium text-warning-fg mb-2"><AlertTriangle className="h-4 w-4" /> Before it can be finalized</p>
                   <ul className="list-disc pl-5 text-xs text-warning-fg space-y-1">
                     {inv.finalize_blockers.map((b, i) => <li key={i}>{b}</li>)}
                   </ul>
@@ -440,7 +441,7 @@ function LineRow({
     <Tr className={cn('border-b border-line-subtle last:border-0 align-top', needsAttention && editable && 'bg-warning-50/40')}>
       <Td className="text-xs text-fg-muted">{index}</Td>
       <Td className="text-xs text-fg-secondary">
-        {CHARGE_TYPE_LABEL[l.charge_type] ?? l.charge_type}
+        {labelOf(CHARGE_TYPE_LABEL, l.charge_type)}
         <div className="mt-0.5 whitespace-nowrap text-2xs text-fg-muted">{formatDate(l.ship_date)}</div>
       </Td>
       <Td>
@@ -498,7 +499,7 @@ function LineRow({
         {editable && l.match_status === 'project' && (
           <Button variant="link" onClick={() => l.cost_center_id && onPatch(l, { cost_center_id: l.cost_center_id })}
             disabled={busy || !l.cost_center_id}
-            title={l.cost_center_id ? undefined : 'Choose the cost center first'}
+            disabledReason={l.cost_center_id ? undefined : 'Choose the cost center first.'}
             className="mt-1 text-2xs">
             {l.cost_center_code ? `Confirm ${l.cost_center_code}` : 'Confirm cost center'}
           </Button>

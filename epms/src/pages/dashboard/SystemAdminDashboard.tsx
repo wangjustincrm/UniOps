@@ -1,7 +1,9 @@
+import { DashLink } from '@/components/dashboard/DashLink'
+import { ArrowRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, cardClass, roleLabel } from '@uniops/shell'
+import { PageTitle, SortTh, useSortableRows, TBody, THead, Table, Td, Tr, cardClass, roleLabel } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 
 const QUICK_LINKS: { label: string; href: string; description: string }[] = [
@@ -24,7 +26,7 @@ export default function SystemAdminDashboard() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold text-fg">System Admin Dashboard</h1>
+      <PageTitle>System Admin Dashboard</PageTitle>
 
       {/* Stats bar */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -41,7 +43,7 @@ export default function SystemAdminDashboard() {
           <div className="rounded-xl bg-surface shadow-sm p-5">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-base font-semibold text-fg">Users by Role</h2>
-              <Link to="/admin" className="text-xs text-primary-600 hover:underline">Manage Users →</Link>
+              <DashLink to="/admin">Manage Users</DashLink>
             </div>
             {roleRows.length === 0 ? (
               <p className="py-8 text-center text-sm text-fg-muted">No users found.</p>
@@ -85,7 +87,7 @@ export default function SystemAdminDashboard() {
                     <p className="text-sm font-medium text-fg">{item.label}</p>
                     <p className="text-xs text-fg-muted">{item.description}</p>
                   </div>
-                  <span className="text-fg-muted ml-2">→</span>
+                  <ArrowRight aria-hidden className="h-4 w-4 shrink-0 text-fg-muted ml-2" />
                 </Link>
               ))}
             </div>

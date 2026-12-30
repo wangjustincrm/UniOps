@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { attachmentFailure } from '@/lib/attachmentRequest'
 import { DropdownPortal, useAnchorRect } from '@/components/ui/DropdownPortal'
 import { useSearchParams, useNavigate, Link } from 'react-router-dom'
-import { useReplaceTab, Checkbox, FileInput, Select, Textarea, MenuItem, Badge, Card, errorText } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, useReplaceTab, Checkbox, FileInput, Select, Textarea, MenuItem, Badge, Card, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, Upload, X, Calendar, Search, Receipt, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -247,7 +247,8 @@ export default function PoCreatePage() {
         tax_rate: effectiveTaxRate,
         tax_code: effectiveTaxRate > 0 ? taxCode ?? undefined : null,
         expected_delivery: expectedDelivery || undefined,
-        delivery_address: deliveryAddress || undefined,
+        // Blank = the company address (PO-007); the server does the same.
+        delivery_address: deliveryAddress.trim() || config?.delivery_address || undefined,
         notes: notes || undefined,
         is_prepaid: isPrepaid,
         pr_id: prId ?? undefined,
@@ -306,19 +307,17 @@ export default function PoCreatePage() {
       {/* Page header */}
       <div className="flex items-center gap-3">
         <Link to="/po">
-          <Button aria-label="Back" variant="ghost" size="icon-sm">
-            <ArrowLeft className="h-4 w-4" />
-          </Button>
+          <IconButton label="Back" variant="ghost" size="icon-sm" icon={<ArrowLeft className="h-4 w-4" />} />
         </Link>
         <div>
-          <h1 className="text-2xl font-semibold text-fg">New Purchase Order</h1>
+          <PageTitle>New Purchase Order</PageTitle>
           {linkedPr && (
-            <p className="text-sm text-fg-muted mt-0.5">
+            <PageDescription>
               Pre-filled from{' '}
               <Link to={`/pr/${prId}`} className="text-primary-600 hover:underline">
                 {linkedPr.number}
               </Link>
-            </p>
+            </PageDescription>
           )}
         </div>
       </div>
@@ -378,13 +377,12 @@ export default function PoCreatePage() {
                     error={!!errors.vendor} className="pl-9 pr-3"
                   />
                   {selectedVendor && (
-                    <Button variant="subtle" size="icon-xs" aria-label="Clear"
+                    <IconButton variant="subtle" size="icon-xs" label="Clear"
                       type="button"
                       onClick={() => { setSelectedVendor(null); setVendorQuery('') }}
                       className="absolute right-1.5 top-1/2 -translate-y-1/2"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </Button>
+                      icon={<X className="h-3.5 w-3.5" />}
+                    />
                   )}
                   {vendorOpen && !selectedVendor && vendorRect && (
                     <>
@@ -480,11 +478,16 @@ export default function PoCreatePage() {
             <FormField
               label="Delivery Address / Location"
               htmlFor="deliveryAddress"
-              hint={config?.delivery_address ? `Default: ${config.delivery_address}` : 'Leave blank to use company default'}
+              // Value, placeholder and hint were the same address three times,
+              // so a cleared field still looked filled (ISS-0452 D, ISS-0453).
+              // The placeholder is an example; the hint says what blank means.
+              hint={deliveryAddress.trim() ? undefined
+                : config?.delivery_address ? `Left blank: the company address (${config.delivery_address}) is used.`
+                  : 'Left blank: no address is printed until one is set in Company Settings.'}
             >
               <Input
                 id="deliveryAddress"
-                placeholder={config?.delivery_address || 'e.g., Technical Warehouse, Building A'}
+                placeholder="e.g. Loading dock B, Technical Warehouse"
                 value={deliveryAddress}
                 onChange={(e) => setDeliveryAddress(e.target.value)}
               />
@@ -622,12 +625,11 @@ export default function PoCreatePage() {
                         {f.name}
                         <span className="text-fg-muted">({formatBytes(f.size)})</span>
                       </span>
-                      <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"
+                      <IconButton variant="danger-ghost" size="icon-xs" label="Remove"
                         type="button"
                         onClick={() => setAttachments((a) => a.filter((_, j) => j !== i))}
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </Button>
+                        icon={<X className="h-3.5 w-3.5" />}
+                      />
                     </Card>
                   ))}
                 </ul>
@@ -669,7 +671,7 @@ export default function PoCreatePage() {
             <ul className="flex flex-col gap-2.5 text-xs text-fg-muted leading-relaxed">
               <li>• Tax rate defaults to 13% HST. Adjust for your province or for tax-exempt purchases.</li>
               <li>• Line items are pre-filled from the PR when linked — adjust quantities or prices if negotiated differently.</li>
-              <li>• Delivery address defaults from the PR. Leave blank if the vendor will confirm separately.</li>
+              <li>• Delivery address defaults to the company address (from the PR when one is linked). Change it here if this order goes elsewhere.</li>
               <li>• Attach vendor quotes, SOWs, or contracts before submitting for approval.</li>
               <li>• After approval, use <strong>Place Order</strong> to send the official order to the vendor.</li>
             </ul>

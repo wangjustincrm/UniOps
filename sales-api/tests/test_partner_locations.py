@@ -9,7 +9,7 @@ from app.domain.sources import K
 from app.models.config import DcRouting
 from app.platform.actors import SYSTEM_ACTOR
 from tests.test_orders import env, run_850, shopify_order  # noqa: F401 — a fixture
-from tests.test_orders_api import CONFIG, OPERATOR, READER, api  # noqa: F401 — a fixture
+from tests.test_orders_api import CONFIG, OPERATOR, OPS, READER, api  # noqa: F401 — a fixture
 
 PATH = "/api/v1/config/dc-routing"
 CALGARY = {"partner_code": "LBL", "ship_to_gln": "2484054660000", "name": "CALGARY DC", "address1": "1 Test Rd", "city": "Calgary",
@@ -52,7 +52,7 @@ async def test_an_850_without_address_date_or_price_waits_in_review_and_each_can
     for a in (CALGARY, HEAD):
         r = await api.post(PATH, json=a, headers=CONFIG)
         assert r.status_code == 201, r.text
-    assert (await api.get(f"{PATH}?search=CALGARY", headers=READER)).json()["items"][0]["zip"] == "T2P 1A1"
+    assert (await api.get(f"{PATH}?search=CALGARY", headers=OPS)).json()["items"][0]["zip"] == "T2P 1A1"
     await recheck(api, o)
     o, _ = await status(api)
     assert o.fulfillment_status == "Review" and "ship-to" not in o.review_reason

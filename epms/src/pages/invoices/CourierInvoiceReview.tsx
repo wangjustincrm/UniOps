@@ -2,15 +2,15 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Plus, Trash2, AlertTriangle, CheckCircle2, ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { cn, formatAmount, formatBytes, todayISO } from '@/lib/utils'
+import { addDaysISO, cn, formatAmount, formatBytes, todayISO } from '@/lib/utils'
 import { invoiceDateWarnings } from '@/lib/invoiceDateCheck'
 import { useCreateFreightInvoice, useUploadFreightAttachment } from '@/hooks/useFreight'
 import {
   freightService, readFreightInvoice,
   type ChargeType, type FreightCarrier, type FreightOcrResult,
 } from '@/services/freight'
-import { CHARGE_TYPE_LABEL, addDaysISO, cents, isDateOnly, num } from '@/pages/freight/freightUi'
-import { useNoticeDialog, Spinner, errorText } from '@uniops/shell'
+import { CHARGE_TYPE_LABEL, cents, isDateOnly, num } from '@/pages/freight/freightUi'
+import { IconButton, useNoticeDialog, Spinner, errorText } from '@uniops/shell'
 
 import { Modal, Select, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
 interface LineDraft {
@@ -344,7 +344,7 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
         <div className="flex flex-wrap gap-3 text-xs">
           <CheckChip ok={amountOk}
             okText={`Lines add up to the amount (${formatAmount(linesAmount, currency || 'CAD')})`}
-            badText={`Lines add up to ${formatAmount(linesAmount, currency || 'CAD')} before tax; the invoice says ${formatAmount(headerAmount, currency || 'CAD')} (difference ${formatAmount(cents(headerAmount - linesAmount), currency || 'CAD')}). The invoice cannot be finalised until they agree.`} />
+            badText={`Lines add up to ${formatAmount(linesAmount, currency || 'CAD')} before tax; the invoice says ${formatAmount(headerAmount, currency || 'CAD')} (difference ${formatAmount(cents(headerAmount - linesAmount), currency || 'CAD')}). The invoice cannot be finalized until they agree.`} />
           <CheckChip ok={taxOk} soft
             okText={`Line taxes add up to the tax (${formatAmount(linesTax, currency || 'CAD')})`}
             badText={`Line taxes add up to ${formatAmount(linesTax, currency || 'CAD')}; the invoice says ${formatAmount(headerTax, currency || 'CAD')}. The difference is spread over the lines by amount when you save.`} />
@@ -358,7 +358,7 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
                 <div className="flex items-center gap-2">
                   <span className="w-5 text-xs text-fg-muted">{i + 1}</span>
                   <Select value={l.charge_type} onChange={(e) => updateLine(l.key, { charge_type: e.target.value as ChargeType })}
-                    className="w-32" selectSize="sm" aria-label={`Line ${i + 1} type`}>
+                    className="w-32" selectSize="sm" narrow aria-label={`Line ${i + 1} type`}>
                     {Object.entries(CHARGE_TYPE_LABEL).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
                   </Select>
                   <Input type="date" value={l.ship_date} onChange={(e) => updateLine(l.key, { ship_date: e.target.value })}
@@ -370,11 +370,10 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
                     <Input type="number" step="0.01" value={l.tax_amount} placeholder="Tax"
                       onChange={(e) => updateLine(l.key, { tax_amount: e.target.value })}
                       inputSize="sm" className="w-20 text-right font-mono" aria-label={`Line ${i + 1} tax`} />
-                    <Button variant="danger-ghost" size="icon-sm" type="button" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
+                    <IconButton variant="danger-ghost" size="icon-sm" type="button" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
                       disabled={lines.length === 1}
-                      aria-label="Remove line">
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+                      label="Remove line"
+                      icon={<Trash2 className="h-3.5 w-3.5" />} />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2 pl-7">
@@ -404,7 +403,8 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
         ) : (
         <div className="rounded-xl border border-line overflow-hidden">
           <div className="overflow-x-auto">
-            <Table density="compact">
+            {/* Not in the ISS-0447 list: left as it was (not a fit table) until reviewed. */}
+            <Table density="compact" fit={false}>
               <THead>
                 <Tr>
                   {['#', 'Type', 'Tracking No', 'Other packages', 'Reference', 'Date', 'Description', 'Amount', 'Tax', ''].map((h) => (
@@ -429,11 +429,10 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
                     <Td><Input type="number" step="0.01" value={l.amount} onChange={(e) => updateLine(l.key, { amount: e.target.value })} inputSize="sm" className="w-24 text-right font-mono" /></Td>
                     <Td><Input type="number" step="0.01" value={l.tax_amount} onChange={(e) => updateLine(l.key, { tax_amount: e.target.value })} inputSize="sm" className="w-20 text-right font-mono" /></Td>
                     <Td>
-                      <Button variant="danger-ghost" size="icon-sm" type="button" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
+                      <IconButton variant="danger-ghost" size="icon-sm" type="button" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
                         disabled={lines.length === 1}
-                        aria-label="Remove line">
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                        label="Remove line"
+                        icon={<Trash2 className="h-3.5 w-3.5" />} />
                     </Td>
                   </Tr>
                 ))}

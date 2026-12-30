@@ -5,13 +5,13 @@ import {
   Tv, Presentation, PenLine, Video, Phone,
   type LucideIcon,
 } from 'lucide-react'
-import { cn, formatTime, todayISO, wallClockToISO } from '@/lib/utils'
+import { cn, formatWhen, todayISO, wallClockToISO } from '@/lib/utils'
 import { useRoomList, useRoomAvailability, type RoomListFilters } from '@/services/api'
 import type { RoomWithStatusOut, RoomStatusNow, EquipmentOption } from '@/lib/types'
 import { EQUIPMENT_OPTIONS, EQUIPMENT_LABELS, ROOM_TYPES, ROOM_TYPE_LABELS } from '@/lib/types'
 import { ROOM_STATUS_TONE, ROOM_STATUS_LABEL } from '@/lib/roomStatus'
 
-import { Button, Checkbox, Input, Select, Badge, Card } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, Checkbox, Input, Select, Badge, Card, labelOf } from '@uniops/shell'
 // ── Equipment icon map ────────────────────────────────────────────────────────
 
 const EQUIPMENT_ICONS: Record<EquipmentOption, LucideIcon> = {
@@ -79,8 +79,10 @@ function RoomCard({
   const locationParts = [room.floor, room.area].filter(Boolean)
   const locationLine = locationParts.length > 0 ? locationParts.join(' · ') : null
 
+  // Up to 7 days ahead (BK-SRCH-03): only the time when it is today, else
+  // date and time — "14:00" alone read as today (ISS-0448).
   const nextTime = room.next_meeting_at
-    ? formatTime(room.next_meeting_at)
+    ? formatWhen(room.next_meeting_at)
     : null
 
   const isBookable = room.status === 'available'
@@ -112,7 +114,7 @@ function RoomCard({
         <div className="flex flex-wrap gap-2">
           {room.equipment.map((eq) => {
             const Icon = EQUIPMENT_ICONS[eq as EquipmentOption]
-            const label = EQUIPMENT_LABELS[eq as EquipmentOption] ?? eq
+            const label = labelOf(EQUIPMENT_LABELS, eq)
             if (!Icon) return null
             return (
               <Badge variant="outline" key={eq} title={label}>
@@ -211,12 +213,12 @@ export default function RoomsPage() {
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         {/* Page header */}
         <div className="mb-6">
-          <h1 className="text-2xl font-semibold text-fg">Rooms</h1>
-          <p className="mt-1 text-sm text-fg-muted">
+          <PageTitle>Rooms</PageTitle>
+          <PageDescription>
             {hasWindow
               ? 'Showing available rooms for the selected time window.'
               : 'Showing all rooms with live status. Select a date and time to filter by availability.'}
-          </p>
+          </PageDescription>
         </div>
 
         {/* Filter bar */}

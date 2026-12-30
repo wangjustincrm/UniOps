@@ -1,7 +1,9 @@
 import React from 'react'
-import { ChevronDown, Search } from 'lucide-react'
+import { ChevronDown, Search, X } from 'lucide-react'
 import { cn } from '../lib/cn'
-import { controlBase, controlClass, controlTone } from './input'
+import { controlBase, controlClass, controlTone, selectWrapStyle } from './input'
+import { ThemedSelect } from './select-themed'
+import { IconButton } from './button'
 
 export interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
   error?: boolean
@@ -27,16 +29,48 @@ export interface SelectProps extends Omit<React.SelectHTMLAttributes<HTMLSelectE
   /** Needs attention but is not wrong. error wins. */
   warning?: boolean
   selectSize?: 'sm' | 'md'
+  /** ISS-0447 C2: a Select is never narrower than SELECT_MIN_WIDTH (10rem), so
+   *  a value like "Bank Transfer" is not cut by a w-28 on the page. narrow
+   *  drops that least width for a short fixed list (a page size, Yes / No)
+   *  that needs less. */
+  narrow?: boolean
 }
 
+export type SelectLook = 'native' | 'themed'
+const SelectLookContext = React.createContext<SelectLook>('themed')
+
+/**
+ * ISS-0432: every Select opens the theme-coloured list (select-themed.tsx)
+ * instead of the browser's, in every app. look="native" keeps the browser's
+ * own list for a part of a page that needs it.
+ */
+export function SelectLookProvider({ look, children }: { look: SelectLook; children: React.ReactNode }) {
+  return <SelectLookContext.Provider value={look}>{children}</SelectLookContext.Provider>
+}
+
+/** Phones and tablets keep the native picker, which suits a finger better. */
+function coarsePointer(): boolean {
+  return typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches
+}
+
+/** Select: the themed list, or native inside SelectLookProvider look="native". */
+export const Select = React.forwardRef<HTMLSelectElement, SelectProps>((props, ref) => {
+  const look = React.useContext(SelectLookContext)
+  return look === 'themed' && !props.multiple && !coarsePointer()
+    ? <ThemedSelect ref={ref} {...props} />
+    : <NativeSelect ref={ref} {...props} />
+})
+Select.displayName = 'Select'
+
 /** Native select (keyboard, mobile pickers and form posts all keep working). */
-export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
-  ({ className, error, warning, selectSize = 'md', children, ...props }, ref) => (
+const NativeSelect = React.forwardRef<HTMLSelectElement, SelectProps>(
+  ({ className, error, warning, selectSize = 'md', narrow, children, ...props }, ref) => (
     // className sizes/positions the wrapper (e.g. "w-40", "w-full"); the select
     // fills it. Without a width it sizes to its options like a native <select>
     // (and still stretches in a flex column), so a converted toolbar filter does
-    // not suddenly span the whole row.
-    <div className={cn('relative inline-block align-middle', className)}>
+    // not suddenly span the whole row. Never narrower than SELECT_MIN_WIDTH
+    // unless narrow.
+    <div className={cn('relative inline-block align-middle', className)} style={selectWrapStyle(narrow)}>
       <select
         ref={ref}
         aria-invalid={error || undefined}
@@ -49,20 +83,43 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
     </div>
   )
 )
-Select.displayName = 'Select'
+NativeSelect.displayName = 'NativeSelect'
 
 export interface SearchInputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'size' | 'type'> {
   inputSize?: 'sm' | 'md'
+  /** Shows the one clear (×) button while there is text; it calls this.
+   *  Escape in the box clears it too. */
+  onClear?: () => void
 }
 
-/** Text input with a leading search icon. Placeholder should be short: "Search". */
+/**
+ * Text input with a leading search icon. Placeholder should be short: "Search".
+ * One clear button only (ISS-0455 A): the browser's own × of a type="search"
+ * field is hidden, and `onClear` adds the Shell's — a page never draws a
+ * second one over it.
+ */
 export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
-  ({ className, inputSize = 'md', placeholder = 'Search', ...props }, ref) => (
-    <div className={cn('relative', className)}>
-      <Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-faint" />
-      <input ref={ref} type="search" placeholder={placeholder} className={cn(controlClass(false, inputSize), 'pl-8')} {...props} />
-    </div>
-  )
+  ({ className, inputSize = 'md', placeholder = 'Search', onClear, onKeyDown, ...props }, ref) => {
+    const hasText = props.value != null ? String(props.value) !== '' : false
+    const showClear = !!onClear && hasText && !props.disabled && !props.readOnly
+    return (
+      <div className={cn('relative', className)}>
+        <Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-faint" />
+        <input ref={ref} type="search" placeholder={placeholder}
+          className={cn(controlClass(false, inputSize), 'pl-8 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none', showClear && 'pr-8')}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && showClear) { e.preventDefault(); e.stopPropagation(); onClear!() }
+            onKeyDown?.(e)
+          }}
+          {...props} />
+        {showClear && (
+          <IconButton type="button" label="Clear search" variant="subtle" size="icon-xs"
+            className="absolute right-1.5 top-1/2 -translate-y-1/2" onClick={onClear}
+            icon={<X aria-hidden className="h-3.5 w-3.5" />} />
+        )}
+      </div>
+    )
+  }
 )
 SearchInput.displayName = 'SearchInput'
 

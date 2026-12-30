@@ -13,7 +13,7 @@ import { CODE_HINT, CODE_PATTERN } from './catalogCode'
 import { useAuthStore } from '@/stores/auth.store'
 import { BUDGET_BASE } from '@/lib/api'
 import { FactorConfigPanel } from './FactorConfigPanel'
-import { useConfirmDialog, FormField } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, useConfirmDialog, FormField } from '@uniops/shell'
 
 import { Checkbox, FileInput, MenuItem, Modal, Textarea, Badge, Card, cardClass } from '@uniops/shell'
 const WRITE_ROLES = new Set(['system_admin', 'finance_manager', 'finance_bp'])
@@ -84,10 +84,10 @@ export default function BudgetCatalogPage() {
       {/* Header */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Budget Account Catalog</h1>
-          <p className="text-sm text-fg-muted mt-0.5">
+          <PageTitle>Budget Account Catalog</PageTitle>
+          <PageDescription>
             Shared L1/L2 account template — applies to all Cost Centers
-          </p>
+          </PageDescription>
         </div>
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-2 text-sm text-fg-secondary">
@@ -147,9 +147,7 @@ export default function BudgetCatalogPage() {
           <div className="flex items-center justify-between px-4 py-3 border-b border-line">
             <h2 className="text-sm font-semibold text-fg">L1 Categories</h2>
             {canEdit && (
-              <Button aria-label="New L1" size="icon-sm" variant="ghost" onClick={() => { setEditingL1(null); setShowL1Form(true) }} title="New L1">
-                <Plus className="h-4 w-4" />
-              </Button>
+              <IconButton label="New L1" size="icon-sm" variant="ghost" onClick={() => { setEditingL1(null); setShowL1Form(true) }} icon={<Plus className="h-4 w-4" />} />
             )}
           </div>
           <div className="flex-1 overflow-y-auto">
@@ -208,24 +206,18 @@ export default function BudgetCatalogPage() {
                 </div>
                 {canEdit && (
                   <div className="flex items-center gap-1">
-                    <Button aria-label="Edit L1" size="icon-sm" variant="ghost"
+                    <IconButton label="Edit L1" size="icon-sm" variant="ghost"
                       onClick={() => { setEditingL1(selectedL1); setShowL1Form(true) }}
-                      title="Edit L1"
-                    >
-                      <Edit2 className="h-4 w-4" />
-                    </Button>
-                    <Button aria-label="New Account" size="icon-sm" variant="ghost"
+                      icon={<Edit2 className="h-4 w-4" />}
+                    />
+                    <IconButton label="New Account" size="icon-sm" variant="ghost"
                       onClick={() => { setEditingAccount(null); setShowAccountForm(true) }}
-                      title="New Account"
-                    >
-                      <Plus className="h-4 w-4" />
-                    </Button>
-                    <Button aria-label="Delete L1 (and all its accounts, if never referenced)" size="icon-sm" variant="ghost"
+                      icon={<Plus className="h-4 w-4" />}
+                    />
+                    <IconButton label="Delete L1 (and all its accounts, if never referenced)" size="icon-sm" variant="ghost"
                       onClick={() => handleDeleteL1(selectedL1)} disabled={deleteL1Mut.isPending}
-                      title="Delete L1 (and all its accounts, if never referenced)"
-                    >
-                      <Trash2 className="h-4 w-4 text-danger-fg" />
-                    </Button>
+                      icon={<Trash2 className="h-4 w-4 text-danger-fg" />}
+                    />
                   </div>
                 )}
               </div>
@@ -308,20 +300,19 @@ function AccountListRow({
   return (
     <li className={cn(!account.is_active && 'opacity-50')}>
       <div className="flex items-center px-5 py-3 hover:bg-surface-subtle transition-colors">
-        <Button
+        <IconButton
           size="icon-xs"
           variant="subtle"
           onClick={onToggle}
           className="mr-2"
           disabled={!account.decomposition_enabled}
           title={account.decomposition_enabled ? 'Show factors' : 'No decomposition'}
-          aria-label={account.decomposition_enabled ? (expanded ? 'Hide factors' : 'Show factors') : 'No decomposition'}
+          label={account.decomposition_enabled ? (expanded ? 'Hide factors' : 'Show factors') : 'No decomposition'}
           aria-expanded={account.decomposition_enabled ? expanded : undefined}
-        >
-          {account.decomposition_enabled
+          icon={account.decomposition_enabled
             ? (expanded ? <ChevronDown className="h-4 w-4 text-fg-muted" /> : <ChevronRight className="h-4 w-4 text-fg-muted" />)
             : <span className="block h-4 w-4" />}
-        </Button>
+        />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
             <span className="font-mono text-xs text-fg-secondary">{account.code}</span>
@@ -341,21 +332,15 @@ function AccountListRow({
         </div>
         {canEdit && (
           <div className="flex items-center gap-1 shrink-0 ml-2">
-            <Button aria-label="Edit" size="icon-sm" variant="ghost" onClick={onEdit} title="Edit">
-              <Edit2 className="h-3.5 w-3.5" />
-            </Button>
-            <Button aria-label={account.is_active ? 'Deactivate' : 'Activate'}
+            <IconButton label="Edit" size="icon-sm" variant="ghost" onClick={onEdit} icon={<Edit2 className="h-3.5 w-3.5" />} />
+            <IconButton label={account.is_active ? 'Deactivate' : 'Activate'}
               size="icon-sm" variant="ghost" onClick={toggleActive} disabled={updateMut.isPending}
-              title={account.is_active ? 'Deactivate' : 'Activate'}
-            >
-              <Power className={cn('h-3.5 w-3.5', !account.is_active && 'text-fg-muted')} />
-            </Button>
-            <Button aria-label="Delete (only if never referenced)"
+              icon={<Power className={cn('h-3.5 w-3.5', !account.is_active && 'text-fg-muted')} />}
+            />
+            <IconButton label="Delete (only if never referenced)"
               size="icon-sm" variant="ghost" onClick={handleDelete} disabled={deleteMut.isPending}
-              title="Delete (only if never referenced)"
-            >
-              <Trash2 className="h-3.5 w-3.5 text-danger-fg" />
-            </Button>
+              icon={<Trash2 className="h-3.5 w-3.5 text-danger-fg" />}
+            />
           </div>
         )}
       </div>

@@ -5,11 +5,11 @@ import { Button } from '@/components/ui/button'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { centsEqual } from '@/lib/money'
 import { matchMode, buildLineComparisons, feeLines, feeLineTotal, receiptSummary } from '@/lib/matchVariance'
-import { RECEIPT_TYPE_LABELS, type ReceiptType } from '@/services/agreementReceipts'
+import { RECEIPT_TYPE_LABELS } from '@/services/agreementReceipts'
 import type { ApiInvoice } from '@/services/invoices'
 import type { ApiPoLineItem } from '@/services/po'
 
-import { TBody, TFoot, THead, Table, Td, Th, Tr } from '@uniops/shell'
+import { TBody, TFoot, THead, Table, Td, Th, Tr, labelOf, docRef } from '@uniops/shell'
 // PA Detail approver view of how each linked invoice compares to its PO —
 // see docs/superpowers/specs/2026-08-13-ap-payment-officer-and-match-visibility-design.md.
 // AP will not personally absorb a payment difference; instead of adding an
@@ -57,7 +57,7 @@ function FeeLinesSection({ invoice }: { invoice: ApiInvoice }) {
         </h4>
       </div>
       <div className="overflow-x-auto">
-        <Table density="compact" className="min-w-[360px]">
+        <Table density="compact">
           <TBody>
             {lines.map((line, idx) => (
               <Tr key={idx}>
@@ -121,8 +121,10 @@ function HouseAccountReceiptPanel({ invoice }: { invoice: ApiInvoice }): JSX.Ele
           {expanded
             ? <ChevronDown className="h-4 w-4 shrink-0 text-fg-muted" />
             : <ChevronRight className="h-4 w-4 shrink-0 text-fg-muted" />}
-          <span className="text-sm font-semibold truncate text-danger-fg">
-            · Receipts differ from invoice by {summary.variance >= 0 ? '+' : ''}{formatAmount(summary.variance, invoice.currency)}
+          {/* Wraps instead of being cut: the sentence ends in the amount, and
+              an amount is never cut (ISS-0447 B2). */}
+          <span className="min-w-0 whitespace-normal text-left text-sm font-semibold text-danger-fg">
+            · Receipts differ from invoice by <span className="whitespace-nowrap">{summary.variance >= 0 ? '+' : ''}{formatAmount(summary.variance, invoice.currency)}</span>
           </span>
         </Button>
       </div>
@@ -139,7 +141,7 @@ function HouseAccountReceiptPanel({ invoice }: { invoice: ApiInvoice }): JSX.Ele
       {expanded && (
         <div className="border-t border-inherit px-4 py-4 bg-surface flex flex-col gap-4">
           <div className="overflow-x-auto rounded-lg border border-line">
-            <Table density="compact" className="min-w-[480px]">
+            <Table density="compact">
               <THead>
                 <Tr>
                   <Th>Reference</Th>
@@ -154,7 +156,7 @@ function HouseAccountReceiptPanel({ invoice }: { invoice: ApiInvoice }): JSX.Ele
                     <Td className="font-mono text-xs text-fg">{r.receipt_ref ?? '—'}</Td>
                     <Td className="text-xs text-fg-secondary">{formatDate(r.receipt_date)}</Td>
                     <Td className="text-xs text-fg-secondary">
-                      {RECEIPT_TYPE_LABELS[r.receipt_type as ReceiptType] ?? r.receipt_type}
+                      {labelOf(RECEIPT_TYPE_LABELS, r.receipt_type)}
                     </Td>
                     <Td align="right" className="font-mono text-xs">
                       {r.total_amount === null
@@ -264,7 +266,7 @@ function PoRouteVariancePanel({
           {expanded
             ? <ChevronDown className="h-4 w-4 shrink-0 text-fg-muted" />
             : <ChevronRight className="h-4 w-4 shrink-0 text-fg-muted" />}
-          <span className={cn('text-sm font-semibold truncate', tc.text)}>
+          <span className={cn('min-w-0 whitespace-normal text-left text-sm font-semibold', tc.text)}>
             {/* Whole-branch review (finding 4a): this collapsed header is the
                 most prominent number on the row, and a DIFFERENT measure from
                 the row figures below it — this is (this invoice's amount -
@@ -272,8 +274,9 @@ function PoRouteVariancePanel({
                 the expanded rows are cumulative across every invoice matched
                 to that PO/line (see the row captions). Qualify it so a reader
                 doesn't assume the two are answering the same question. */}
-            · This invoice vs PO reference {variance >= 0 ? '+' : ''}{formatAmount(variance, invoice.currency)}{' '}
-            ({variancePct >= 0 ? '+' : ''}{variancePct.toFixed(2)}%)
+            {/* Wraps instead of being cut, so the amount always shows (ISS-0447 B2). */}
+            · This invoice vs PO reference <span className="whitespace-nowrap">{variance >= 0 ? '+' : ''}{formatAmount(variance, invoice.currency)}</span>{' '}
+            <span className="whitespace-nowrap">({variancePct >= 0 ? '+' : ''}{variancePct.toFixed(2)}%)</span>
           </span>
         </Button>
       </div>
@@ -295,7 +298,7 @@ function PoRouteVariancePanel({
                   there is no per-invoice reference in the data to compute it
                   from; label honestly instead. */}
               <div className="overflow-x-auto">
-                <Table density="compact" className="min-w-[720px]">
+                <Table density="compact">
                   <THead>
                     <Tr>
                       <Th>Invoice Line</Th>
@@ -323,7 +326,7 @@ function PoRouteVariancePanel({
                         </Td>
                         <Td>
                           <Link to={`/po/${row.poId}`} className="font-mono text-xs text-primary-700 hover:underline">
-                            {row.poNumber ?? row.poId.slice(0, 8)}
+                            {docRef(row.poNumber)}
                           </Link>
                         </Td>
                         <Td>
@@ -367,7 +370,7 @@ function PoRouteVariancePanel({
               <div>
                 <h4 className="text-xs font-semibold text-fg-muted mb-2">Invoice Line Items</h4>
                 <div className="overflow-x-auto rounded-lg border border-line">
-                  <Table density="compact" className="min-w-[480px]">
+                  <Table density="compact">
                     <THead>
                       <Tr>
                         <Th>Description</Th>
@@ -405,7 +408,7 @@ function PoRouteVariancePanel({
                     misread as this invoice's own shortfall/overage. Do not
                     recompute — no per-invoice reference exists in the data. */}
                 <div className="overflow-x-auto rounded-lg border border-line">
-                  <Table density="compact" className="min-w-[420px]">
+                  <Table density="compact">
                     <THead>
                       <Tr>
                         <Th>PO</Th>
@@ -420,7 +423,7 @@ function PoRouteVariancePanel({
                           <Tr key={a.id}>
                             <Td>
                               <Link to={`/po/${a.po_id}`} className="font-mono text-xs text-primary-700 hover:underline">
-                                {a.po_number ?? a.po_id.slice(0, 8)}
+                                {docRef(a.po_number)}
                               </Link>
                             </Td>
                             <Td align="right" className="font-mono text-xs">

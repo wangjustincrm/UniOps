@@ -10,7 +10,7 @@ describe('GR list status badge (ISS-0368)', () => {
   })
 
   it('falls back to a neutral badge for a status it does not know', () => {
-    expect(grStatusBadge('on_hold')).toEqual({ label: 'On hold', variant: 'neutral' })
+    expect(grStatusBadge('on_hold')).toEqual({ label: 'On Hold', variant: 'neutral' })
     expect(grStatusBadge('')).toEqual({ label: 'Unknown', variant: 'neutral' })
   })
 

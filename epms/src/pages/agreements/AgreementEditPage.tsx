@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import { statusLabel } from '@/components/ui/badge'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { useReplaceTab, FileInput, Select, Textarea, MenuItem, errorText } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, useReplaceTab, FileInput, Select, Textarea, MenuItem, errorText, docTabTitle } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, Search, Upload, X, Paperclip } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -38,7 +39,7 @@ export default function AgreementEditPage() {
   const { id } = useParams<{ id: string }>()
   const replaceTab = useReplaceTab(epmsRoutes)
   const { data: agreement, isLoading } = useAgreement(id ?? '')
-  useDocTabTitle(agreement?.number && `Edit ${agreement.number}`)
+  useDocTabTitle(docTabTitle('Agreement', { loading: isLoading, found: !!agreement, number: agreement?.number, prefix: 'Edit ' }))
   const updateAgreement = useUpdateAgreement()
   const queryClient = useQueryClient()
   // Save & Submit only for the creator or a System Admin (ISS-0228): the
@@ -431,11 +432,11 @@ export default function AgreementEditPage() {
     <div className="flex flex-col gap-6">
       <div className="flex items-center gap-3">
         <Link to={`/agreements/${id}`}>
-          <Button aria-label="Back" variant="ghost" size="icon-sm"><ArrowLeft className="h-4 w-4" /></Button>
+          <IconButton label="Back" variant="ghost" size="icon-sm" icon={<ArrowLeft className="h-4 w-4" />} />
         </Link>
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Edit Agreement</h1>
-          <p className="text-sm text-fg-muted mt-0.5">{agreement.number}</p>
+          <PageTitle>Edit Agreement</PageTitle>
+          <PageDescription>{agreement.number}</PageDescription>
         </div>
       </div>
 
@@ -644,13 +645,12 @@ export default function AgreementEditPage() {
                     error={!!errors.owner} className="pl-9 pr-3"
                   />
                   {selectedOwner && (
-                    <Button variant="subtle" size="icon-xs" aria-label="Clear"
+                    <IconButton variant="subtle" size="icon-xs" label="Clear"
                       type="button"
                       onClick={() => { setSelectedOwner(null); setOwnerTouched(true); setOwnerQuery('') }}
                       className="absolute right-1.5 top-1/2 -translate-y-1/2"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </Button>
+                      icon={<X className="h-3.5 w-3.5" />}
+                    />
                   )}
                 </div>
                 {ownerOpen && !selectedOwner && ownerRect && (
@@ -765,14 +765,13 @@ export default function AgreementEditPage() {
               <div key={i} className="flex items-center gap-2 rounded-md border border-line bg-surface-subtle px-3 py-2 text-sm">
                 <Paperclip aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-muted" /><span className="flex-1 truncate text-fg-secondary">{f.name}</span>
                 <span className="text-fg-muted text-xs">{formatBytes(f.size)}</span>
-                <Button variant="danger-ghost" size="icon-xs"
+                <IconButton variant="danger-ghost" size="icon-xs"
                   type="button"
                   onClick={() => setAttachments((prev) => prev.filter((_, j) => j !== i))}
                  
-                  aria-label="Remove file"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </Button>
+                  label="Remove file"
+                  icon={<X className="h-3.5 w-3.5" />}
+                />
               </div>
             ))}
           </div>
@@ -818,7 +817,7 @@ export default function AgreementEditPage() {
               </div>
               <div className="flex justify-between">
                 <dt className="text-fg-muted">Status</dt>
-                <dd className="capitalize text-fg-secondary">{agreement.status}</dd>
+                <dd className="text-fg-secondary">{statusLabel(agreement.status)}</dd>
               </div>
             </dl>
           </div>

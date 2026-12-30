@@ -1,7 +1,7 @@
 import { useState, type ChangeEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Plus, Search, FileText, CreditCard, Truck, FileInput, AlertTriangle } from 'lucide-react'
-import { SortTh, sortParams, useSort, Select, TBody, THead, Table, TableScroll, Td, Th, Tr, type BadgeTone, Card, ClampText, LoadingState } from '@uniops/shell'
+import { Plus, Search, CreditCard, Truck, FileInput, AlertTriangle } from 'lucide-react'
+import { RowAction, PageTitle, PageDescription, SortTh, sortParams, useSort, Select, TBody, THead, Table, TableScroll, Td, Th, Tr, type BadgeTone, Card, ClampText, LoadingState } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -125,8 +125,8 @@ export default function PaListPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Payment Applications</h1>
-          <p className="text-sm text-fg-muted mt-0.5">Manage payment requests and prepayment settlements</p>
+          <PageTitle>Payment Applications</PageTitle>
+          <PageDescription>Manage payment requests and prepayment settlements</PageDescription>
         </div>
         <div className="flex items-center gap-2">
           {/* Both open the one static /pa/new tab, so each re-points it —
@@ -266,14 +266,11 @@ export default function PaListPage() {
                     <CurrentStepHint current_step={pa.current_step} />
                   </Td>
                   <Td pin="end" className="group-hover:bg-primary-50">
-                    <Link
+                    <RowAction as={Link} action="view"
                       to={`/pa/${pa.id}`}
-                      onClick={(e) => e.stopPropagation()}
-                      className="inline-flex items-center gap-1 text-xs text-primary-600 hover:underline"
-                    >
-                      <FileText className="h-3.5 w-3.5" />
+                      onClick={(e) => e.stopPropagation()}>
                       View
-                    </Link>
+                    </RowAction>
                   </Td>
                 </Tr>
               ))}

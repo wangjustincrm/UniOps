@@ -1,7 +1,5 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ExternalLink } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/badge'
 import { formatAmount, formatDate, formatDateTime } from '@/lib/utils'
 import { useConfirmPeriod } from '@/hooks/useAgreements'
@@ -9,7 +7,7 @@ import type { ApiScheduleRow } from '@/services/agreement'
 import type { ApiTask } from '@/services/tasks'
 import type { ApiUserBrief } from '@/services/users'
 
-import { TBody, THead, Table, Td, Th, Tr, errorText } from '@uniops/shell'
+import { RowAction, TBody, THead, Table, Td, Th, Tr, errorText } from '@uniops/shell'
 interface ScheduleTableProps {
   scheduleType: 'period' | 'milestone'
   rows: ApiScheduleRow[]
@@ -157,9 +155,11 @@ export function ScheduleTable({
                             </span>
                           </div>
                         ) : canConfirm ? (
-                          <Button size="sm" onClick={() => handleConfirm(row.id)} disabled={confirmPeriod.isPending}>
+                          <RowAction action="confirm"
+                            onClick={() => handleConfirm(row.id)}
+                            disabled={confirmPeriod.isPending}>
                             {confirmPeriod.isPending && pendingRowId === row.id ? 'Working…' : 'Confirm'}
-                          </Button>
+                          </RowAction>
                         ) : (
                           <span className="text-fg-faint">—</span>
                         )}
@@ -181,12 +181,7 @@ export function ScheduleTable({
                     <Td><StatusBadge status={row.status} /></Td>
                     <Td>
                       {row.invoice_id ? (
-                        <Link
-                          to={`/invoices/${row.invoice_id}`}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-primary-700 hover:text-primary-900"
-                        >
-                          View <ExternalLink className="h-3 w-3" />
-                        </Link>
+                        <RowAction as={Link} action="view" to={`/invoices/${row.invoice_id}`}>View</RowAction>
                       ) : (
                         <span className="text-fg-faint">—</span>
                       )}

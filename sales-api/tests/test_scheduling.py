@@ -16,7 +16,7 @@ from app.services.config.settings import SCHEDULER_PAUSED, SETTINGS
 import pytest_asyncio
 
 from tests.test_intake import automatic_runs_on, env, make_scheduler, x12  # noqa: F401 — env is a fixture
-from tests.test_operations_api import C, NOBODY, OP, READER, RETRY, make_conn
+from tests.test_operations_api import C, NOBODY, OP, OPS, READER, RETRY, make_conn
 from tests.test_operations_api import api as ops_api  # noqa: F401 — a fixture
 
 
@@ -192,7 +192,7 @@ async def test_run_now_per_connection_ignores_the_schedule_not_its_single_flight
     assert again.status_code == 409 and again.json()["error"]["code"] == "run.already_running"
     http.fake.gate.set()
     await wait_runs(http)
-    run = (await http.get(f"/api/v1/runs/{r.json()['run_id']}", headers=READER)).json()
+    run = (await http.get(f"/api/v1/runs/{r.json()['run_id']}", headers=OPS)).json()
     assert (run["scope"], run["trigger"], run["status"]) == (f"connection:{c['id']}", "MANUAL", "SUCCEEDED")
     row = (await http.get(f"{C}/{c['id']}", headers=READER)).json()
     assert row["last_run_status"] == "SUCCEEDED" and row["next_run_at"]
@@ -200,9 +200,9 @@ async def test_run_now_per_connection_ignores_the_schedule_not_its_single_flight
     s = await http.post("/api/v1/runs/run-now/system", headers=RETRY)
     assert s.status_code == 202
     await wait_runs(http)
-    mine = (await http.get(f"/api/v1/runs?filter=scope:eq:connection:{c['id']}", headers=READER)).json()
+    mine = (await http.get(f"/api/v1/runs?filter=scope:eq:connection:{c['id']}", headers=OPS)).json()
     assert [x["id"] for x in mine["items"]] == [r.json()["run_id"]]
-    meta = (await http.get("/api/v1/runs/meta", headers=READER)).json()
+    meta = (await http.get("/api/v1/runs/meta", headers=OPS)).json()
     assert {"system", "connections"} <= {v["key"] for v in meta["views"]}
     paused = (await http.get("/api/v1/config/connections?filter=needs_attention:eq:true", headers=READER)).json()
     assert [x["name"] for x in paused["items"]] == ["radiant"]  # the "Paused or failing" view
@@ -217,7 +217,7 @@ async def test_scheduler_settings_and_the_health_job_list(http):
     c = await make_conn(http)
     await http.put(f"{C}/{c['id']}?version=1", json={"active_from": "06:00:00", "active_to": "22:00:00",
                                                     "active_days": "Mon,Tue,Wed,Thu,Fri"}, headers=OP)
-    h = (await http.get("/api/v1/operations/health", headers=READER)).json()
+    h = (await http.get("/api/v1/operations/health", headers=OPS)).json()
     jobs = {j["scope"]: j for j in h["jobs"]}
     assert jobs["system"]["interval_minutes"] == 2 and jobs["system"]["paused"] is True
     assert jobs[f"connection:{c['id']}"]["schedule"] == "every 5 min, Mon–Fri 06:00–22:00"

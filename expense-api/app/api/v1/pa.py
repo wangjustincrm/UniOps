@@ -425,7 +425,8 @@ async def pa_action(
     # Literal — OA's only payment entry is POST /pa/{id}/pay, which forwards
     # to finance-api's unified executor (Phase 0-B1.5).
     try:
-        await delegate_action(action_key, str(pa_id), body.action, body.comment, token)
+        await delegate_action(action_key, str(pa_id), body.action, body.comment, token,
+                              expected_step=body.expected_step)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except ValueError as exc:

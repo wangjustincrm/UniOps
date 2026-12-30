@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { BackLink } from '@/components/BackLink'
-import { useReplaceTab, Button, Checkbox, Input, Textarea, Card } from '@uniops/shell'
+import { PageTitle, PageDescription, useReplaceTab, Button, Checkbox, Input, Textarea, Card } from '@uniops/shell'
 import { ArrowLeft } from 'lucide-react'
 import { oaRoutes } from '@/app/routes'
 import { todayLocal } from '@/lib/utils'
@@ -80,10 +80,10 @@ export default function TraCreatePage({ editClaimId }: EditableFormProps = {}) {
         <BackLink to="/travel" className="inline-flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg-secondary mb-4">
           <ArrowLeft className="h-4 w-4" />Back to Travel Applications
         </BackLink>
-        <h1 className="text-2xl font-semibold text-fg">
+        <PageTitle>
           {editing ? `Edit ${editing.claim_number}` : 'Travel Application'}
-        </h1>
-        <p className="mt-0.5 text-sm text-fg-muted">Apply for a business trip before claiming expenses</p>
+        </PageTitle>
+        <PageDescription>Apply for a business trip before claiming expenses</PageDescription>
       </div>
 
       <Card className="p-5 flex flex-col gap-4">

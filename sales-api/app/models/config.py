@@ -23,7 +23,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 from app.domain.config import (
-    AFTER_READ, CHANNELS, CONNECTION_KINDS, INVOICE_METHODS, NOTIFICATION_CHANNELS, STORE_KINDS,
+    AFTER_READ, CHANNELS, CONNECTION_KINDS, INVOICE_METHODS, ITEM_KINDS, NOTIFICATION_CHANNELS, STORE_KINDS,
     SENDING_MODES, SETTLEMENT_MODES, WAREHOUSE_ROLES,
 )
 from app.platform.entities import Audited, Deactivatable, Versioned
@@ -72,6 +72,7 @@ class Partner(Record, Audited, Versioned, Deactivatable, Base, record_type="sale
 class Item(Record, Audited, Versioned, Deactivatable, Base, record_type="sales.item", label="Item",
            read="sales.read", write="sales.config", key_field="item_code"):
     __tablename__ = "sales_items"
+    __table_args__ = (one_of("kind", ITEM_KINDS, "ck_sales_items_kind"),)
 
     item_code: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -80,6 +81,10 @@ class Item(Record, Audited, Versioned, Deactivatable, Base, record_type="sales.i
     gtin: Mapped[str | None] = mapped_column(String(50), nullable=True)
     gross_weight_lb_per_ea: Mapped[Decimal | None] = mapped_column(Numeric(12, 4), nullable=True)
     warehouse_held: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    # sales41 (user 2026-12-29): what the item is (ITEM_KINDS; PRODUCT until the user says otherwise) and its brand
+    # (free text, empty: none) — what Home counts as units and how it splits the sales by brand.
+    kind: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'PRODUCT'"), default="PRODUCT")
+    brand: Mapped[str | None] = mapped_column(String(60), nullable=True)
     # Edited as part of the item (P3); loaded with it.
     units: Mapped[list[ItemUnit]] = relationship(lazy="selectin", order_by="ItemUnit.id")
 
@@ -124,7 +129,7 @@ class ItemPartnerCode(Record, Audited, Versioned, Base, record_type="sales.item_
 
 
 class DcRouting(Record, Audited, Versioned, Deactivatable, Base, record_type="sales.dc_routing", label="Partner location",
-                read="sales.read", write="sales.config", parent="sales.partner", parent_key="partner_code"):
+                read="sales.operations.read", write="sales.config", parent="sales.partner", parent_key="partner_code"):  # the technical pages' (user 2026-12-23)
     """A partner's place, by the code its 850 names it with (the N104 of a ship-to or a bill-to, often a GLN): the DC it
     routes to (FR-OB-03), its address, or both. The address (user 2026-12-10, sales38): some retailers send the code and
     the name only (Federated Co-op), and the order takes it from here; an address the 850 carries itself always wins

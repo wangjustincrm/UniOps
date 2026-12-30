@@ -37,7 +37,7 @@
 import { useId, useMemo, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Plus } from 'lucide-react'
-import { Button, ClampText, Input, FormField, SortTh, useSortableRows, Select, TBody, THead, Table, TableScroll, Td, Textarea, Th, Tr, Drawer, Badge, Card, LoadingState, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { RowAction, Button, ClampText, Input, FormField, SortTh, useSortableRows, Select, TBody, THead, Table, TableScroll, Td, Textarea, Th, Tr, Drawer, Badge, Card, LoadingState, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
 import { isApiError } from '@/lib/api'
 import { formatDate } from '@/lib/utils'
 import {
@@ -308,15 +308,13 @@ export function WeekExceptionsSection({
                   {canWrite && (
                     <Td align="right" pin="end" className="[tr:nth-child(even)>&]:bg-surface-subtle">
                       {row.is_active && (
-                        <Button variant="subtle" size="xs"
+                        <RowAction action="deactivate"
                           type="button"
                           onClick={() => handleDeactivate(row)}
                           disabled={deactivatingId === row.id}
-                          loading={deactivatingId === row.id}
-                         
-                        >
+                          loading={deactivatingId === row.id}>
                           Deactivate
-                        </Button>
+                        </RowAction>
                       )}
                     </Td>
                   )}

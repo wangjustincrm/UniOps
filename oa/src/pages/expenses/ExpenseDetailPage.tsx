@@ -15,7 +15,7 @@ import { ActionModal } from '@/components/ui/ActionModal'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { CANCEL_MESSAGE } from '@/pages/expenses/ExpenseListPage'
 
-import { ConfirmDialog, FileInput, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone, Card, ClampText, TableScroll, DetailHeader, DetailBackButton, DocAction, errorText } from '@uniops/shell'
+import { ConfirmDialog, FileInput, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Badge, type BadgeTone, Card, ClampText, TableScroll, DetailHeader, DetailBackButton, DocAction, errorText, docTabTitle, labelOf, isApprovalDecision, stepOnScreen } from '@uniops/shell'
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface ApprovalEvent {
@@ -240,7 +240,7 @@ function AttachmentsCard({ claimId, canUpload, canRegeneratePdf }: {
       URL.revokeObjectURL(url)
     } catch (err) {
       setDownloadError(downloadFailureMessage(att.file_name, err))
-      setDownloadErrorDetail(err instanceof Error ? err.message : String(err))
+      setDownloadErrorDetail(errorText(err, ''))
     }
   }
 
@@ -324,10 +324,8 @@ function AttachmentsCard({ claimId, canUpload, canRegeneratePdf }: {
                   </Button>
                 )}
                 {canUpload && (
-                  <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" onClick={() => deleteMutation.mutate(att.id)}
-                   >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
+                  <IconButton variant="danger-ghost" size="icon-xs" label="Remove" onClick={() => deleteMutation.mutate(att.id)} icon={<Trash2 className="h-3.5 w-3.5" />}
+                   />
                 )}
               </div>
             </div>
@@ -469,7 +467,7 @@ export default function ExpenseDetailPage() {
     queryKey: ['expense', id],
     queryFn: () => api.get<ExpenseClaim>(`/api/v1/expenses/${id}`),
   })
-  useDocTabTitle(claim?.claim_number)
+  useDocTabTitle(docTabTitle('Claim', { loading: isLoading, found: !!claim, number: claim?.claim_number }))
 
   // Shared with AttachmentsCard (same query key) — used to gate submit (EXP-007/TRV-008).
   const { data: attachments = [] } = useQuery<Attachment[]>({
@@ -503,8 +501,12 @@ export default function ExpenseDetailPage() {
   }
 
   const actionMutation = useMutation({
+    // A decision names the step on screen (ISS-0450): once the claim has moved
+    // on, the server refuses it instead of deciding the next step.
     mutationFn: ({ action, comment }: { action: string; comment: string }) =>
-      api.post(`/api/v1/expenses/${id}/action`, { action, comment: comment || null }),
+      api.post(`/api/v1/expenses/${id}/action`, isApprovalDecision(action)
+        ? { action, comment: comment || null, expected_step: stepOnScreen(claim) }
+        : { action, comment: comment || null }),
     onSuccess: () => { setActiveAction(null); invalidateAll() },
   })
 
@@ -614,7 +616,7 @@ export default function ExpenseDetailPage() {
             <DocAction action="submit" variant="primary"
               onClick={() => setActiveAction(ACTION.SUBMIT)}
               disabled={missingAttachment}
-              title={missingAttachment ? 'Attach at least one receipt before submitting' : undefined}
+              disabledReason={missingAttachment ? 'Attach at least one receipt before submitting.' : undefined}
             >
               Submit
             </DocAction>
@@ -916,7 +918,7 @@ export default function ExpenseDetailPage() {
                     <div className="flex flex-wrap items-center gap-x-2">
                       <span className="text-sm font-medium text-fg">{evt.actor_name}</span>
                       <span className="text-xs text-fg-muted">
-                        {ACTION_LABELS[evt.action] ?? evt.action}
+                        {labelOf(ACTION_LABELS, evt.action)}
                         {stepLabel(evt) && ` at ${stepLabel(evt)}`}
                       </span>
                     </div>

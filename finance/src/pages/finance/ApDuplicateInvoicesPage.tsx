@@ -22,8 +22,8 @@
 import { Fragment, useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Download, Undo2 } from 'lucide-react'
-import { Button, ChoiceCard, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Badge, type BadgeTone, ClampText, TableScroll, LoadingState, Spinner, Pagination } from '@uniops/shell'
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Download } from 'lucide-react'
+import { RowAction, Button, ChoiceCard, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Badge, type BadgeTone, ClampText, TableScroll, LoadingState, Spinner, Pagination, errorStatus } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
@@ -228,10 +228,13 @@ export default function ApDuplicateInvoicesPage() {
     onError: (e: Error) => {
       // 409: a sync moved the group since it was loaded (a copy added or
       // voided). The verdict would cover bills nobody looked at, so reload.
-      setReviewError(e.message === 'HTTP 409'
+      // The client keeps the HTTP status (ISS-0452 C); the message of a 409
+      // now carries the "changed by someone else" line, so test the status.
+      const changed = errorStatus(e) === 409
+      setReviewError(changed
         ? 'This group changed since the page loaded (NC was synced). It has been refreshed — check the bills again.'
         : e.message)
-      if (e.message === 'HTTP 409') { setReviewing(null); invalidate() }
+      if (changed) { setReviewing(null); invalidate() }
     },
   })
   const unreview = useMutation({
@@ -440,17 +443,17 @@ export default function ApDuplicateInvoicesPage() {
                                          title={[`${reasonLabel[f.review.reason] ?? f.review.reason} · ${f.review.reviewed_by_name ?? '—'} · ${day(f.review.reviewed_at)}`, f.review.note].filter(Boolean).join('\n')}>
                                 {reasonLabel[f.review.reason] ?? f.review.reason} · {f.review.reviewed_by_name ?? '—'} · {day(f.review.reviewed_at)}
                               </ClampText>
-                              <Button aria-label="Put back on the list" variant="subtle" size="icon-xs" onClick={() => unreview.mutate(f.key)} disabled={unreview.isPending}
-                                      title="Put back on the list"
-                                     >
-                                <Undo2 className="h-3.5 w-3.5" />
-                              </Button>
+                              <RowAction action="undo"
+                                onClick={() => unreview.mutate(f.key)}
+                                disabled={unreview.isPending}>
+                                Put back
+                              </RowAction>
                             </div>
                           ) : (
-                            <Button variant="secondary" size="xs" onClick={() => { setReviewError(null); setReviewing(f) }}
-                                   >
+                            <RowAction action="complete"
+                              onClick={() => { setReviewError(null); setReviewing(f) }}>
                               Mark reviewed
-                            </Button>
+                            </RowAction>
                           )}
                         </Td>
                       </Tr>

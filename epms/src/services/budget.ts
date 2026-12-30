@@ -11,7 +11,9 @@
  *    plan_lines (annual_budget) and budget_ledger (committed/actual_spent).
  *    Use the /balance and /actuals/summary endpoints to get those numbers.
  */
+import { detailText } from '@uniops/shell'
 import { budgetApi } from '@/lib/api'
+import type { DocActionBody } from '@uniops/shell'
 
 // ── Catalog types ─────────────────────────────────────────────────────────────
 
@@ -185,6 +187,10 @@ export interface PlanImportResult {
 
 // ── Plan types ────────────────────────────────────────────────────────────────
 
+export type PlanAction = 'submit' | 'approve' | 'return' | 'reject' | 'cancel'
+// approve / return / reject carry expected_step, the step on screen (ISS-0450).
+export type PlanActionBody = DocActionBody<PlanAction>
+
 export interface ApiPlan {
   id: string
   cost_center_id: string
@@ -355,8 +361,8 @@ export const budgetService = {
   updatePlanLine: (planId: string, accountId: string, month: number, body: { amount: number; notes?: string }) =>
     budgetApi.patch(`/plans/${planId}/lines/${accountId}/${month}`, body),
 
-  planAction: (planId: string, action: string, comment?: string) =>
-    budgetApi.post<ApiPlan>(`/plans/${planId}/action`, { action, comment }),
+  planAction: (planId: string, body: PlanActionBody) =>
+    budgetApi.post<ApiPlan>(`/plans/${planId}/action`, body),
 
   copyFromPrev: (planId: string) =>
     budgetApi.post<{ lines_copied: number }>(`/plans/${planId}/copy-from-prev`),
@@ -381,7 +387,7 @@ export const budgetService = {
       let detail = `${res.status} ${res.statusText}`
       try {
         const body = await res.json()
-        if (body?.detail) detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail)
+        if (body?.detail) detail = detailText(body.detail, detail)
       } catch { /* ignore */ }
       throw new Error(`Plan export failed: ${detail}`)
     }
@@ -412,7 +418,7 @@ export const budgetService = {
       let detail = `${res.status} ${res.statusText}`
       try {
         const body = await res.json()
-        if (body?.detail) detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail)
+        if (body?.detail) detail = detailText(body.detail, detail)
       } catch { /* ignore */ }
       throw new Error(`Plan import failed: ${detail}`)
     }
@@ -535,7 +541,7 @@ export const budgetService = {
       let detail = `${response.status} ${response.statusText}`
       try {
         const body = await response.json()
-        if (body?.detail) detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail)
+        if (body?.detail) detail = detailText(body.detail, detail)
       } catch { /* ignore */ }
       throw new Error(`Budget import failed: ${detail}`)
     }

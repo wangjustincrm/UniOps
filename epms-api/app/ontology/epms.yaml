@@ -247,7 +247,8 @@ entities:
             note: "The order has gone out and is still open: it was placed
               (place_order_method email / online, or ordered in NC). For an
               email order the system records that the email was sent, never
-              that it was delivered or read — say \"status Issued\" and how
+              that it was delivered or read — unless vendor_email_failed_at is
+              set: then the email was NOT sent. Say \"status Issued\" and how
               it was placed, never that the vendor received it. Every open NC
               raw-material/packaging order sits here whatever has arrived; how
               much is received is on the lines, not in this status"
@@ -278,7 +279,19 @@ entities:
           email: "Emailed to the vendor from EPMS"
           online: "Placed online, confirmed in EPMS"
           nc: "Ordered in NC (mirrored PO)"
-      place_order_email_to: {kind: text, label: "Who the order email was sent to (email orders). Sending is recorded, delivery is not confirmed", short: "Order email sent to", zh: "订单邮件收件人"}
+      place_order_email_to: {kind: text, label: "Who the order email was addressed to (email orders). Kept also when sending failed — see vendor_email_failed_at; delivery is never confirmed", short: "Order email sent to", zh: "订单邮件收件人"}
+      # ISS-0438: the "email not sent" record of ISS-0386 (PO page red notice,
+      # "Email Not Sent" list filter). Empty once Resend Email gets it out.
+      vendor_email_failed_at:
+        short: "Email not sent at"
+        zh: "订单邮件发送失败时间"
+        kind: datetime
+        label: "When EPMS last failed to send the order email to the vendor, for an
+          email order whose email has not gone out since (Resend Email clears it).
+          Set = the vendor has NOT received the order from EPMS; never say it was
+          sent. \"POs whose order email was not sent\" = vendor_email_failed_at
+          is not empty"
+      vendor_email_error: {kind: text, label: "Why the order email could not be sent (the mail server's reason); empty when it was sent", short: "Why email not sent", zh: "订单邮件未发送原因"}
       place_order_reference: {kind: text, label: "Reference recorded when placing the order (portal order ID; the NC number for NC orders)", short: "Portal Reference / Order ID"}
       # Derived from the code that acts on them (core.po_facts, crud.pa_links);
       # ISS-0036 / ISS-0060.

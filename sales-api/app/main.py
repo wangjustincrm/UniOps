@@ -97,6 +97,10 @@ def create_app() -> FastAPI:
     from app.platform.auditing import AuditingMiddleware
     app.add_middleware(AuditingMiddleware, logger="sales.request")
 
+    # Server-Timing (user 2026-12-29): each request's timed steps in its response header (platform/timing.py).
+    from app.platform.timing import ServerTimingMiddleware
+    app.add_middleware(ServerTimingMiddleware)
+
     # BusinessError → {"error": {code, message, details}} with 409/422;
     # anything else → 500 with a correlation id (platform README).
     install_error_handlers(app)

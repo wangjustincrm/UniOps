@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { useReplaceTab, Alert, Checkbox, Select, Textarea, MenuItem, Badge, Card, usePickerKeys, errorText } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, useReplaceTab, Alert, Checkbox, Select, Textarea, MenuItem, Badge, Card, usePickerKeys, errorText, docTabTitle } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, X, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -58,7 +58,7 @@ export default function PrEditPage() {
   const { data: pr, isLoading } = usePr(id ?? '')
   // Not draft / returned → back to the PR, which says why (PRD §3.2.2 Guard).
   const leaving = useNotEditableRedirect(pr?.status, `/pr/${id}`, replaceTab)
-  useDocTabTitle(pr?.number && `Edit ${pr.number}`)
+  useDocTabTitle(docTabTitle('PR', { loading: isLoading, found: !!pr, number: pr?.number, prefix: 'Edit ' }))
   const { data: budgetData } = useBudgetOverview()
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string | undefined>(undefined)
   const { data: departmentsData } = useDepartments()
@@ -414,13 +414,11 @@ export default function PrEditPage() {
       {/* Header */}
       <div className="flex items-center gap-3">
         <Link to={`/pr/${id}`}>
-          <Button aria-label="Back" variant="ghost" size="icon-sm">
-            <ArrowLeft className="h-4 w-4" />
-          </Button>
+          <IconButton label="Back" variant="ghost" size="icon-sm" icon={<ArrowLeft className="h-4 w-4" />} />
         </Link>
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Edit PR</h1>
-          <p className="text-sm text-fg-muted">{pr.number} — Type {pr.type}: {TYPE_LABELS[pr.type]}</p>
+          <PageTitle>Edit PR</PageTitle>
+          <PageDescription>{pr.number} — Type {pr.type}: {TYPE_LABELS[pr.type]}</PageDescription>
         </div>
       </div>
       {arrivalNotice && <Alert tone="danger">{arrivalNotice}</Alert>}
@@ -459,13 +457,12 @@ export default function PrEditPage() {
                   className="w-full pl-9 pr-3"
                 />
                 {selectedVendor && (
-                  <Button variant="subtle" size="icon-xs" aria-label="Clear"
+                  <IconButton variant="subtle" size="icon-xs" label="Clear"
                     type="button"
                     onClick={() => { setSelectedVendor(null); setVendorQuery('') }}
                     className="absolute right-1.5 top-1/2 -translate-y-1/2"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </Button>
+                    icon={<X className="h-3.5 w-3.5" />}
+                  />
                 )}
                 {vendorOpen && !selectedVendor && vendorRect && (
                   <>
@@ -667,7 +664,7 @@ export default function PrEditPage() {
                 id="delivery"
                 value={deliveryAddress}
                 onChange={(e) => setDeliveryAddress(e.target.value)}
-                placeholder={config?.delivery_address || 'e.g., Technical Warehouse, Building A'}
+                placeholder="e.g. Loading dock B, Technical Warehouse"
               />
             </FormField>
 

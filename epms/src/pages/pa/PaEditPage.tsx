@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
+import { grStatusBadge } from '@/lib/grStatus'
 import { useParams } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { Checkbox, Input, MenuItem, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Badge, Card } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, Checkbox, Input, MenuItem, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Badge, Card, docTabTitle } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, AlertTriangle, CreditCard, Info, Package, FileText, CircleDot } from 'lucide-react'
@@ -68,7 +69,7 @@ function PoPaEditPage() {
   const replaceTab = useReplaceTab(epmsRoutes)
   const queryClient = useQueryClient()
   const { data: pa, isLoading } = usePa(id ?? '')
-  useDocTabTitle(pa?.pa_number && `Edit ${pa.pa_number}`)
+  useDocTabTitle(docTabTitle('PA', { loading: isLoading, found: !!pa, number: pa?.pa_number, prefix: 'Edit ' }))
   const updatePa = useUpdatePa()
   // Attachments hang off the saved PA, so upload/delete apply immediately
   // rather than waiting for Save (same semantics as the Detail page).
@@ -482,14 +483,12 @@ function PoPaEditPage() {
     <div className="flex flex-col gap-6 max-w-4xl">
       {/* Header */}
       <div className="flex items-center gap-3">
-        <Button aria-label="Back" variant="subtle" size="icon-sm" onClick={() => replaceTab(`/pa/${id}`)}>
-          <ArrowLeft className="h-5 w-5" />
-        </Button>
+        <IconButton label="Back" variant="subtle" size="icon-sm" onClick={() => replaceTab(`/pa/${id}`)} icon={<ArrowLeft className="h-5 w-5" />} />
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Edit Payment Application</h1>
-          <p className="text-sm text-fg-muted mt-0.5">
+          <PageTitle>Edit Payment Application</PageTitle>
+          <PageDescription>
             {pa.pa_number} · {pa.status === 'returned' ? 'Returned — revise and resubmit' : 'Draft'}
-          </p>
+          </PageDescription>
         </div>
       </div>
 
@@ -708,7 +707,7 @@ function PoPaEditPage() {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono text-xs font-semibold text-primary-700">{gr.number}</span>
-                          <span className="text-xs capitalize text-fg-secondary">{gr.status.replace(/_/g, ' ')}</span>
+                          <span className="text-xs text-fg-secondary">{grStatusBadge(gr.status).label}</span>
                         </div>
                         <div className="text-xs text-fg-muted mt-0.5">
                           {gr.gr_type === 'physical' ? 'Physical' : 'Service'} · Received {formatDate(gr.received_at)}
@@ -736,7 +735,7 @@ function PoPaEditPage() {
                   <CircleDot className="h-3.5 w-3.5" /> PO Line Items
                   <span className="text-fg-muted font-normal">(select items covered by this PA)</span>
                 </p>
-                <div className="rounded-lg border border-line overflow-hidden">
+                <div className="rounded-lg border border-line overflow-x-auto">
                   <Table density="compact">
                     <THead>
                       <Tr>

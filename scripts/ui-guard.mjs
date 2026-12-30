@@ -92,8 +92,43 @@ export const METRICS = {
   // A background put on the table header row by the page (<THead><Tr className="bg-…">).
   // THead draws the header fill and Th the line under it (ISS-0337); a page colour
   // on the row made headers differ page by page. Leave the row bare (UI-TBL-003).
+  // ── ISS-0447 (Cassie 23/12): tables and fields too narrow at 1536 px ──
+  // Every Table is a fit table (the Shell default). fit={false} is for a matrix or an
+  // editor grid that scrolls sideways by design; each one is counted.
+  'table-no-fit': /<Table\b(?:(?!<\/?[A-Za-z])[\s\S])*?\bfit=\{false\}/g,
+  // A width of the page's own on a Table: min-w-[…], min-w-max or whitespace-nowrap
+  // push it wider than its card at 1536 px (Journal Vouchers min-w-[80rem]).
+  'table-width-class': new RegExp(
+    String.raw`<Table\b(?:(?!<\/?[A-Za-z])[\s\S])*?className=(?:"[^"]*?|\{[^}]*?)(?:(?<![\w-])min-w-\[|(?<![\w-])min-w-max(?![\w-])|(?<![\w-])whitespace-nowrap(?![\w-]))`, 'g'),
+  // truncate inside a table cell: in a cell it does not cut, the cell grows (MRP
+  // product names), or a value is cut to one line. Use <ClampText> (two lines, hover).
+  'cell-truncate': /<(?:Td|Th)\b(?:(?!<\/(?:Td|Th)>)[\s\S])*?(?<![\w-])truncate(?![\w-])/g,
+  // An amount inside an element that cuts (truncate / overflow-hidden). Amounts are
+  // never cut: make the column as wide as the largest amount.
+  'amount-clipped': new RegExp(
+    String.raw`className=(?:"[^"]*?|\{[^}]*?)(?<![\w-])(?:truncate|overflow-hidden)(?![\w-])[^<>]*>(?:(?!<\/?[A-Za-z])[\s\S]){0,200}?(?:<Amount\b|\bformat(?:Amount|Money|CAD|Currency)\w*\(|\bmoney\()`, 'g'),
+  // An Input / Select narrower than w-40 (sm:w-32 too). The Shell keeps date / month /
+  // time fields and Selects at a least width anyway; a short fixed Select (page size,
+  // Yes / No) says so with narrow and is not counted.
+  'narrow-control': new RegExp(
+    String.raw`<(?:Input|Select|SearchInput)\b(?!(?:(?!<\/?[A-Za-z])[\s\S])*?\bnarrow\b)(?:(?!<\/?[A-Za-z])[\s\S])*?className=(?:"[^"]*?|\{[^}]*?)(?<![\w-])(?:[a-z]+:)?w-(?:[0-9]|[1-3][0-9])(?:\.5)?(?![\w.-])`, 'g'),
   'thead-row-bg': new RegExp(
     String.raw`<THead\b(?:[^<>{}]|\{(?:[^{}]|\{[^{}]*\})*\})*>\s*<Tr\b(?:[^<>{}]|\{(?:[^{}]|\{[^{}]*\})*\})*?className=(?:"|\{)(?=[^>]{0,400}?(?<![\w-])bg-)`, 'g'),
+  // ── Codes and ids on screen (ISS-0452, baselines from 23/12) ──
+  // A part of an id as a reference ("PO a5f40064"): the Shell docRef shows
+  // "(no number)" instead (UI-USER-001).
+  'id-fragment': /(?:\.id|\w_id|\wId)\??\.slice\(\s*0\s*,\s*8\s*\)/g,
+  // MAP[key] ?? key prints the raw code when a label is missing: the Shell
+  // labelOf(MAP, key) turns it into words and warns in development.
+  'label-fallback': /\b[A-Z][A-Z0-9_]*\[([\w$.?]+)(?:\s+as\s+\w+)?\]\s*\?\?\s*\1\b(?![.\w$(\[])/g,
+  // CSS capitalize on a value ("Partially_received", "In_review"): the
+  // status table / humanizeCode gives the words.
+  'css-capitalize': /(?<![\w-])capitalize(?![\w-])/g,
+  // A status printed as it is stored: {po.status}</…>.
+  'raw-status': /\{\s*[\w$]+(?:\??\.[\w$]+)*\??\.status\s*\}(?=\s*<)/g,
+  // A page-level status table (const PO_STATUS_LABELS = {…}): one table per
+  // document type, shared by every page, is the goal.
+  'local-status-table': /^(?:export[ \t]+)?const[ \t]+\w*STATUS\w*[ \t]*(?::[^=\n]+)?=[ \t]*\{/gm,
   // emoji as icons / decoration
   'emoji': /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B50}\u{2705}\u{274C}\u{2B06}\u{27A1}]/gu,
 }

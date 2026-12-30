@@ -114,8 +114,10 @@ export function useInvoiceStatusCounts() {
   })
 }
 
+// A count the server has not answered yet stays undefined (ISS-0455 C1): the
+// page shows a loading bar there, and 0 only when the server said 0.
 function combineCounts(results: { data?: { total: number } }[]) {
-  const [all, unmatched, exception, matched, paid] = results.map((r) => r.data?.total ?? 0)
+  const [all, unmatched, exception, matched, paid] = results.map((r) => r.data?.total)
   return { all, unmatched, exception, matched, paid }
 }
 

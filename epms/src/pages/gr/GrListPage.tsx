@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Plus, Search, Warehouse, ClipboardList } from 'lucide-react'
-import { ChipGroup, Input, SortTh, TBody, THead, Table, TableScroll, Td, Tr, sortParams, useSort, Card, ClampText } from '@uniops/shell'
+import { PageTitle, PageDescription, ChipGroup, Input, SortTh, TBody, THead, Table, TableScroll, Td, Tr, sortParams, useSort, Card, ClampText } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Pagination } from '@/components/ui/Pagination'
@@ -69,8 +69,8 @@ export default function GrListPage() {
       {/* Page header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Goods Receipt</h1>
-          <p className="mt-1 text-sm text-fg-muted">Record received goods and service confirmations</p>
+          <PageTitle>Goods Receipt</PageTitle>
+          <PageDescription>Record received goods and service confirmations</PageDescription>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="secondary" onClick={() => navigate('/gr/report')} className="gap-2">

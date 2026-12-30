@@ -12,7 +12,7 @@ import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
 import { sourceDocTypeLabel } from '@/lib/sourceDocType'
 import { ncVoucherStateLabel } from '@/lib/ncVoucherState'
 
-import { TBody, TFoot, THead, Table, Td, Th, Tr, Modal as ShellModal, Button, Badge, type BadgeTone, ClampText, TableScroll, useConfirmDialog, LoadingState } from '@uniops/shell'
+import { TBody, TFoot, THead, Table, Td, Th, Tr, Modal as ShellModal, Button, Badge, type BadgeTone, ClampText, TableScroll, useConfirmDialog, LoadingState, humanizeCode } from '@uniops/shell'
 
 // "CA$1,234.00": the currency before the number (ISS-0307); default = book currency.
 function money(v: string | null | undefined, ccy?: string | null) {
@@ -66,8 +66,8 @@ export const JV_STATUS_TONE: Record<string, BadgeTone> = {
 
 export function JvStatusBadge({ status }: { status: string }) {
   return (
-    <Badge variant={JV_STATUS_TONE[status] ?? 'neutral'} className="capitalize">
-      {status}
+    <Badge variant={JV_STATUS_TONE[status] ?? 'neutral'}>
+      {humanizeCode(status)}
     </Badge>
   )
 }

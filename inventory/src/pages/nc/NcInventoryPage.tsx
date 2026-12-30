@@ -8,9 +8,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, BookOpen, Coins, Package, Search, X } from 'lucide-react'
-import { Badge, Button, Input, Select, Tabs } from '@uniops/shell'
-import { displayTimeZone, formatDate } from '@/lib/utils'
-import { formatDateTimeToronto, relativeAge, todayToronto } from '@/lib/time'
+import { PageTitle, PageDescription, Badge, IconButton, Input, Select, Tabs } from '@uniops/shell'
+import { displayTimeZone, formatAgo, formatDate } from '@/lib/utils'
+import { formatDateTimeToronto, todayToronto } from '@/lib/time'
 import { MATERIAL_CLASSES, WAREHOUSE_CLASSES, ncApi, type NcMeta } from './ncApi'
 import { ErrorBox } from './NcUi'
 import { useUrlParams, useUrlSearch } from '@/hooks/useUrlFilters'
@@ -58,7 +58,7 @@ function MetaStrip({ date }: { date: string }) {
   if (q.isLoading) return <p className="text-xs text-fg-muted">Loading NC status…</p>
   if (q.isError) return <ErrorBox error={q.error} fallback="Could not load NC status." />
   const m = q.data!
-  const age = relativeAge(m.sync.last_success_at)
+  const age = m.sync.last_success_at ? formatAgo(m.sync.last_success_at) : null
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-fg-muted">
@@ -106,8 +106,8 @@ export default function NcInventoryPage() {
     <div className="flex flex-col gap-4">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-fg">NC Inventory</h1>
-          <p className="text-xs text-fg-muted">{TABS.find((t) => t.key === tab)?.hint}</p>
+          <PageTitle>NC Inventory</PageTitle>
+          <PageDescription>{TABS.find((t) => t.key === tab)?.hint}</PageDescription>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -145,10 +145,9 @@ export default function NcInventoryPage() {
               className="w-full"
             />
             {searchInput && (
-              <Button variant="subtle" size="icon-xs" type="button" onClick={() => setSearchInput('')} aria-label="Clear search"
-                className="shrink-0">
-                <X className="h-4 w-4" />
-              </Button>
+              <IconButton variant="subtle" size="icon-xs" type="button" onClick={() => setSearchInput('')} label="Clear search"
+                className="shrink-0"
+                icon={<X className="h-4 w-4" />} />
             )}
           </div>
         </div>

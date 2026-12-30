@@ -40,7 +40,7 @@ import { AttendeePicker } from '@/components/AttendeePicker'
 import { SuggestionPanel } from '@/components/SuggestionPanel'
 import { useBookingAuth } from '@/store/auth'
 
-import { Button, FormField, Input, LoadingState, Section, Select, Spinner, Textarea, cardClass, useTabSaved } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, FormField, Input, LoadingState, Section, Select, Spinner, Textarea, cardClass, useTabSaved } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 // ── Time helpers ──────────────────────────────────────────────────────────────
 
@@ -408,12 +408,12 @@ export default function BookingEditPage() {
 
         {/* Page title */}
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Edit Booking</h1>
-          <p className="mt-1 text-sm text-fg-muted">
+          <PageTitle>Edit Booking</PageTitle>
+          <PageDescription>
             {isSeries
               ? 'Update details for your recurring series.'
               : 'Update details, time, or room. Attendees will receive an updated invite.'}
-          </p>
+          </PageDescription>
         </div>
 
         {/* Series mode banner */}
@@ -493,7 +493,12 @@ export default function BookingEditPage() {
               >
                 <Select
                   value={startTime}
-                  onChange={(e) => setStart(e.target.value)}
+                  onChange={(e) => {
+                    const s = e.target.value
+                    setStart(s)
+                    // Keep the end the list shows (ISS-0452 E, as on New Booking).
+                    if (endTime <= s) setEnd(TIME_OPTIONS.find((t) => t > s) ?? endTime)
+                  }}
                   className="w-full"
                 >
                   {TIME_OPTIONS.map((t) => (

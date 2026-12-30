@@ -1,8 +1,9 @@
+import { DashLink } from '@/components/dashboard/DashLink'
 import { Link } from 'react-router-dom'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
 import { displayTimeZone, formatAmount, formatDate } from '@/lib/utils'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, Badge, ClampText } from '@uniops/shell'
+import { PageTitle, SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, Badge, ClampText } from '@uniops/shell'
 
 /**
  * Payment Officer — the payment-execution half split out of AP Clerk
@@ -43,7 +44,7 @@ export default function PaymentOfficerDashboard() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold text-fg">Payment Officer Dashboard</h1>
+      <PageTitle>Payment Officer Dashboard</PageTitle>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard
@@ -79,7 +80,7 @@ export default function PaymentOfficerDashboard() {
               </span>
             )}
           </h2>
-          <Link to="/pa" className="text-xs text-primary-600 hover:underline">View all PAs →</Link>
+          <DashLink to="/pa">View all PAs</DashLink>
         </div>
 
         {awaiting.length === 0 ? (
@@ -127,9 +128,7 @@ export default function PaymentOfficerDashboard() {
                     </Td>
                     <Td className="pr-3 text-fg-muted whitespace-nowrap">{formatDate(pa.created_at)}</Td>
                     <Td pin="end" className="group-hover:bg-surface-subtle">
-                      <Link to={`/pa/${pa.id}`} className="text-xs text-primary-600 hover:underline whitespace-nowrap">
-                        Process →
-                      </Link>
+                      <DashLink to={`/pa/${pa.id}`}>Process</DashLink>
                     </Td>
                   </Tr>
                 ))}

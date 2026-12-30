@@ -20,7 +20,7 @@ import { useCheckOutVisit, useVisitor, useUserBrief, type Visit } from '@/servic
 import { QrScanner } from '@/components/QrScanner'
 import { CheckOutConfirm } from '@/components/CheckOutConfirm'
 
-import { Button, Input, Segmented, cardClass } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, Input, Segmented, cardClass } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 type Mode = 'scan' | 'input'
 
@@ -107,10 +107,10 @@ export default function CheckOutPage() {
         Back
       </BackLink>
 
-      <h1 className="mt-2 text-2xl font-semibold text-fg">Check Out</h1>
-      <p className="mt-1 text-sm text-fg-muted">
+      <PageTitle className="mt-2">Check Out</PageTitle>
+      <PageDescription>
         Scan the QR code on the visitor badge — or paste the visit ID — to record their departure.
-      </p>
+      </PageDescription>
 
       {/* Mode toggle */}
       <Segmented<Mode>

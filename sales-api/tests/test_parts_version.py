@@ -25,7 +25,8 @@ CODES = {3: "CF0092", 5: "CRMMARK002", 7: "CF0010"}
 
 class Http:
     def __init__(self, api) -> None:  # noqa: F811
-        GRANTS["parts"] = {"sales.read", "sales.order.operate", "sales.config", "sales.transfer.manage", "sales.inventory.adjust", "sales.invoice.manage"}
+        GRANTS["parts"] = {"sales.read", "sales.order.operate", "sales.config", "sales.transfer.manage", "sales.inventory.adjust", "sales.invoice.manage",
+                           "sales.operations.read"}
         self.c, self.h = api, {"Authorization": f"Bearer {make_token('parts')}"}
 
     async def __call__(self, m, u, **k):

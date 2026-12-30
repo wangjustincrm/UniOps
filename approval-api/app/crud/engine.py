@@ -1015,8 +1015,60 @@ MSG_BUDGET_HARD_BLOCK = (
 )
 
 
+# Refusal sentences name the document and its status in words, never the
+# internal type code or the raw status (ISS-0459): "This budget plan cannot be
+# approved while it is Approved", not "Cannot approve BUDGET_PLAN in status
+# 'approved'". Each ends with the refresh hint, so the Shell does not add its
+# "changed by someone else" line to them.
+_REFUSAL_NAMES = {
+    "pr": "PR", "po": "PO", "posign": "PO sign-off", "agr": "agreement",
+    "pa": "PA", "pa_dir": "PA", "pa_frt": "PA", "budget_plan": "budget plan",
+    "vms_visit": "visitor visit", "cfm": "claim",
+}
+REFRESH_HINT = "refresh the page to see where it is now."
+
+
+def refusal_name(doc_type: str) -> str:
+    """The document type as a user reads it in a refusal sentence."""
+    if doc_type in _REFUSAL_NAMES:
+        return _REFUSAL_NAMES[doc_type]
+    if doc_type.startswith("cfm_"):
+        return "claim"
+    try:
+        label = (_resolve_meta(doc_type).get("labels") or {}).get("doc")
+    except KeyError:
+        label = None
+    return label or doc_type.replace("_", " ")
+
+
+def status_words(status: object) -> str:
+    """A stored status in words: "in_review" -> "In Review"."""
+    raw = getattr(status, "value", status)
+    words = str(raw or "").replace("_", " ").split()
+    return " ".join(w.capitalize() for w in words) or "in another state"
+
+
+def _shows_own_status(doc_type: str) -> bool:
+    """True when the engine's status is the one the page shows. A type with
+    its own approval column (status_attr: VMS visit approval_status, PO
+    sign-off signoff_status) shows another status ("Confirmed" while the
+    engine holds "approved"), so its sentence names no status."""
+    try:
+        return "status_attr" not in _resolve_meta(doc_type)
+    except KeyError:
+        return True
+
+
+def msg_refused_in_status(verb: str, doc_type: str, status: object) -> str:
+    """'This PO cannot be approved while it is Approved — refresh ...'"""
+    if not _shows_own_status(doc_type):
+        return f"This {refusal_name(doc_type)} can no longer be {verb} — {REFRESH_HINT}"
+    return (f"This {refusal_name(doc_type)} cannot be {verb} while it is "
+            f"{status_words(status)} — {REFRESH_HINT}")
+
+
 def msg_cannot_submit(doc_type: str, status: str) -> str:
-    return f"Cannot submit {doc_type.upper()} in status '{status}'"
+    return msg_refused_in_status("submitted", doc_type, status)
 
 
 def first_actionable_step(
@@ -1971,7 +2023,7 @@ async def execute_action(
     if (expected_step is not None and act in ("approve", "return", "reject")
             and expected_step != step):
         raise ValueError(
-            f"This {doc_type.upper()} has already moved past the step you acted on "
+            f"This {refusal_name(doc_type)} has already moved past the step you acted on "
             "— refresh the page to see where it is now."
         )
 
@@ -2024,7 +2076,7 @@ async def execute_action(
 
     elif act == "approve":
         if _status_of(meta, doc) not in meta["valid_approve"]:
-            raise ValueError(f"Cannot approve {doc_type.upper()} in status '{_status_of(meta, doc)}'")
+            raise ValueError(msg_refused_in_status("approved", doc_type, _status_of(meta, doc)))
 
         # Authorization: verify the actor is the assigned approver for this step
         authorized = await _actor_can_approve(
@@ -2131,7 +2183,7 @@ async def execute_action(
 
     elif act == "return":
         if _status_of(meta, doc) not in meta["valid_return"]:
-            raise ValueError(f"Cannot return {doc_type.upper()} in status '{_status_of(meta, doc)}'")
+            raise ValueError(msg_refused_in_status("returned", doc_type, _status_of(meta, doc)))
 
         # Authorization: sending a document back is an approval-step decision, so
         # it requires the SAME authority as approve/reject. This gate used to be
@@ -2158,7 +2210,7 @@ async def execute_action(
 
     elif act == "reject":
         if _status_of(meta, doc) not in meta["valid_return"]:
-            raise ValueError(f"Cannot reject {doc_type.upper()} in status '{_status_of(meta, doc)}'")
+            raise ValueError(msg_refused_in_status("rejected", doc_type, _status_of(meta, doc)))
 
         # Authorization: reject is an approval-step decision, so it requires the
         # SAME authority as approve — the current step's approver (or system_admin).
@@ -2181,16 +2233,16 @@ async def execute_action(
 
     elif act == "recall":
         if _status_of(meta, doc) not in RECALLABLE_STATUSES:
-            raise ValueError(f"Cannot recall {doc_type.upper()} in status '{_status_of(meta, doc)}'")
+            raise ValueError(msg_refused_in_status("recalled", doc_type, _status_of(meta, doc)))
         if actor_role != "system_admin" and actor_id != doc.created_by:
-            raise ValueError(f"Only the submitter can recall this {doc_type.upper()}")
+            raise ValueError(f"Only the submitter can recall this {refusal_name(doc_type)}.")
         await _complete_tasks(db, doc_type, doc.id)
         _set_status(meta, doc, "draft")
         _set_step(meta, doc, 0)
 
     elif act == "cancel":
         if _status_of(meta, doc) not in meta["valid_cancel"]:
-            raise ValueError(f"Cannot cancel {doc_type.upper()} in status '{_status_of(meta, doc)}'")
+            raise ValueError(msg_refused_in_status("cancelled", doc_type, _status_of(meta, doc)))
 
         # Authorization: cancel is terminal — the document is dead afterwards and
         # its number is spent. It used to have no gate at all, so any logged-in
@@ -2218,7 +2270,7 @@ async def execute_action(
             )
             if not authorized:
                 raise ValueError(
-                    f"Not authorized to cancel this {doc_type.upper()} — "
+                    f"Not authorized to cancel this {refusal_name(doc_type)} — "
                     "only its owner, an approver currently holding it, or an "
                     "administrator can."
                 )

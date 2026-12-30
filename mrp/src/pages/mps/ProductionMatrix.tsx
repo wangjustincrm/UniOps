@@ -57,7 +57,7 @@
 // builds the per-(product, column) contributions and renders the result.
 import { useMemo, useState } from 'react'
 import { Lock, AlertTriangle, Clock, ChevronDown, ChevronRight, Wrench } from 'lucide-react'
-import { Badge, CellButton, TBody, TFoot, THead, Table, Td, Th, Tr } from '@uniops/shell'
+import { Badge, CellButton, ClampText, TBody, TFoot, THead, Table, Td, Th, Tr } from '@uniops/shell'
 import { cn, todayISO, toLocalDate } from '@/lib/utils'
 import type { MaterialOption } from '@/lib/materials'
 import type { MpsLine, WeekGridEntry } from './mpsApi'
@@ -81,6 +81,7 @@ const EMPTY_STRING_SET: ReadonlySet<string> = new Set()
 // the Metric column's `left` offset can be a matching Tailwind arbitrary
 // value below — see the header/body cells.
 const PRODUCT_COL_WIDTH = 176 // px, Tailwind w-44
+const METRIC_COL_WIDTH = 90 // px
 
 const WEEK_COL_MIN_WIDTH = 76 // px — narrower than the old month columns; a week's Planned value is usually a smaller number
 
@@ -487,7 +488,8 @@ export function ProductionMatrix({
       className="overflow-auto rounded-lg border border-line"
       style={{ maxHeight: MAX_HEIGHT, maxWidth: '100%' }}
     >
-      <Table density="compact" className="min-w-full">
+      {/* A month-by-week plan scrolls sideways by design (ISS-0447). */}
+      <Table density="compact" fit={false} className="min-w-full">
         {/* The WHOLE <thead> is the sticky-top unit (not each row/cell
             individually) — same technique the pre-week single-row header
             used (see this file's header comment): a `position: sticky`
@@ -501,15 +503,18 @@ export function ProductionMatrix({
           <Tr>
             <Th
               rowSpan={2}
-              className="sticky left-0 z-30 border-b border-r border-line bg-surface-subtle"
-              style={{ width: PRODUCT_COL_WIDTH, minWidth: PRODUCT_COL_WIDTH }}
+              pin="start"
+              pinWidth={PRODUCT_COL_WIDTH}
+              className="z-30 border-b border-r border-line bg-surface-subtle"
             >
               Product
             </Th>
             <Th
               rowSpan={2}
-              className="sticky z-30 border-b border-r border-line bg-surface-subtle"
-              style={{ left: PRODUCT_COL_WIDTH, width: 90, minWidth: 90 }}
+              pin="start"
+              pinWidth={METRIC_COL_WIDTH}
+              pinLeft={PRODUCT_COL_WIDTH}
+              className="z-30 border-b border-r border-line bg-surface-subtle"
             >
               Metric
             </Th>
@@ -627,12 +632,15 @@ export function ProductionMatrix({
         <TFoot className="sticky bottom-0 z-20">
           <Tr>
             <Td
-              className="sticky left-0 z-30 border-t-2 border-r border-t-line-strong border-line bg-surface-subtle text-left text-2xs font-semibold text-fg-secondary"
-              style={{ width: PRODUCT_COL_WIDTH, minWidth: PRODUCT_COL_WIDTH }}
+              pin="start"
+              pinWidth={PRODUCT_COL_WIDTH}
+              className="z-30 border-t-2 border-r border-t-line-strong border-line bg-surface-subtle text-left text-2xs font-semibold text-fg-secondary"
             />
             <Td
-              className="sticky z-30 border-t-2 border-r border-t-line-strong border-line bg-surface-subtle text-left text-2xs font-semibold text-fg-secondary"
-              style={{ left: PRODUCT_COL_WIDTH, width: 90, minWidth: 90 }}
+              pin="start"
+              pinWidth={METRIC_COL_WIDTH}
+              pinLeft={PRODUCT_COL_WIDTH}
+              className="z-30 border-t-2 border-r border-t-line-strong border-line bg-surface-subtle text-left text-2xs font-semibold text-fg-secondary"
             >
               Total
             </Td>
@@ -671,6 +679,11 @@ function weekColumnShortLabel(col: WeekColumn): string {
 }
 
 type MetricRow = 'Demand' | 'Available' | 'Planned'
+
+/** How to read the Demand row (ISS-0455 C3); shown under the matrix and as
+ *  the row label's hover text. */
+export const DEMAND_ROW_NOTE =
+  'Demand: when one month\'s demand is produced over several months, its full amount is shown in each of those months. Do not add the Demand row across months.'
 
 // Demand/Available context values: a real 0 is rendered as muted as the "—"
 // no-data dash so the (many) zero cells recede instead of shouting.
@@ -725,13 +738,17 @@ function ProductRows({
   diffByCell?: Map<string, { before: number; after: number; delta: number }>
 }) {
   const productCell = (
+    // ISS-0447 A5: the Shell pinned first cell keeps PRODUCT_COL_WIDTH; the
+    // name wraps to two lines (full name on hover) instead of making the cell
+    // wider and running out under the Metric column.
     <Td
       rowSpan={3}
-      className="sticky left-0 z-10 border-b border-r border-t-2 border-t-line-strong border-line bg-surface align-top text-left font-medium text-fg"
-      style={{ width: PRODUCT_COL_WIDTH, minWidth: PRODUCT_COL_WIDTH }}
+      pin="start"
+      pinWidth={PRODUCT_COL_WIDTH}
+      className="z-10 border-b border-r border-t-2 border-t-line-strong border-line bg-surface align-top text-left font-medium text-fg"
     >
       <span className="flex items-center gap-1.5">
-        <span className="truncate font-mono text-xs">{product.code}</span>
+        <ClampText lines={1} wrap="anywhere" className="min-w-0 font-mono text-xs">{product.code}</ClampText>
         {noBom && (
           // Badge (packages/shell) doesn't spread rest props onto its
           // <span> — a `title` passed directly to it is silently
@@ -743,7 +760,7 @@ function ProductRows({
         )}
       </span>
       {product.name !== product.code && (
-        <span className="block truncate text-2xs font-normal text-fg-muted">{product.name}</span>
+        <ClampText wrap="anywhere" className="text-2xs font-normal text-fg-muted">{product.name}</ClampText>
       )}
     </Td>
   )
@@ -751,11 +768,14 @@ function ProductRows({
   function metricLabelCell(metric: MetricRow, borderTop: boolean) {
     return (
       <Td
+        pin="start"
+        pinWidth={METRIC_COL_WIDTH}
+        pinLeft={PRODUCT_COL_WIDTH}
         className={cn(
-          'sticky z-10 border-b border-r border-line bg-surface-subtle px-3 py-1.5 text-left text-2xs font-medium text-fg-muted',
+          'z-10 border-b border-r border-line bg-surface-subtle px-3 py-1.5 text-left text-2xs font-medium text-fg-muted',
           borderTop && 'border-t-2 border-t-line-strong',
         )}
-        style={{ left: PRODUCT_COL_WIDTH, width: 90, minWidth: 90 }}
+        title={metric === 'Demand' ? DEMAND_ROW_NOTE : undefined}
       >
         {metric}
       </Td>

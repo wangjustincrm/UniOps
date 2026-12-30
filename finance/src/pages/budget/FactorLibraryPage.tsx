@@ -13,7 +13,7 @@ import {
   Layers, Plus, Pencil, Trash2, X, Check, Search,
   ChevronDown, ChevronRight, AlertCircle,
 } from 'lucide-react'
-import { Button, Checkbox, Input, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card, ClampText, TableActions, TableScroll, useConfirmDialog } from '@uniops/shell'
+import { Button, IconButton, Checkbox, Input, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card, ClampText, TableActions, TableScroll, useConfirmDialog } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { budgetApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -74,7 +74,7 @@ function FactorLibrary() {
   const [showActiveOnly, setShowActiveOnly] = useState(false)
   const [mode, setMode] = useState<'none' | 'add' | { edit: string }>('none')
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
-  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
+  const confirmDlg = useConfirmDialog()
   const [error, setError] = useState('')
 
   const filtered = useMemo(() => {
@@ -114,6 +114,13 @@ function FactorLibrary() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['factor-templates'] }),
     onError: (e: any) => setError(e.message),
   })
+  // A failure shows in the banner above the table, as before.
+  const askDelete = (t: (typeof templates)[number]) => confirmDlg.ask({
+    title: 'Delete Template', tone: 'danger',
+    message: `Delete template ${t.factor_code} — ${t.factor_name}? Accounts that copied from it are not changed.`,
+    confirmLabel: 'Delete',
+    onConfirm: () => deleteMut.mutate(t.id),
+  })
 
   const toggleExpanded = (id: string) =>
     setExpanded((prev) => {
@@ -142,9 +149,7 @@ function FactorLibrary() {
       {error && (
         <div className="mb-3 flex items-center gap-2 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-fg">
           <AlertCircle className="h-4 w-4" /> {error}
-          <Button aria-label="Dismiss" variant="subtle" size="icon-xs" onClick={() => setError('')} className="ml-auto text-danger-fg hover:bg-danger-soft">
-            <X className="h-3.5 w-3.5" />
-          </Button>
+          <IconButton label="Dismiss" variant="subtle" size="icon-xs" onClick={() => setError('')} className="ml-auto text-danger-fg hover:bg-danger-soft" icon={<X className="h-3.5 w-3.5" />} />
         </div>
       )}
 
@@ -241,9 +246,7 @@ function FactorLibrary() {
                   <Fragment key={t.id}>
                     <Tr className={cn('border-b border-line-subtle', i % 2 === 1 ? 'bg-surface-subtle' : 'bg-surface')}>
                       <Td>
-                        <Button variant="subtle" size="xs" onClick={() => toggleExpanded(t.id)}>
-                          {isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                        </Button>
+                        <IconButton variant="subtle" size="xs" onClick={() => toggleExpanded(t.id)} label={isOpen ? 'Collapse' : 'Expand'} icon={isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />} />
                       </Td>
                       <Td className="whitespace-nowrap"><Badge size="sm" className="font-mono">{t.factor_code}</Badge></Td>
                       <Td className="font-medium text-fg">
@@ -264,17 +267,10 @@ function FactorLibrary() {
                       </Td>
                       <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
                         <TableActions align="end" className="gap-1">
-                          {deleteConfirm === t.id ? (
-                            <>
-                              <Button aria-label="Confirm delete" variant="subtle" size="icon-xs" onClick={() => { deleteMut.mutate(t.id); setDeleteConfirm(null) }} className="text-danger-fg hover:bg-danger-soft" title="Confirm delete"><Check className="h-3.5 w-3.5" /></Button>
-                              <Button aria-label="Cancel delete" variant="subtle" size="icon-xs" onClick={() => setDeleteConfirm(null)}><X className="h-3.5 w-3.5" /></Button>
-                            </>
-                          ) : (
-                            <>
-                              <Button aria-label="Edit" variant="subtle" size="icon-xs" onClick={() => { setError(''); setMode({ edit: t.id }); setDeleteConfirm(null) }}><Pencil className="h-3.5 w-3.5" /></Button>
-                              <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" onClick={() => { setDeleteConfirm(t.id); setMode('none') }} title="Delete template (does not affect accounts that copied from it)"><Trash2 className="h-3.5 w-3.5" /></Button>
-                            </>
-                          )}
+                          
+                              <IconButton label="Edit" variant="subtle" size="icon-xs" onClick={() => { setError(''); setMode({ edit: t.id }) }} icon={<Pencil className="h-3.5 w-3.5" />} />
+                              <IconButton variant="danger-ghost" size="icon-xs" label="Delete" onClick={() => { setMode('none'); askDelete(t) }} title="Delete template (does not affect accounts that copied from it)" icon={<Trash2 className="h-3.5 w-3.5" />} />
+                            
                         </TableActions>
                       </Td>
                     </Tr>
@@ -296,6 +292,7 @@ function FactorLibrary() {
           {filtered.length} of {templates.length} template{templates.length !== 1 ? 's' : ''}
         </div>
       </div>
+      {confirmDlg.dialog}
     </Card>
   )
 }
@@ -332,7 +329,7 @@ function TemplateForm({
     <div className="mb-4 rounded-lg border border-primary-200 bg-primary-50 p-4">
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-sm font-semibold text-fg">{title}</h3>
-        <Button aria-label="Close" variant="subtle" size="icon-xs" onClick={onCancel}><X className="h-4 w-4" /></Button>
+        <IconButton label="Close" variant="subtle" size="icon-xs" onClick={onCancel} icon={<X className="h-4 w-4" />} />
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5">
@@ -443,7 +440,7 @@ function TemplateValuesEditor({
             >
               {v.is_active ? 'Active' : 'Inactive'}
             </Button>
-            <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"
+            <IconButton variant="danger-ghost" size="icon-xs" label="Delete"
               onClick={() => dlg.ask({
                 title: 'Delete value', tone: 'danger',
                 message: `Delete value "${v.value_code}"?`,
@@ -451,10 +448,9 @@ function TemplateValuesEditor({
                 // A failure shows in the page's error line, as before.
                 onConfirm: () => deleteValueMut.mutate(v.id),
               })}
+              icon={<Trash2 className="h-3 w-3" />}
              
-            >
-              <Trash2 className="h-3 w-3" />
-            </Button>
+            />
           </li>
         ))}
         {!template.values.length && (
@@ -496,9 +492,7 @@ function TemplateValuesEditor({
           >
             <Check className="h-3 w-3" />Add
           </Button>
-          <Button aria-label="Cancel" variant="secondary" size="icon-sm" onClick={() => { setAdding(false); setEditForm({ value_code: '', value_name: '' }) }}>
-            <X className="h-3 w-3" />
-          </Button>
+          <IconButton label="Cancel" variant="secondary" size="icon-sm" onClick={() => { setAdding(false); setEditForm({ value_code: '', value_name: '' }) }} icon={<X className="h-3 w-3" />} />
         </div>
       ) : (
         <Button variant="secondary" size="xs"

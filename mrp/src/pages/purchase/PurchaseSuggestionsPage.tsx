@@ -12,10 +12,10 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CalendarClock, Download, RefreshCw } from 'lucide-react'
-import { Badge, Button, SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, TableScroll, Td, Tr, Card, cardClass, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { PageTitle, PageDescription, Badge, Button, SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, TableScroll, Td, Tr, Card, cardClass, errorText, ActionMessages, useActionMessages, labelOf } from '@uniops/shell'
 import { isApiError } from '@/lib/api'
 import { saveBlob } from '@/pages/forecast/forecastApi'
-import { cn, formatDate, formatDateTime, todayISO, toLocalDate } from '@/lib/utils'
+import { cn, formatAgo, formatDate, formatDateTime, plantDaysBetween } from '@/lib/utils'
 import { usePermissions } from '@/hooks/usePermissions'
 import {
   purchaseApi, type PurchaseLine, type PurchaseLineStatus,
@@ -24,14 +24,11 @@ import {
 /** " (18 days ago)" — how late, not just that it is late. A date on its own
  *  makes the reader do the subtraction, and the answer decides whether this
  *  is a phone call or a shrug. */
-function daysAgo(isoDate: string): string {
-  const then = new Date(`${isoDate}T00:00:00`)
-  if (Number.isNaN(then.getTime())) return ''
-  // Calendar days to the plant's today (company time zone), not elapsed time
-  // from the browser's clock.
-  const days = Math.round((toLocalDate(todayISO()).getTime() - then.getTime()) / 86400000)
-  if (days <= 0) return ''
-  return ` (${days} day${days === 1 ? '' : 's'} ago)`
+function lateBy(isoDate: string): string {
+  // Plant calendar days to today (Shell, ISS-0448), not elapsed time from the
+  // browser's clock.
+  const days = plantDaysBetween(isoDate)
+  return days !== null && days > 0 ? ` (${formatAgo(isoDate)})` : ''
 }
 
 function fmt(value: string): string {
@@ -108,7 +105,7 @@ export default function PurchaseSuggestionsPage() {
     available: (l) => Number(l.available_qty),
     net: (l) => Number(l.net_qty),
     suggested: (l) => Number(l.suggested_qty),
-    status: (l) => STATUS_LABEL[l.status] ?? l.status,
+    status: (l) => labelOf(STATUS_LABEL, l.status),
   })
 
   const stats = run?.stats ?? null
@@ -117,11 +114,11 @@ export default function PurchaseSuggestionsPage() {
     <div className="flex flex-col gap-4 p-4">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-lg font-semibold text-fg">Purchase Suggestions</h1>
-          <p className="text-xs text-fg-muted">
+          <PageTitle>Purchase Suggestions</PageTitle>
+          <PageDescription>
             What to buy for the production plan currently in force, and when to order it.
             {run && <> Calculated {formatDateTime(run.created_at)} · {run.run_no}</>}
-          </p>
+          </PageDescription>
         </div>
         <div className="flex items-center gap-2">
           {runs.length > 1 && (
@@ -229,7 +226,7 @@ export default function PurchaseSuggestionsPage() {
                 <Td className="font-mono text-xs"
                   title={line.order_date_passed
                     ? `Overdue — this should have been ordered on ${formatDate(line.order_date)}`
-                      + `${daysAgo(line.order_date)}. Ordered now, it arrives after it is `
+                      + `${lateBy(line.order_date)}. Ordered now, it arrives after it is `
                       + `needed in the week of ${formatDate(line.need_week)}.`
                     : `Order by ${formatDate(line.order_date)} to have it for the week of ${formatDate(line.need_week)}.`}>
                   <span className="flex items-center gap-1 whitespace-nowrap">

@@ -17,12 +17,10 @@ import {
   AlertCircle,
   Plus,
   Upload,
-  Pencil,
-  ShieldAlert,
   X as XIcon,
   CheckCircle2,
 } from 'lucide-react'
-import { SortTh, useSortableRows, Input, LoadingState, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, Modal, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { RowAction, PageTitle, SortTh, useSortableRows, Input, LoadingState, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, IconButton, Modal, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll, labelOf } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 import {
   useAdminRoomList,
@@ -32,7 +30,6 @@ import type { RoomOut } from '@/lib/types'
 import { ROOM_TYPE_LABELS } from '@/lib/types'
 import { RoomFormModal } from './RoomFormModal'
 import { RoomImportModal } from './RoomImportModal'
-import type { RoomType } from '@/lib/types'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -207,7 +204,7 @@ export default function RoomsAdminPage() {
     name: (r) => r.name,
     location: (r) => locationStr(r),
     capacity: (r) => r.capacity,
-    type: (r) => ROOM_TYPE_LABELS[r.room_type as RoomType] ?? r.room_type,
+    type: (r) => labelOf(ROOM_TYPE_LABELS, r.room_type),
     status: (r) => r.status,
   })
 
@@ -225,7 +222,7 @@ export default function RoomsAdminPage() {
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-4">
         {/* Header */}
         <div className="flex items-center justify-between">
-          <h1 className="text-2xl font-semibold text-fg">Rooms Admin</h1>
+          <PageTitle>Rooms Admin</PageTitle>
           <div className="flex items-center gap-2">
             <Button variant="secondary" size="sm"
               type="button"
@@ -253,9 +250,7 @@ export default function RoomsAdminPage() {
               <CheckCircle2 className="h-4 w-4" />
               {successNote}
             </div>
-            <Button variant="subtle" size="icon-xs" aria-label="Clear" type="button" onClick={() => setSuccessNote(null)}>
-              <XIcon className="h-4 w-4 text-success-fg" />
-            </Button>
+            <IconButton variant="subtle" size="icon-xs" label="Clear" type="button" onClick={() => setSuccessNote(null)} icon={<XIcon className="h-4 w-4 text-success-fg" />} />
           </div>
         )}
 
@@ -341,29 +336,15 @@ export default function RoomsAdminPage() {
                       </Td>
                       <Td className={tdCls}>{room.capacity}</Td>
                       <Td className={tdCls}>
-                        {ROOM_TYPE_LABELS[room.room_type as RoomType] ?? room.room_type}
+                        {labelOf(ROOM_TYPE_LABELS, room.room_type)}
                       </Td>
                       <Td className={tdCls}>
                         <RoomStatusBadge status={room.status} />
                       </Td>
                       <Td pin="end" className={cn(tdCls, 'group-hover:bg-surface-subtle')}>
                         <TableActions align="end" className="gap-1.5">
-                          <Button variant="outline" size="xs"
-                            type="button"
-                            onClick={() => setFormTarget(room)}
-                           
-                          >
-                            <Pencil className="h-3 w-3" />
-                            Edit
-                          </Button>
-                          <Button variant="warning-outline" size="xs"
-                            type="button"
-                            onClick={() => setStatusTarget(room)}
-                           
-                          >
-                            <ShieldAlert className="h-3 w-3" />
-                            Status
-                          </Button>
+                          <RowAction action="edit" type="button" onClick={() => setFormTarget(room)}>Edit</RowAction>
+                          <RowAction action="status" type="button" onClick={() => setStatusTarget(room)}>Status</RowAction>
                         </TableActions>
                       </Td>
                     </Tr>

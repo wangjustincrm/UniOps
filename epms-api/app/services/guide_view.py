@@ -241,10 +241,30 @@ def task_summary(tasks: list[dict], elsewhere: list[dict] | None = None) -> dict
             {**g, "module": owning_module(next(
                 t["document_type"] for t in elsewhere if t["type"] == g["type"]))}
             for g in _groups(elsewhere or [], label=task_type_label)],
+        # Per module, counted here: the narrator added up the per-type rows itself and
+        # gave OA 42 in one answer and 51 in the next (ISS-0454 ⑥).
+        "not_in_this_inbox_by_module": _by_module(elsewhere or []),
+        # Receiving and collecting, every kind: "需要确认收货或领取的有哪些？" was
+        # answered with Confirm Goods Receipt alone, Collect Goods and Confirm
+        # Service Receipt left out (ISS-0454 ⑥).
+        "receipt_tasks": _groups([t for t in tasks if inbox_group_type(t) in RECEIPT_TASK_TYPES]),
         "examples_left_out": len(tasks) - len(examples),
         # Overdue, urgent, closing a task — the registry's tasks rules.
         "rules": _task_rules(),
     }
+
+
+# The tasks a delivery is received and collected through — the "receive" step of
+# next_step.FLOW (tests/test_assistant_iss_0454.py holds the two together).
+RECEIPT_TASK_TYPES = ("acknowledge_gr", "collect_goods", "confirm_service_gr", "confirm_receipt")
+
+
+def _by_module(elsewhere: list[dict]) -> list[dict]:
+    counts: dict[str, int] = {}
+    for t in elsewhere:
+        module = owning_module(t.get("document_type") or "")
+        counts[module] = counts.get(module, 0) + 1
+    return [{"module": m, "count": n} for m, n in sorted(counts.items(), key=lambda x: (-x[1], x[0]))]
 
 
 def _task_rules() -> list[dict]:

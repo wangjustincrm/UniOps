@@ -9,7 +9,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
-import { ActionMessages, useActionMessages, Button, Card, CardContent, ConfirmDialog, CardHeader, CardTitle, ClampText, Input, Label, SortTh, useSortableRows, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, errorText } from '@uniops/shell'
+import { ActionMessages, useActionMessages, Button, IconButton, Card, CardContent, ConfirmDialog, CardHeader, CardTitle, ClampText, Input, Label, SortTh, useSortableRows, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, errorText } from '@uniops/shell'
 import { formatDate } from '@/lib/utils'
 import { settingsApi, type NoBatchMaterial } from './settingsApi'
 
@@ -164,19 +164,17 @@ export function NoBatchMaterialsCard({ canAdmin }: {
                     {canAdmin && (
                       <Td pin="end">
                         <TableActions align="end" className="gap-1">
-                          <Button
-                            size="icon-sm" variant="ghost" aria-label={`Edit ${m.material_code}`}
+                          <IconButton
+                            size="icon-sm" variant="ghost" label={`Edit ${m.material_code}`}
                             onClick={() => setForm({ editing: m.material_code, code: m.material_code, since: m.since_date, note: m.note ?? '' })}
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            size="icon-sm" variant="ghost" aria-label={`Remove ${m.material_code}`}
+                            icon={<Pencil className="h-3.5 w-3.5" />}
+                          />
+                          <IconButton
+                            size="icon-sm" variant="ghost" label={`Remove ${m.material_code}`}
                             className="text-danger-fg"
                             onClick={() => setDeleting(m)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
+                            icon={<Trash2 className="h-3.5 w-3.5" />}
+                          />
                         </TableActions>
                       </Td>
                     )}

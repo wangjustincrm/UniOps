@@ -39,8 +39,8 @@ type LineSortKey = 'voucher' | 'account' | 'dept' | 'nc_ie' | 'why' | 'debit' | 
  * rather than leaving the cell blank, which reads as "nobody checked".
  */
 function whyLabel(r: Line): string {
-  if (r.missing_cost_centre && r.missing_budget_account) return 'No cost centre, no budget account'
-  if (r.missing_cost_centre) return 'No cost centre'
+  if (r.missing_cost_centre && r.missing_budget_account) return 'No cost center, no budget account'
+  if (r.missing_cost_centre) return 'No cost center'
   if (r.missing_budget_account) return 'No budget account'
   return 'Excluded by policy'
 }

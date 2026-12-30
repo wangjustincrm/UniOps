@@ -18,6 +18,7 @@ from app.platform.services import CrudService
 from app.platform.views import Preset
 from app.schemas.partners import PartnerCreate, PartnerRead, PartnerUpdate
 
+# The page is System Admin's (menu and route on sales.config, user 2026-12-23); its reads stay on sales.read: every list's partner filter and the order forms look partners up.
 READ = "sales.read"
 CONFIG = "sales.config"
 

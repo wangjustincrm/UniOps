@@ -15,7 +15,7 @@ from app.platform.services import Service
 from app.platform.settings_registry import Setting
 from app.services.config.settings import SETTINGS
 
-READ, CONFIG = "sales.read", "sales.config"
+READ, CONFIG = "sales.operations.read", "sales.config"  # read on the Health page: the technical pages' key (user 2026-12-23)
 TICK_SECONDS = 30
 log = logging.getLogger("sales.features")
 

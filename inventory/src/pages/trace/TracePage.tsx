@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { AlertTriangle, CheckCircle2, Download, Route } from 'lucide-react'
-import { Badge, Button, Checkbox, Input, Skeleton, Card, cardClass, Spinner } from '@uniops/shell'
+import { PageTitle, PageDescription, Badge, Button, Checkbox, Input, Skeleton, Card, cardClass, Spinner } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { cn, formatDate } from '@/lib/utils'
 import { formatQty, isZero } from '@/lib/number'
@@ -52,11 +52,11 @@ function TraceStart() {
   return (
     <div className="flex flex-col gap-4">
       <header>
-        <h1 className="text-xl font-semibold text-fg">Trace</h1>
-        <p className="text-xs text-fg-muted">
+        <PageTitle>Trace</PageTitle>
+        <PageDescription>
           NC and WMS movements of one material side by side, from the start of WMS history (2025-FEB-03) to a date — with running
           balances, pairing and the first point where the two stop agreeing.
-        </p>
+        </PageDescription>
       </header>
       <form role="search" onSubmit={submit}
         className={cn(cardClass({ inset: true }), 'flex flex-wrap items-end gap-3 px-3 py-3')}>
@@ -210,17 +210,17 @@ function TraceView({ material }: { material: string }) {
     <div className="flex flex-col gap-4">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-0.5">
-          <h1 className="flex flex-wrap items-baseline gap-x-2 text-xl font-semibold text-fg">
+          <PageTitle className="flex flex-wrap items-baseline gap-x-2">
             Trace <span className="font-mono">{material}</span>
             {t?.material.name && <span className="text-base font-normal text-fg-secondary">{t.material.name}</span>}
             {t?.material.uom && <span className="text-xs font-normal text-fg-muted">{t.material.uom}</span>}
             {t && !t.material.in_nc && <Badge variant="warning" size="sm">Not in NC</Badge>}
-          </h1>
+          </PageTitle>
           {t && (
-            <p className="text-xs text-fg-muted">
+            <PageDescription>
               From {formatDate(t.start)} (WMS history start) to {formatDate(t.date)}
               <span className="text-fg-muted"> · {t.scope_note} NC clock: {t.nc_time_zone}.</span>
-            </p>
+            </PageDescription>
           )}
           {t && <WmsHistoryNote info={t.wms_history} />}
         </div>
@@ -343,7 +343,8 @@ function TraceView({ material }: { material: string }) {
                   {div.summary}{' '}
                   <Button variant="link" type="button" onClick={() => jumpTo(divIndex)} disabled={divIndex < 0}
                     className="text-danger-fg"
-                    title={divIndex >= 0 ? 'Show this movement in the table below' : undefined}>
+                    title="Show this movement in the table below"
+                    disabledReason={divIndex < 0 ? 'Not in the table below.' : undefined} reasonPlacement="beside">
                     Show in table
                   </Button>
                 </p>
@@ -351,7 +352,8 @@ function TraceView({ material }: { material: string }) {
                   <p className="break-words text-xs text-danger-fg">
                     Largest unmatched since then: {div.main.summary}{' '}
                     <Button variant="link" type="button" onClick={() => jumpTo(mainIndex)} disabled={mainIndex < 0}
-                      title={mainIndex >= 0 ? 'Show this document in the table below' : undefined}>
+                      title="Show this document in the table below"
+                      disabledReason={mainIndex < 0 ? 'Not in the table below.' : undefined} reasonPlacement="beside">
                       Show in table
                     </Button>
                   </p>

@@ -7,11 +7,10 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useTasks } from '@/hooks/useTasks'
 import { TASK_TYPE_LABELS, isEpmsInboxTask, overBudgetJustification, showsTaskDescription, taskCardLabel, taskGroupType, taskHref } from '@/lib/taskTypes'
-import type { TaskType } from '@/lib/taskTypes'
 import type { ApiTask } from '@/services/tasks'
 import { groupTasks } from '@/lib/groupTasks'
 
-import { Segmented, Select, Badge, Card, EmptyState } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, Segmented, Select, Badge, Card, EmptyState, labelOf } from '@uniops/shell'
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 type TabValue = 'all' | 'urgent' | 'normal' | 'completed'
@@ -211,14 +210,13 @@ function FullTaskCard({ task }: FullTaskCardProps) {
             the Approve button disappeared for everyone (incl. system_admin) and the
             document was stranded. Removed — only the deep-link remains. */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <Button
+          <IconButton
             variant="ghost"
             size="icon-sm"
             onClick={goToTask}
-            aria-label="Go to task"
-          >
-            <ArrowRight className="h-4 w-4" />
-          </Button>
+            label="Go to task"
+            icon={<ArrowRight className="h-4 w-4" />}
+          />
         </div>
       </div>
     </div>
@@ -285,9 +283,9 @@ export default function TaskInboxPage() {
     return !t.is_completed
   })
 
-  const labelOf = (k: string) => TASK_TYPE_LABELS[k as TaskType] ?? k
+  const typeLabel = (k: string) => labelOf(TASK_TYPE_LABELS, k)
   // Type filter options: the types present on this tab, in group order.
-  const typeOptions = groupTasks(tabFiltered, taskGroupType, labelOf, GROUP_ORDER)
+  const typeOptions = groupTasks(tabFiltered, taskGroupType, typeLabel, GROUP_ORDER)
     .map((g) => ({ value: g.key, label: g.label }))
   const needle = search.trim().toLowerCase()
   const visible = tabFiltered.filter((t) =>
@@ -298,7 +296,7 @@ export default function TaskInboxPage() {
   const groups = groupTasks(
     visible,
     taskGroupType,
-    labelOf,
+    typeLabel,
     GROUP_ORDER,
   )
 
@@ -307,8 +305,8 @@ export default function TaskInboxPage() {
       {/* ── Header ── */}
       <div className="mb-6 flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Task Inbox</h1>
-          <p className="mt-1 text-sm text-fg-muted">Your pending actions</p>
+          <PageTitle>Task Inbox</PageTitle>
+          <PageDescription>Your pending actions</PageDescription>
         </div>
         <Button
           variant="ghost"
@@ -402,7 +400,7 @@ export default function TaskInboxPage() {
         >
           <option value="">All task types</option>
           {typeFilter && !typeOptions.some((o) => o.value === typeFilter) && (
-            <option value={typeFilter}>{labelOf(typeFilter)}</option>
+            <option value={typeFilter}>{typeLabel(typeFilter)}</option>
           )}
           {typeOptions.map((o) => (
             <option key={o.value} value={o.value}>{o.label}</option>

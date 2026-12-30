@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom'
 import { AlertCircle, Clock, ArrowRight } from 'lucide-react'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { IconButton } from '@uniops/shell'
 import { showsTaskDescription, taskCardLabel } from '@/lib/taskTypes'
 import type { TaskItem } from '@/types'
 
@@ -60,15 +61,14 @@ function TaskCard({ task }: TaskCardProps) {
             </div>
           )}
         </div>
-        <Button
+        <IconButton
           variant="ghost"
           size="icon-sm"
           onClick={goToTask}
-          aria-label="Go to task"
+          label="Go to task"
           className="shrink-0"
-        >
-          <ArrowRight className="h-4 w-4" />
-        </Button>
+          icon={<ArrowRight className="h-4 w-4" />}
+        />
       </div>
     </div>
   )
@@ -131,7 +131,7 @@ export function TaskInbox({ tasks, maxItems = 10, onViewAll }: TaskInboxProps) {
 
       {total > maxItems && (
         <Button variant="link" onClick={onViewAll} className="mt-1 self-start text-sm">
-          View all {total} tasks →
+          View all {total} tasks <ArrowRight aria-hidden className="h-3.5 w-3.5 shrink-0" />
         </Button>
       )}
     </div>

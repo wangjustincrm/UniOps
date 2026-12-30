@@ -145,4 +145,4 @@ async def test_the_drill_down_says_which_fault_put_each_line_there(db_session):
 async def test_the_bucket_label_names_both_faults(db_session):
     r = await _roll(db_session)
     label = _unplaced(r)["label"]
-    assert "cost centre" in label and "budget account" in label
+    assert "cost center" in label and "budget account" in label

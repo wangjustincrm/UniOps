@@ -1,9 +1,9 @@
 import { useState, useMemo, useId } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Plus, Save, Trash2 } from 'lucide-react'
+import { Plus, Save } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge, statusLabel } from '@/components/ui/badge'
-import { Checkbox, Modal, Select, SortTh, TBody, THead, Table, TableMessage, TableScroll, Td, Textarea, Th, Tr, useSortableRows, Badge, Card } from '@uniops/shell'
+import { RowAction, PageTitle, PageDescription, Checkbox, Modal, Select, SortTh, TBody, THead, Table, TableMessage, TableScroll, Td, Textarea, Th, Tr, useSortableRows, Badge, Card } from '@uniops/shell'
 import { cn, formatDate, todayISO } from '@/lib/utils'
 import { usePlans, useCreatePlan, useDeletePlan, useAvailableFiscalYears } from '@/hooks/useBudget'
 import { useCostCenters } from '@/hooks/useCostCenters'
@@ -100,10 +100,10 @@ export default function BudgetPlanListPage() {
       {/* Header */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Budget Plans</h1>
-          <p className="text-sm text-fg-muted mt-0.5">
+          <PageTitle>Budget Plans</PageTitle>
+          <PageDescription>
             Annual budget plans per Cost Center · Fiscal Year
-          </p>
+          </PageDescription>
         </div>
         {canCreate && (
           <Button onClick={() => setShowCreate(true)}>
@@ -199,23 +199,17 @@ export default function BudgetPlanListPage() {
                     <Td pin="end" className={cn('text-right', isSuperseded && 'bg-surface-subtle group-hover:bg-surface-sunken')}>
                       <div className="flex items-center justify-end gap-3">
                         {p.status === 'draft' && canCreate && (
-                          <Button variant="danger-ghost" size="icon-xs"
+                          <RowAction action="delete"
                             type="button"
                             onClick={(e) => handleDelete(
                               e, p.id,
                               `${cc?.code ?? p.cost_center_id} · FY ${p.fiscal_year} · v${p.version}`,
                             )}
-                            disabled={deleteMut.isPending}
-                           
-                            title="Delete draft"
-                            aria-label="Delete draft plan"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
+                            disabled={deleteMut.isPending}>
+                            Delete
+                          </RowAction>
                         )}
-                        <Link to={`/budget/plans/${p.id}`} className="text-primary-600 hover:underline text-xs">
-                          Open →
-                        </Link>
+                        <RowAction as={Link} action="view" to={`/budget/plans/${p.id}`}>View</RowAction>
                       </div>
                     </Td>
                   </Tr>
@@ -258,6 +252,9 @@ function CreatePlanModal({ onClose }: { onClose: () => void }) {
     setError(null)
     try {
       const plan = await createMut.mutateAsync({ cost_center_id: ccId, fiscal_year: year, notes: notes || undefined })
+      // Close the window first: the list page stays open in its own tab, so a
+      // window left open would sit on top of the new plan (ISS-0446).
+      onClose()
       navigate(`/budget/plans/${plan.id}`)
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Create failed')

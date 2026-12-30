@@ -40,7 +40,7 @@ def _capture_emails(monkeypatch):
 # ── Helpers ─────────────────────────────────────────────────────────────────-
 
 async def _make_visitor(client) -> str:
-    resp = await client.post("/api/v1/visitors", json={
+    resp = await client.post("/api/v1/visitors", json={"id_verified": True,  # a badge prints only for verified visitors (VMS-CI-005, ISS-0449)
         "first_name": "Notif",
         "last_name":  f"Test{uuid.uuid4().hex[:4]}",
         "company_name": "NotifCo",
@@ -304,7 +304,7 @@ async def test_training_email_body_includes_visitor_and_visit_details(
 
     user, client = requester
 
-    resp = await client.post("/api/v1/visitors", json={
+    resp = await client.post("/api/v1/visitors", json={"id_verified": True,  # a badge prints only for verified visitors (VMS-CI-005, ISS-0449)
         "first_name": "Ada",
         "last_name":  "Lovelace",
         "company_name": "Analytical Engine Co.",

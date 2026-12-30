@@ -25,7 +25,7 @@ import {
 } from '@/hooks/useAgreementReceipts'
 import { VOIDABLE_STATUSES } from '@/components/agreements/ReceiptTable'
 import { RejectReceiptDialog } from '@/components/agreements/RejectReceiptDialog'
-import { useConfirmDialog, errorText } from '@uniops/shell'
+import { useConfirmDialog, errorText, IconButton, docTabTitle, docRef } from '@uniops/shell'
 import {
   ReceiptVendorPicker,
   type ReceiptVendorValue,
@@ -53,10 +53,13 @@ function lockReason(receipt: ApiReceiptWithAgreement): string {
   switch (receipt.status) {
     case 'reconciled':
       return (
-        `This receipt has been claimed by invoice ${receipt.invoice_ref ?? 'it was matched against'} ` +
-        'and can no longer be edited — editing it would leave that invoice matched against ' +
-        'figures that no longer exist. Detach or re-match the invoice to release the receipt ' +
-        'back to "open".'
+        // Photos stay open on purpose (AGR-030 – AGR-032 do not lock them), so
+        // the banner says what is locked, not "can no longer be edited" over
+        // an Add photo button (ISS-0455 B1).
+        `This receipt has been claimed by invoice ${receipt.invoice_ref ?? 'it was matched against'}. ` +
+        'Amounts and dates are locked; photos can still be added. Changing the figures would leave ' +
+        'that invoice matched against figures that no longer exist: detach or re-match the invoice ' +
+        'to release the receipt back to "open".'
       )
     case 'rejected':
       return (
@@ -78,7 +81,7 @@ function lockReason(receipt: ApiReceiptWithAgreement): string {
 export default function ReceiptDetailPage() {
   const { id = '' } = useParams<{ id: string }>()
   const { data: receipt, isLoading, isError, error } = useReceipt(id)
-  useDocTabTitle(receipt?.receipt_ref && `Receipt ${receipt.receipt_ref}`)
+  useDocTabTitle(docTabTitle('Receipt', { loading: isLoading, found: !!receipt, number: receipt?.receipt_ref, prefix: 'Receipt ' }))
 
   const { user } = useAuthStore()
   const perms = useRolePermissions().data?.permissions
@@ -627,7 +630,7 @@ function ReceiptDetail({
                       {/* invoice_ref is resolved server-side; the short id slice
                           is only a fallback for a row whose invoice has no
                           internal_ref yet — same convention as InvoiceDetailPage. */}
-                      {receipt.invoice_ref ?? receipt.invoice_id.slice(0, 8)}
+                      {docRef(receipt.invoice_ref)}
                     </Link>
                   </div>
                   <Link to={`/invoices/${receipt.invoice_id}`}>
@@ -806,15 +809,12 @@ function ReceiptAttachmentsCard({
                 Download
               </Button>
               {canWrite && (
-                <Button variant="danger-ghost" size="icon-xs" aria-label="Delete this file"
+                <IconButton variant="danger-ghost" size="icon-xs" label="Delete this file"
                   type="button"
                   onClick={() => handleDelete(att.id, att.filename)}
                   disabled={busy}
-                  title="Delete this file">
-                  {pendingDeleteId === att.id
-                    ? <span className="text-xs text-fg-muted">Deleting…</span>
-                    : <X className="h-3.5 w-3.5" />}
-                </Button>
+                  loading={pendingDeleteId === att.id}
+                  icon={<X className="h-3.5 w-3.5" />} />
               )}
             </div>
           ))}

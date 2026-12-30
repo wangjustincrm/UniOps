@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef } from 'react'
+import { statusLabel } from '@/components/ui/badge'
 import { DropdownPortal, useAnchorRect } from '@/components/ui/DropdownPortal'
 import { useParams, Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { useReplaceTab, Checkbox, Select, Textarea, MenuItem, Badge, errorText } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, useReplaceTab, Checkbox, Select, Textarea, MenuItem, Badge, errorText, docTabTitle } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, X, Calendar, Search, Receipt, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -45,7 +46,7 @@ export default function PoEditPage() {
   const replaceTab = useReplaceTab(epmsRoutes)
 
   const { data: po, isLoading } = usePo(id ?? '')
-  useDocTabTitle(po?.number && `Edit ${po.number}`)
+  useDocTabTitle(docTabTitle('PO', { loading: isLoading, found: !!po, number: po?.number, prefix: 'Edit ' }))
   const { data: config } = useConfig()
   const updatePo = useUpdatePo()
   const queryClient = useQueryClient()
@@ -236,11 +237,11 @@ export default function PoEditPage() {
       {/* Header */}
       <div className="flex items-center gap-3">
         <Link to={`/po/${id}`}>
-          <Button aria-label="Back" variant="ghost" size="icon-sm"><ArrowLeft className="h-4 w-4" /></Button>
+          <IconButton label="Back" variant="ghost" size="icon-sm" icon={<ArrowLeft className="h-4 w-4" />} />
         </Link>
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Edit Purchase Order</h1>
-          <p className="text-sm text-fg-muted mt-0.5">{po.number}</p>
+          <PageTitle>Edit Purchase Order</PageTitle>
+          <PageDescription>{po.number}</PageDescription>
         </div>
       </div>
 
@@ -277,10 +278,9 @@ export default function PoEditPage() {
                     error={!!errors.vendor} className="pl-9 pr-3"
                   />
                   {selectedVendor && (
-                    <Button variant="subtle" size="icon-xs" aria-label="Clear" type="button" onClick={() => { setSelectedVendor(null); setVendorQuery('') }}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2">
-                      <X className="h-3.5 w-3.5" />
-                    </Button>
+                    <IconButton variant="subtle" size="icon-xs" label="Clear" type="button" onClick={() => { setSelectedVendor(null); setVendorQuery('') }}
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2"
+                      icon={<X className="h-3.5 w-3.5" />} />
                   )}
                   {vendorOpen && !selectedVendor && vendorRect && (
                     <>
@@ -357,7 +357,7 @@ export default function PoEditPage() {
               hint={config?.delivery_address ? `Default: ${config.delivery_address}` : undefined}
             >
               <Input id="deliveryAddress" value={deliveryAddress} onChange={(e) => setDeliveryAddress(e.target.value)}
-                placeholder={config?.delivery_address || 'e.g., Technical Warehouse, Building A'} />
+                placeholder="e.g. Loading dock B, Technical Warehouse" />
             </FormField>
           </div>
         </div>
@@ -508,7 +508,7 @@ export default function PoEditPage() {
               </div>
               <div className="flex justify-between">
                 <dt className="text-fg-muted">Status</dt>
-                <dd className="capitalize text-fg-secondary">{po.status}</dd>
+                <dd className="text-fg-secondary">{statusLabel(po.status)}</dd>
               </div>
               {po.pr_number && (
                 <div className="flex justify-between">

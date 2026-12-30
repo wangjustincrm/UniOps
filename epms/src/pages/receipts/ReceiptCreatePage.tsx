@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
-import { ChoiceCard, Input, MenuItem, useReplaceTab, Card, Spinner } from '@uniops/shell'
-import { ArrowLeft } from 'lucide-react'
+import { PageTitle, PageDescription, ChoiceCard, IconButton, Input, MenuItem, useReplaceTab, Card, Spinner, usePickerKeys, PickerList } from '@uniops/shell'
+import { ArrowLeft, X } from 'lucide-react'
 import { epmsRoutes } from '@/app/routes'
 import { Button } from '@/components/ui/button'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
@@ -72,6 +72,20 @@ export default function ReceiptCreatePage() {
     )
   })
 
+  const pickAgreement = (a: ApiAgreement) => {
+    setSelectedAgreementId(a.id)
+    setShowAgreementDropdown(false)
+    setAgreementSearch('')
+  }
+  // The Shell picker keys (ISS-0455 A): arrows highlight, Enter picks (also
+  // the only match), Escape closes — before, only a mouse click selected.
+  const agreementOpen = showAgreementDropdown && !selectedAgreement
+  const agreementKeys = usePickerKeys(filteredAgreements, pickAgreement, {
+    open: agreementOpen,
+    onOpen: () => setShowAgreementDropdown(true),
+    onClose: () => setShowAgreementDropdown(false),
+  })
+
   return (
     <div className="flex flex-col gap-6 max-w-4xl">
       {/* Header */}
@@ -80,10 +94,10 @@ export default function ReceiptCreatePage() {
           <ArrowLeft className="h-5 w-5" />
         </Link>
         <div>
-          <h1 className="text-2xl font-semibold text-fg">New Agreement Receipt</h1>
-          <p className="mt-1 text-sm text-fg-muted">
+          <PageTitle>New Agreement Receipt</PageTitle>
+          <PageDescription>
             Record a counter slip, delivery note, or service sign-off against a house-account agreement
-          </p>
+          </PageDescription>
         </div>
       </div>
 
@@ -111,6 +125,10 @@ export default function ReceiptCreatePage() {
                     : agreementSearch
                 }
                 onFocus={() => { if (!selectedAgreement) setShowAgreementDropdown(true) }}
+                onKeyDown={agreementKeys.onKeyDown}
+                onClick={agreementKeys.onClick}
+                role="combobox"
+                aria-expanded={agreementOpen}
                 onChange={(e) => {
                   setAgreementSearch(e.target.value)
                   setSelectedAgreementId('')
@@ -119,34 +137,34 @@ export default function ReceiptCreatePage() {
                 className="w-full"
               />
               {selectedAgreement && (
-                <Button variant="subtle" size="icon-xs"
+                <IconButton variant="subtle" size="icon-xs" label="Clear" icon={<X className="h-3.5 w-3.5" />}
                   type="button"
                   className="absolute right-1.5 top-1/2 -translate-y-1/2"
                   onClick={() => { setSelectedAgreementId(''); setAgreementSearch(''); setShowAgreementDropdown(true) }}
-                >
-                  ×
-                </Button>
+                />
               )}
-              {showAgreementDropdown && !selectedAgreement && (
-                <div className="absolute z-10 mt-1 w-full rounded-lg border border-line bg-surface shadow-lg max-h-64 overflow-y-auto">
+              {agreementOpen && (
+                <PickerList listRef={agreementKeys.listRef}
+                  className="absolute z-10 mt-1 w-full rounded-lg border border-line bg-surface shadow-lg max-h-64 overflow-y-auto">
                   {filteredAgreements.length === 0 ? (
                     <div className="px-4 py-3 text-sm text-fg-muted">
                       No eligible house-account agreements found (must be active, or expired within its grace period)
                     </div>
                   ) : (
-                    filteredAgreements.map((a) => (
+                    filteredAgreements.map((a, i) => (
                       <MenuItem
                         key={a.id}
                         type="button"
-                        className="px-4 py-3 border-b border-line-subtle last:border-0"
-                        onClick={() => {
-                          setSelectedAgreementId(a.id)
-                          setShowAgreementDropdown(false)
-                          setAgreementSearch('')
-                        }}
+                        role="option"
+                        aria-selected={i === agreementKeys.active}
+                        active={i === agreementKeys.active}
+                        // MenuItem is a flex row: stack the three lines, or the
+                        // number and "CAD" ran together (ISS-0455 A2).
+                        className="flex-col items-stretch gap-0 px-4 py-3 border-b border-line-subtle last:border-0"
+                        onClick={() => pickAgreement(a)}
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="font-medium text-sm text-fg font-mono">{a.number}</span>
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="whitespace-nowrap font-medium text-sm text-fg font-mono">{a.number}</span>
                           <span className="text-xs text-fg-muted">{a.currency}</span>
                         </div>
                         <div className="text-xs text-fg-muted mt-0.5">{a.vendor_name} · {a.title}</div>
@@ -156,7 +174,7 @@ export default function ReceiptCreatePage() {
                       </MenuItem>
                     ))
                   )}
-                </div>
+                </PickerList>
               )}
             </div>
           )}

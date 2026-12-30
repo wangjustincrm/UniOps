@@ -4,6 +4,8 @@ import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider, QueryObserver, useQuery } from '@tanstack/react-query'
 import { TabStoreProvider } from './TabStoreContext'
 import { createTabClient, TabQueryScope, TabStrip, withTabRefresh } from './TabQueryScope'
+import { runAction } from './actionRefresh'
+import { useTabStoreApi } from './TabStoreContext'
 import type { RouteDef } from './types'
 
 // ISS-0131 / ISS-0299: a tab's Refresh re-reads the queries that tab asked
@@ -89,5 +91,68 @@ describe('TabStrip', () => {
     setup('/things/new', false)
     await waitFor(() => expect(screen.getByText('loaded')).toBeTruthy())
     expect(screen.queryByRole('button', { name: 'Refresh this tab' })).toBeNull()
+  })
+})
+
+// ISS-0452 C: after an action (a mutation or runAction) every open tab
+// re-reads what it shows; after a refusal (404 / 409 / 422) too; a tab with
+// unsaved input is skipped; a read-only mutation can opt out.
+describe('re-read after an action', () => {
+  function Things({ fetcher }: { fetcher: () => Promise<string> }) {
+    const q = useQuery({ queryKey: ['things'], queryFn: fetcher, staleTime: 60_000 })
+    return <p>{q.data ?? '…'}</p>
+  }
+  let storeApi: ReturnType<typeof useTabStoreApi> | null = null
+  function GrabStore() { storeApi = useTabStoreApi(); return null }
+
+  function setup() {
+    const fetcher = vi.fn(async () => 'loaded')
+    const path = '/things'
+    const routes: RouteDef[] = [{ path, element: <Things fetcher={fetcher} />, tab: { title: 'Things', keyStrategy: 'static' } }]
+    const page = withTabRefresh(routes, [path])[0].element
+    const root = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    const tab = { key: path, title: 'Things', kind: 'page' as const, path, pinned: true, closable: false }
+    render(
+      <QueryClientProvider client={root}>
+        <TabStoreProvider options={{ initialTabs: [tab] }}>
+          <GrabStore />
+          <MemoryRouter initialEntries={[path]}>{page}</MemoryRouter>
+        </TabStoreProvider>
+      </QueryClientProvider>,
+    )
+    return { fetcher, root, path }
+  }
+  const mutate = (root: QueryClient, fn: () => Promise<unknown>, meta?: Record<string, unknown>) =>
+    root.getMutationCache().build(root, { mutationFn: fn, meta }).execute(undefined).catch(() => undefined)
+
+  it('a successful mutation re-reads a fresh query of an open tab', async () => {
+    const { fetcher, root } = setup()
+    await waitFor(() => expect(screen.getByText('loaded')).toBeTruthy())
+    await act(async () => { await mutate(root, async () => 'ok') })
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2))
+  })
+
+  it('runAction re-reads after success and after a 409, not after a 500', async () => {
+    const { fetcher } = setup()
+    await waitFor(() => expect(screen.getByText('loaded')).toBeTruthy())
+    await act(async () => { await runAction(async () => 'ok') })
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2))
+    await act(async () => { await runAction(async () => { throw Object.assign(new Error('changed'), { status: 409 }) }).catch(() => undefined) })
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3))
+    await act(async () => { await runAction(async () => { throw Object.assign(new Error('down'), { status: 500 }) }).catch(() => undefined) })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(fetcher).toHaveBeenCalledTimes(3)
+  })
+
+  it('skips a tab with unsaved input and a mutation marked tabRefresh: false', async () => {
+    const { fetcher, root, path } = setup()
+    await waitFor(() => expect(screen.getByText('loaded')).toBeTruthy())
+    await act(async () => { await mutate(root, async () => 'ok', { tabRefresh: false }) })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    act(() => { storeApi!.getState().setDirty(path, true) })
+    await act(async () => { await mutate(root, async () => 'ok') })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(fetcher).toHaveBeenCalledTimes(1)
   })
 })

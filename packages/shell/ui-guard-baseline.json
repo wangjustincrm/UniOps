@@ -2,82 +2,325 @@
  "$comment": "UI ratchet baseline — counts may only go down. Regenerate with: node scripts/ui-guard.mjs --update",
  "totals": {
   "booking": {
-   "badge-chrome-string": 2
+   "badge-chrome-string": 2,
+   "local-status-table": 5,
+   "narrow-control": 6
   },
   "epms": {
+   "label-fallback": 2,
    "badge-chrome-string": 3,
-   "shouting-type": 2
+   "local-status-table": 18,
+   "shouting-type": 2,
+   "css-capitalize": 7,
+   "amount-clipped": 1,
+   "narrow-control": 12,
+   "table-no-fit": 4,
+   "table-width-class": 1,
+   "cell-truncate": 1
   },
   "finance": {
+   "local-status-table": 5,
    "badge-chrome-string": 3,
-   "shouting-type": 3
+   "shouting-type": 3,
+   "label-fallback": 1,
+   "narrow-control": 13,
+   "table-width-class": 15,
+   "table-no-fit": 3,
+   "cell-truncate": 1
   },
   "inventory": {
+   "local-status-table": 1,
+   "label-fallback": 1,
    "shouting-type": 1
   },
+  "mrp": {
+   "raw-status": 1,
+   "local-status-table": 1,
+   "table-no-fit": 2,
+   "narrow-control": 3
+  },
+  "oa": {
+   "local-status-table": 2
+  },
   "portal": {
+   "local-status-table": 4,
    "raw-control": 1,
-   "raw-color": 1
+   "raw-color": 1,
+   "raw-status": 1,
+   "table-no-fit": 2,
+   "table-width-class": 1,
+   "narrow-control": 3
   },
   "vms": {
    "raw-color": 2,
    "shouting-type": 2,
-   "badge-chrome-string": 1
+   "css-capitalize": 2,
+   "local-status-table": 2,
+   "id-fragment": 2,
+   "badge-chrome-string": 1,
+   "narrow-control": 8
   }
  },
  "files": {
   "booking/src/components/AttendeePicker.tsx": {
    "badge-chrome-string": 1
   },
+  "booking/src/components/StatusBadge.tsx": {
+   "local-status-table": 2
+  },
   "booking/src/pages/MeetingSummaryPage.tsx": {
    "badge-chrome-string": 1
   },
+  "booking/src/pages/admin/AllBookingsPage.tsx": {
+   "local-status-table": 1
+  },
+  "booking/src/pages/admin/NotificationsPage.tsx": {
+   "local-status-table": 1
+  },
+  "booking/src/pages/admin/RoomsAdminPage.tsx": {
+   "local-status-table": 1,
+   "narrow-control": 2
+  },
+  "epms/src/components/layout/Header.tsx": {
+   "label-fallback": 2
+  },
   "epms/src/components/po/PoFeePanel.tsx": {
-   "badge-chrome-string": 1
+   "badge-chrome-string": 1,
+   "local-status-table": 1
+  },
+  "epms/src/components/po/PoSignoffPanel.tsx": {
+   "local-status-table": 1
+  },
+  "epms/src/components/shared/DocumentChainTree.tsx": {
+   "local-status-table": 4
+  },
+  "epms/src/components/ui/badge.tsx": {
+   "local-status-table": 1
   },
   "epms/src/pages/admin/AdminPanel.tsx": {
-   "shouting-type": 1
+   "shouting-type": 1,
+   "narrow-control": 4
+  },
+  "epms/src/pages/agreements/AgreementDetailPage.tsx": {
+   "css-capitalize": 1
+  },
+  "epms/src/pages/dashboard/ApClerkDashboard.tsx": {
+   "local-status-table": 1
+  },
+  "epms/src/pages/dashboard/WarehouseDashboard.tsx": {
+   "local-status-table": 2
+  },
+  "epms/src/pages/freight/ShipmentsTab.tsx": {
+   "css-capitalize": 1
+  },
+  "epms/src/pages/freight/freightUi.tsx": {
+   "local-status-table": 1
+  },
+  "epms/src/pages/gr/GrDetailPage.tsx": {
+   "local-status-table": 1
   },
   "epms/src/pages/invoices/CourierInvoiceReview.tsx": {
-   "shouting-type": 1
+   "shouting-type": 1,
+   "table-no-fit": 1,
+   "narrow-control": 7
   },
   "epms/src/pages/invoices/PdfSplitPanel.tsx": {
    "badge-chrome-string": 1
   },
   "epms/src/pages/pa/PaCreatePage.tsx": {
-   "badge-chrome-string": 1
+   "badge-chrome-string": 1,
+   "css-capitalize": 1
+  },
+  "epms/src/pages/pa/PaDetailPage.tsx": {
+   "css-capitalize": 1,
+   "local-status-table": 1
+  },
+  "epms/src/pages/pa/PaEditPage.tsx": {
+   "css-capitalize": 1
+  },
+  "epms/src/pages/pa/PaListPage.tsx": {
+   "local-status-table": 1
+  },
+  "epms/src/pages/po/PoDetailPage.tsx": {
+   "css-capitalize": 1,
+   "local-status-table": 2,
+   "cell-truncate": 1
+  },
+  "epms/src/pages/pr/PrDetailPage.tsx": {
+   "css-capitalize": 1
+  },
+  "epms/src/pages/projects/ProjectsPage.tsx": {
+   "local-status-table": 2
+  },
+  "finance/src/components/remittance/RemittancePanel.tsx": {
+   "local-status-table": 2
   },
   "finance/src/lib/costAnalysis.tsx": {
    "badge-chrome-string": 2
   },
   "finance/src/pages/budget/FactorLibraryPage.tsx": {
-   "badge-chrome-string": 1
+   "badge-chrome-string": 1,
+   "narrow-control": 1
   },
   "finance/src/pages/finance/AccountsPayablePage.tsx": {
    "shouting-type": 1
   },
+  "finance/src/pages/finance/ApDuplicateInvoicesPage.tsx": {
+   "local-status-table": 1
+  },
+  "finance/src/pages/finance/JournalVouchersPage.tsx": {
+   "label-fallback": 1,
+   "cell-truncate": 1
+  },
+  "finance/src/pages/finance/JvDetailModal.tsx": {
+   "local-status-table": 1
+  },
   "finance/src/pages/finance/PaymentsPage.tsx": {
-   "shouting-type": 1
+   "shouting-type": 1,
+   "local-status-table": 1
   },
   "finance/src/pages/finance/TaxSettingsPage.tsx": {
    "shouting-type": 1
   },
+  "inventory/src/pages/recon/ReconciliationPage.tsx": {
+   "local-status-table": 1
+  },
+  "inventory/src/pages/settings/ParametersCard.tsx": {
+   "label-fallback": 1
+  },
   "inventory/src/pages/trace/TracePickers.tsx": {
    "shouting-type": 1
   },
+  "mrp/src/pages/purchase/PurchaseSuggestionsPage.tsx": {
+   "raw-status": 1,
+   "local-status-table": 1
+  },
+  "oa/src/components/ui/badge.tsx": {
+   "local-status-table": 1
+  },
+  "oa/src/pages/tasks/TaskListPage.tsx": {
+   "local-status-table": 1
+  },
+  "portal/src/pages/PortalHome.tsx": {
+   "local-status-table": 1
+  },
   "portal/src/pages/admin/AdminPanel.tsx": {
    "raw-control": 1,
-   "raw-color": 1
+   "raw-color": 1,
+   "local-status-table": 1
+  },
+  "portal/src/pages/admin/ApprovalDelegation.tsx": {
+   "local-status-table": 1
+  },
+  "portal/src/pages/admin/WmsSyncSection.tsx": {
+   "raw-status": 1,
+   "narrow-control": 1
+  },
+  "portal/src/pages/mdm/staff/shared.tsx": {
+   "local-status-table": 1
   },
   "vms/src/components/BadgePreview.tsx": {
    "raw-color": 1,
    "shouting-type": 2
   },
   "vms/src/components/HealthDeclForm.tsx": {
-   "raw-color": 1
+   "raw-color": 1,
+   "css-capitalize": 1
+  },
+  "vms/src/components/HealthDeclView.tsx": {
+   "css-capitalize": 1
+  },
+  "vms/src/components/StatusBadge.tsx": {
+   "local-status-table": 2
+  },
+  "vms/src/pages/AuditLogPage.tsx": {
+   "id-fragment": 2
   },
   "vms/src/pages/admin/ZonesPage.tsx": {
    "badge-chrome-string": 1
+  },
+  "booking/src/components/RecurrencePicker.tsx": {
+   "narrow-control": 2
+  },
+  "booking/src/pages/RoomsPage.tsx": {
+   "narrow-control": 2
+  },
+  "epms/src/components/dashboard/TaskInbox.tsx": {
+   "amount-clipped": 1
+  },
+  "epms/src/pages/budget/BreakdownMatrixModal.tsx": {
+   "table-no-fit": 1
+  },
+  "epms/src/pages/budget/BudgetDashboard.tsx": {
+   "table-no-fit": 1,
+   "table-width-class": 1
+  },
+  "epms/src/pages/invoices/CourierInvoiceView.tsx": {
+   "table-no-fit": 1
+  },
+  "epms/src/pages/invoices/InvoiceTotalMatchPanel.tsx": {
+   "narrow-control": 1
+  },
+  "finance/src/pages/budget/BudgetConfigPage.tsx": {
+   "narrow-control": 3
+  },
+  "finance/src/pages/finance/ApCashFlowPage.tsx": {
+   "table-width-class": 4
+  },
+  "finance/src/pages/finance/ApLedgerHealthPage.tsx": {
+   "table-width-class": 6
+  },
+  "finance/src/pages/finance/ApReconciliationPage.tsx": {
+   "table-width-class": 4
+  },
+  "finance/src/pages/finance/BudgetActualBreakdown.tsx": {
+   "table-width-class": 1
+  },
+  "finance/src/pages/finance/ExchangeRatesPage.tsx": {
+   "narrow-control": 4
+  },
+  "finance/src/pages/finance/GrossMarginPage.tsx": {
+   "table-no-fit": 1
+  },
+  "finance/src/pages/finance/JvLinesPage.tsx": {
+   "narrow-control": 2
+  },
+  "finance/src/pages/finance/QboMirrorPage.tsx": {
+   "table-no-fit": 2
+  },
+  "finance/src/pages/finance/StandardCostPage.tsx": {
+   "narrow-control": 3
+  },
+  "mrp/src/components/MatrixGrid.tsx": {
+   "table-no-fit": 1
+  },
+  "mrp/src/pages/bom/BomExplorerPage.tsx": {
+   "narrow-control": 1
+  },
+  "mrp/src/pages/capacity/LossRatesSection.tsx": {
+   "narrow-control": 1
+  },
+  "mrp/src/pages/mps/ProductionMatrix.tsx": {
+   "table-no-fit": 1
+  },
+  "mrp/src/pages/mps/ProductionPlanPage.tsx": {
+   "narrow-control": 1
+  },
+  "portal/src/pages/admin/AccessControl.tsx": {
+   "table-no-fit": 2,
+   "table-width-class": 1
+  },
+  "portal/src/pages/admin/data-maintenance/ApprovalStatePanel.tsx": {
+   "narrow-control": 1
+  },
+  "portal/src/pages/admin/nc-sync/ScheduleCard.tsx": {
+   "narrow-control": 1
+  },
+  "vms/src/pages/admin/BadgeTemplatesPage.tsx": {
+   "narrow-control": 7
+  },
+  "vms/src/pages/admin/HealthQuestionsPage.tsx": {
+   "narrow-control": 1
   }
  }
 }

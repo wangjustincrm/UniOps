@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { UserCheck, Users } from 'lucide-react'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Button, Badge, Card, ClampText, TableScroll, useConfirmDialog } from '@uniops/shell'
+import { PageTitle, SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Button, Badge, Card, ClampText, TableScroll, useConfirmDialog } from '@uniops/shell'
 import { useActiveVisits, useAreaRules, useBatchCheckOut } from '@/services/api'
 import { AccessAreaBadge, OverdueBadge, accessAreaLabel, isVisitOverdue } from '@/components/StatusBadge'
-import { formatDateTime, timeAgo } from '@/lib/utils'
+import { elapsedMs, formatDateTime, formatDuration } from '@/lib/utils'
 
 function getRole(): string | null {
   try {
@@ -23,7 +23,7 @@ export default function ActiveVisitsPage() {
   const items = data ?? []
   // Whole list (/visits/active is not paged) → sorted here.
   const sorted = useSortableRows(data, {
-    visit: (v) => (v.visitor ? `${v.visitor.first_name} ${v.visitor.last_name}` : `Visit #${v.id.slice(0, 8)}`),
+    visit: (v) => (v.visitor ? `${v.visitor.first_name} ${v.visitor.last_name}` : 'Unknown visitor'),
     area: (v) => accessAreaLabel(v.access_area, areaRules),
     checked_in: (v) => v.actual_arrival,
     duration: (v) => (v.actual_arrival ? Date.now() - Date.parse(v.actual_arrival) : null),
@@ -58,7 +58,7 @@ export default function ActiveVisitsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <UserCheck className="h-6 w-6 text-primary-600" />
-          <h1 className="text-2xl font-semibold text-fg">On-Site Now</h1>
+          <PageTitle>On-Site Now</PageTitle>
           {!isLoading && (
             <Badge variant="success">
               {items.length}
@@ -119,7 +119,7 @@ export default function ActiveVisitsPage() {
                       <ClampText>
                         {v.visitor
                           ? `${v.visitor.first_name} ${v.visitor.last_name}`
-                          : `Visit #${v.id.slice(0, 8)}`}
+                          : 'Unknown visitor'}
                       </ClampText>
                     </Link>
                     {isVisitOverdue(v) && <OverdueBadge />}
@@ -135,7 +135,10 @@ export default function ActiveVisitsPage() {
                   {formatDateTime(v.actual_arrival)}
                 </Td>
                 <Td className="text-fg-secondary whitespace-nowrap">
-                  {timeAgo(v.actual_arrival)}
+                  {/* How long the visitor has been on site (VMS-CO-012), not
+                      when they came in: "3 h 20 min", "2 d 4 h" (ISS-0448).
+                      Re-drawn every minute by the tick above (ISS-0406). */}
+                  {formatDuration(elapsedMs(v.actual_arrival))}
                 </Td>
               </Tr>
             ))}

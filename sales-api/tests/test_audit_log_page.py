@@ -1,5 +1,5 @@
 """Operations → Audit log (sales36): the logs list, filter and open with their actions and entity changes; the entity
-changes list by entity; sales.config only for now (the user, 2026-11-23)."""
+changes list by entity; sales.operations.read (the technical pages' key, user 2026-12-23; sales.config before)."""
 import pytest
 
 from app.platform.auditing import NullAuditingStore, use_store
@@ -20,7 +20,7 @@ async def test_the_audit_log_lists_filters_and_opens_a_log_with_its_actions_and_
     await act(api, "settle", o, {**FINANCE, "X-Correlation-Id": "page-1"}, input=SETTLE_INPUT)
     o2 = (await _orders(api, 9971, 9972))["9972"]
     await act(api, "settle", o2, {**FINANCE, "X-Correlation-Id": "page-2"}, version=999, input=SETTLE_INPUT)
-    assert (await api.get("/api/v1/audit-logs", headers=FINANCE)).status_code == 403  # sales.config only
+    assert (await api.get("/api/v1/audit-logs", headers=FINANCE)).status_code == 403  # sales.operations.read only
     r = (await api.get("/api/v1/audit-logs?filter=correlation_id:in:page-1|page-2", headers=OPERATOR)).json()
     assert {x["correlation_id"] for x in r["items"]} == {"page-1", "page-2"}
     failed = (await api.get("/api/v1/audit-logs?filter=has_exception:eq:true&filter=correlation_id:in:page-1|page-2", headers=OPERATOR)).json()

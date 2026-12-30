@@ -21,7 +21,7 @@ import { WmsHistoryNote } from '@/components/WmsHistoryNote'
 import { useWmsHistory } from '@/lib/wmsHistory'
 import { useUrlParams } from '@/hooks/useUrlFilters'
 
-import { Checkbox, Select, Tabs } from '@uniops/shell'
+import { PageTitle, Checkbox, Select, Tabs } from '@uniops/shell'
 const TABS = [
   { key: 'batches', label: 'Batches', icon: Layers,
     hint: 'Stock by supplier batch — search by material, name, supplier batch or NC QC batch' },
@@ -57,7 +57,7 @@ export default function InventoryPage() {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h1 className="text-xl font-semibold text-fg">WMS Inventory</h1>
+            <PageTitle>WMS Inventory</PageTitle>
             {/* The age of the warehouse snapshot every figure below is read
                 from — see WmsFreshness for why it is stated here and not per
                 tab. */}

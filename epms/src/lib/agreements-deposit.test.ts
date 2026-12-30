@@ -40,6 +40,14 @@ describe('depositPaBlockReasons (AGR-095 / AGR-012)', () => {
     expect(r[0]).toMatch(/^The agreement is Draft/)
   })
 
+  it('a Draft past valid-to + grace lists Draft, ended AND no attachment — no else-if (ISS-0452 E)', () => {
+    const r = depositPaBlockReasons(agr({ status: 'draft', valid_to: '2026-12-01', grace_days: 5 }), 0, '2026-12-22')
+    expect(r).toHaveLength(3)
+    expect(r[0]).toMatch(/^The agreement is Draft/)
+    expect(r[1]).toContain('ended on 2026-DEC-01')
+    expect(r[2]).toContain('No attachment')
+  })
+
   it('lists every unmet condition — not admissible AND no attachment (ISS-0276)', () => {
     const r = depositPaBlockReasons(agr({ status: 'draft' }), 0, '2026-11-01')
     expect(r).toHaveLength(2)

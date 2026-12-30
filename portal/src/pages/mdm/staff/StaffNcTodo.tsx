@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, RefreshCw } from 'lucide-react'
-import { Button, Checkbox, Input, Pagination, Segmented, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Card, CardHeader, CardTitle, ClampText, TableScroll } from '@uniops/shell'
+import { Button, Checkbox, Input, Pagination, Segmented, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Card, CardHeader, CardTitle, ClampText, TableScroll, labelOf } from '@uniops/shell'
 import { mdmApi, mdmDownload } from '@/lib/api'
 import { formatDate, cn } from '@/lib/utils'
 import {
@@ -149,7 +149,7 @@ export default function StaffNcTodo() {
                       </Td>}
                       <Td className="font-mono text-xs">{t.employee_number}</Td>
                       <Td><ClampText className="min-w-32" title={t.display_name}><Link className="text-primary-700 hover:underline" to={`/mdm/staff/${t.employee_id}`}>{t.display_name}</Link></ClampText></Td>
-                      <Td className="whitespace-nowrap">{TODO_LABEL[t.type] ?? t.type}</Td>
+                      <Td className="whitespace-nowrap">{labelOf(TODO_LABEL, t.type)}</Td>
                       <Td><ClampText className="min-w-40">{targetText(t)}</ClampText></Td>
                       <Td className="whitespace-nowrap">{formatDate(t.created_at)}{t.overdue && <span className="ml-1 text-xs font-medium text-warning-fg">overdue</span>}</Td>
                       <Td><ClampText className="min-w-28">{t.created_by ?? '—'}</ClampText></Td>

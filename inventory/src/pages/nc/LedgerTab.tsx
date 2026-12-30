@@ -5,7 +5,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Check, ChevronDown, ChevronRight } from 'lucide-react'
-import { Badge, SortTh, sortParams, useSort, Checkbox, TBody, THead, Table, TableScroll, Td, Th, Tr, Button, Card, ClampText, SkeletonRow, Pagination } from '@uniops/shell'
+import { Badge, SortTh, sortParams, useSort, Checkbox, TBody, THead, Table, TableScroll, Td, Th, Tr, IconButton, Card, ClampText, SkeletonRow, Pagination } from '@uniops/shell'
 import { cn, formatDate } from '@/lib/utils'
 import { formatMoney, formatQty, isNegative } from '@/lib/number'
 import { ncApi, type LedgerAccountRow, type LedgerRow, type LedgerSort } from './ncApi'
@@ -218,10 +218,9 @@ export function LedgerTab({ date, classCode, search, includeUnposted, onIncludeU
                     onClick={drillable ? () => toggle(key) : undefined}>
                     <Td className="w-8 text-fg-muted">
                       {drillable && (
-                        <Button variant="subtle" size="icon-xs" type="button" aria-expanded={open} aria-label={open ? 'Hide voucher lines' : 'Show voucher lines'}
-                          onClick={(e) => { e.stopPropagation(); toggle(key) }}>
-                          {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                        </Button>
+                        <IconButton variant="subtle" size="icon-xs" type="button" aria-expanded={open} label={open ? 'Hide voucher lines' : 'Show voucher lines'}
+                          onClick={(e) => { e.stopPropagation(); toggle(key) }}
+                          icon={open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />} />
                       )}
                     </Td>
                     <Td>

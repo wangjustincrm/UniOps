@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.plant_days import plant_days_since
 from app.core.plant_time import plant_day_bounds, plant_day_start, plant_today
 from app.core.delegation import active_delegator_ids, delegated_broadcast_roles
 from app.models.config import CompanyConfig
@@ -98,12 +99,9 @@ def _fmt(amount: Decimal, currency: str = "CAD") -> str:
 
 
 def _days_ago(dt: datetime | None) -> int:
-    if dt is None:
-        return 0
-    now = datetime.now(tz=timezone.utc)
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return max(0, (now - dt).days)
+    """Plant calendar days since `dt` ("Today" / "N days ago" in Pending
+    Approvals) — the same count as the lists and the Assistant (ISS-0448)."""
+    return plant_days_since(dt)
 
 
 # ── Budget helpers ───────────────────────────────────────────────────────────
@@ -333,6 +331,7 @@ async def _pending_approvals(
             href=f"/pr/{pr.id}",
             requester_name=requester_name or "",
             dept_name=dept_name or "",
+            approval_step_idx=pr.approval_step_idx or 0,
         ))
 
     # POs — filter by open approve_po tasks for this user
@@ -360,6 +359,7 @@ async def _pending_approvals(
             href=f"/po/{po.id}",
             requester_name=requester_name or "",
             dept_name=dept_name or "",
+            approval_step_idx=po.approval_step_idx or 0,
         ))
 
     # PAs — filter by open approve_pa tasks for this user
@@ -389,6 +389,7 @@ async def _pending_approvals(
             href=f"/pa/{pa.id}",
             requester_name=requester_name or "",
             dept_name=dept_name or "",
+            approval_step_idx=pa.approval_step_idx or 0,
         ))
 
     items.sort(key=lambda x: x.submitted_days_ago, reverse=True)
@@ -959,7 +960,7 @@ async def build_cfo(db: AsyncSession) -> DashboardResponse:
             KpiCard(title="Total Committed", value=_fmt(budget.total_committed)),
             KpiCard(title="Total Spent", value=_fmt(budget.total_spent)),
             KpiCard(
-                title="Budget Utilisation",
+                title="Budget Utilization",
                 value=f"{budget.utilisation_pct:.1f}%",
                 alert=util_alert,
             ),

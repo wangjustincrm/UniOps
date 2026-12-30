@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
-import { useReplaceTab, Checkbox, FileInput, Select, Textarea, MenuItem, Badge, Card, usePickerKeys, errorText } from '@uniops/shell'
+import { IconButton, PageTitle, useReplaceTab, Checkbox, FileInput, Select, Textarea, MenuItem, Badge, Card, usePickerKeys, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -205,6 +205,7 @@ export default function PrCreatePage() {
     getValues,
     setValue,
     setError,
+    watch,
     formState: { errors },
   } = useForm<PrForm>({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -648,13 +649,11 @@ export default function PrCreatePage() {
       <div className="flex flex-col gap-3">
         <div className="flex items-center gap-3">
           <Link to="/pr">
-            <Button aria-label="Back" variant="ghost" size="icon-sm">
-              <ArrowLeft className="h-4 w-4" />
-            </Button>
+            <IconButton label="Back" variant="ghost" size="icon-sm" icon={<ArrowLeft className="h-4 w-4" />} />
           </Link>
-          <h1 className="text-2xl font-semibold text-fg">
+          <PageTitle>
             {sourcePr ? `New Purchase Requisition — Copy of ${sourcePr.number}` : 'New Purchase Requisition'}
-          </h1>
+          </PageTitle>
         </div>
         {sourcePr && (
           <div className="rounded-lg border border-info-line bg-info-soft px-4 py-2.5 text-sm text-info-fg">
@@ -714,13 +713,12 @@ export default function PrCreatePage() {
                           className="pl-9 pr-3"
                         />
                         {selectedVendor && (
-                          <Button variant="subtle" size="icon-xs" aria-label="Clear"
+                          <IconButton variant="subtle" size="icon-xs" label="Clear"
                             type="button"
                             onClick={() => { setSelectedVendor(null); setVendorQuery(''); setCopyVendorId(null) }}
                             className="absolute right-1.5 top-1/2 -translate-y-1/2"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </Button>
+                            icon={<X className="h-3.5 w-3.5" />}
+                          />
                         )}
                       </div>
                       {vendorOpen && !selectedVendor && vendorRect && (
@@ -1020,11 +1018,16 @@ export default function PrCreatePage() {
                     label="Delivery Address / Location"
                     htmlFor="delivery"
                     error={errors.deliveryAddress?.message}
-                    hint={config?.delivery_address ? `Default: ${config.delivery_address}` : 'Leave blank to use company default'}
+                    // Not value, placeholder and hint all the same address
+                    // (ISS-0452 D): the placeholder is an example, the hint
+                    // says what a blank field means.
+                    hint={(watch('deliveryAddress') ?? '').trim() ? undefined
+                      : config?.delivery_address ? `Left blank: the company address (${config.delivery_address}) is used.`
+                        : 'Left blank: the company address is used once it is set in Company Settings.'}
                   >
                     <Input
                       id="delivery"
-                      placeholder={config?.delivery_address || 'e.g., Technical Warehouse, Building A'}
+                      placeholder="e.g. Loading dock B, Technical Warehouse"
                       {...register('deliveryAddress')}
                     />
                   </FormField>
@@ -1041,7 +1044,8 @@ export default function PrCreatePage() {
                 <Link to="/pr">
                   <Button type="button" variant="secondary">Cancel</Button>
                 </Link>
-                <Button data-assistant-clear type="submit" disabled>Submit for Approval</Button>
+                <Button data-assistant-clear type="submit" disabled
+                  disabledReason="Pick a procurement type above first." reasonPlacement="beside">Submit for Approval</Button>
               </Card>
             )}
           </div>
@@ -1087,13 +1091,12 @@ export default function PrCreatePage() {
                       <div key={i} className="flex items-center gap-2 rounded-md border border-line bg-surface-subtle px-3 py-2 text-sm">
                         <Paperclip aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-muted" /><span className="flex-1 truncate text-fg-secondary">{f.name}</span>
                         <span className="text-fg-muted text-xs">{formatBytes(f.size)}</span>
-                        <Button variant="danger-ghost" size="icon-xs"
+                        <IconButton variant="danger-ghost" size="icon-xs"
                           type="button"
                           onClick={() => setAttachments((prev) => prev.filter((_, j) => j !== i))}
-                          aria-label="Remove file"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </Button>
+                          label="Remove file"
+                          icon={<X className="h-3.5 w-3.5" />}
+                        />
                       </div>
                     ))}
                   </div>
@@ -1118,7 +1121,8 @@ export default function PrCreatePage() {
                   )}
                   <div data-assistant-clear className="flex items-center gap-3">
                     <Button type="button" variant="secondary" disabled={isSubmitting} onClick={handleDraftSave}>Save as Draft</Button>
-                    <Button type="submit" disabled={!selectedType || isSubmitting || isHardBlock}>
+                    <Button type="submit" disabled={!selectedType || isSubmitting || isHardBlock}
+                      disabledReason={isHardBlock ? 'Over budget: this account blocks submission.' : undefined}>
                       {isSubmitting ? 'Submitting…' : 'Submit for Approval'}
                     </Button>
                   </div>

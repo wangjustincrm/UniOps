@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { AccessMessage, num, qty, SyncBar, thisMonth, traceLink } from '@/lib/costAnalysis'
 
-import { Input, TBody, THead, Table, Td, Th, Tr, Button, Card, ClampText, TableScroll, LoadingState, Spinner } from '@uniops/shell'
+import { Input, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Card, ClampText, TableScroll, LoadingState, Spinner } from '@uniops/shell'
 interface Node {
   material_code: string; material_name: string | null; period: string; made_in_house: boolean
   qty?: number; amount?: number; unit?: number | null; abnormal?: boolean
@@ -142,9 +142,7 @@ function TreeNode({ n, depth, onPath }: { n: Node; depth: number; onPath: Set<st
         <Td className="pr-2" style={{ paddingLeft: 8 + depth * 18 }}>
           <span className="inline-flex items-center gap-1">
             {kids ? (
-              <Button variant="subtle" size="xs" onClick={() => setOpen(!open)}>
-                {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-              </Button>
+              <IconButton variant="subtle" size="xs" onClick={() => setOpen(!open)} label={open ? 'Collapse' : 'Expand'} icon={open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />} />
             ) : <span className="inline-block w-3.5" />}
             <Link to={traceLink(n.material_code, prevMonth(n.period), n.period)} className="font-mono text-primary-700 underline">{n.material_code}</Link>
             {n.material_name && <ClampText className="min-w-32 text-fg-muted">{n.material_name}</ClampText>}

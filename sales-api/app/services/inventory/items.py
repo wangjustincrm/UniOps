@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy import exists, select
 
 from app.domain.address import CA_POSTAL, CA_PROVINCES, postal_mismatch
+from app.domain.config import ITEM_KINDS
 from app.domain.items import check_units, factor, normalise_unit, titles_column, titles_list, units_text
 from app.models.config import DcRouting, Item, ItemPartnerCode, ItemUnit, Partner
 from app.platform.data_filter import integrity
@@ -23,8 +24,12 @@ from app.schemas.items import (
     PartnerCodeRead, PartnerCodeUpdate, UnitRead,
 )
 
+# Items and Partner codes stay on sales.read: an item's own page reads the Items list (the client's byListField) and shows
+# its partner codes, and the order forms look items up — only their menu items and list pages are the technical pages'
+# (user 2026-12-23). Partner locations has no other reader: its API is gated too.
 READ = "sales.read"
 CONFIG = "sales.config"
+OPERATIONS_READ = "sales.operations.read"
 
 
 def _active_units(item: Item) -> list[dict[str, Any]]:
@@ -60,16 +65,17 @@ class ItemRepository(Repository[Item]):
     model = Item
     search_fields = ("item_code", "description", "sku", "upc", "gtin")
     suggestable = ("item_code", "sku")
-    list_fields = ("item_code", "description", "sku", "upc", "gtin", "gross_weight_lb_per_ea", "warehouse_held",
-                   "active", "created_at", "updated_at")
+    list_fields = ("item_code", "description", "kind", "brand", "sku", "upc", "gtin", "gross_weight_lb_per_ea",
+                   "warehouse_held", "active", "created_at", "updated_at")
     labels = {"sku": "SKU", "upc": "UPC", "gtin": "GTIN", "gross_weight_lb_per_ea": "Gross weight per EA (lb)",
-              "warehouse_held": "Held in the warehouse", "units": "Units"}
+              "warehouse_held": "Held in the warehouse", "units": "Units", "kind": "Kind", "brand": "Brand"}
     # Units (the user, 2026-12-01): "has unit X" — an active unit of the item (the row's units are its active ones). Filter
     # only: an item's units are a set, with no order to sort by.
     filterable = {"units": FilterRule(ItemUnit.unit, kind="text", ops=frozenset({"eq", "in"}),
                                       through=lambda c: exists().where(ItemUnit.item_code == Item.item_code, ItemUnit.active.is_(True), c))}
     default_sort = ("item_code",)
-    groupable = ("warehouse_held", "active")
+    groupable = ("kind", "brand", "warehouse_held", "active")
+    enums = {"kind": ITEM_KINDS}  # a choice filter: Product, Marketing, Other
     presets = (Preset("active", "Active", {"filters": [{"field": "active", "op": "eq", "value": "true"}]}),
                Preset("inactive", "Inactive", {"filters": [{"field": "active", "op": "eq", "value": "false"}]}),
                Preset("all", "All"))
@@ -85,8 +91,8 @@ class ItemService(CrudService[Item, ItemRead, ItemCreate, ItemUpdate]):
     resource = Resource(path="/config/items", tags=("items",), history=True)
     write_permission = CONFIG
     csv_key = "item_code"
-    csv_columns = ("item_code", "description", "sku", "upc", "gtin", "gross_weight_lb_per_ea", "warehouse_held",
-                   "units", "active")
+    csv_columns = ("item_code", "description", "kind", "brand", "sku", "upc", "gtin", "gross_weight_lb_per_ea",
+                   "warehouse_held", "units", "active")
     unique_constraints = {"sales_items_item_code_key": ("item.code_taken", "item_code")}
 
     def to_read(self, entity: Item) -> ItemRead:
@@ -245,7 +251,7 @@ class DcRoutingService(CrudService[DcRouting, DcRoutingRead, DcRoutingCreate, Dc
     read_schema = DcRoutingRead
     create_schema = DcRoutingCreate
     update_schema = DcRoutingUpdate
-    read_permission = READ
+    read_permission = OPERATIONS_READ
     resource = Resource(path="/config/dc-routing", tags=("dc-routing",), history=True)
     write_permission = CONFIG
     csv_key = ("partner_code", "ship_to_gln")

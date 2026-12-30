@@ -5,7 +5,8 @@ import type { ApiDepartment } from '@/services/departments'
 import type { MatchStatus } from '@/services/freight'
 import { billedBeforeLabel } from './shipmentInvoices'
 
-import { Select, type BadgeTone } from '@uniops/shell'
+import { Select, humanizeCode, type BadgeTone } from '@uniops/shell'
+import { invoiceStatusCfg } from '@/lib/invoiceStatus'
 
 // ─── Badges ───────────────────────────────────────────────────────────────────
 
@@ -18,18 +19,14 @@ const SHIPMENT_STATUS: Record<string, { label: string; variant: Variant }> = {
 }
 
 export function ShipmentStatusBadge({ status }: { status: string }) {
-  const c = SHIPMENT_STATUS[status] ?? { label: status, variant: 'neutral' as const }
+  const c = SHIPMENT_STATUS[status] ?? { label: humanizeCode(status), variant: 'neutral' as const }
   return <Badge variant={c.variant} dot>{c.label}</Badge>
 }
 
-const INVOICE_STATUS: Record<string, { label: string; variant: Variant }> = {
-  unmatched: { label: 'Matching', variant: 'warning' },
-  matched: { label: 'Matched', variant: 'success' },
-  paid: { label: 'Paid', variant: 'dark' },
-}
-
+// A courier invoice uses the invoice status table, so a not-finalized one is
+// "Unmatched" here as in the Invoices list (ISS-0452, Cassie 23/12).
 export function FreightInvoiceStatusBadge({ status }: { status: string }) {
-  const c = INVOICE_STATUS[status] ?? { label: status, variant: 'neutral' as const }
+  const c = invoiceStatusCfg(status)
   return <Badge variant={c.variant} dot>{c.label}</Badge>
 }
 
@@ -143,24 +140,10 @@ export function CostCenterSelect({
 
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/
 
-/** "2026-10-19" + 30 → "2026-11-18", computed on the calendar, not in UTC. */
-export function addDaysISO(dateOnly: string, days: number): string {
-  const m = DATE_ONLY.exec(dateOnly)
-  if (!m) return ''
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + days)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
+// Adding days to a date is the Shell addDaysISO (calendar arithmetic).
 
 export function isDateOnly(v: string | null | undefined): v is string {
   return !!v && DATE_ONLY.test(v)
-}
-
-/** Whole days since a real timestamp (created_at is a datetime, not a date). */
-export function daysSince(timestamp: string): number {
-  const t = new Date(timestamp).getTime()
-  if (isNaN(t)) return 0
-  return Math.floor((Date.now() - t) / 86_400_000)
 }
 
 /** Money as a number, tolerant of the Decimal-as-string wire format. */

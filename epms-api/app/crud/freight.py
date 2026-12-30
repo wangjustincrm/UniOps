@@ -923,7 +923,7 @@ async def _shared_shipment_blockers(db: AsyncSession, inv: Invoice,
 
 async def finalize(db: AsyncSession, inv: Invoice, user_id: uuid.UUID) -> None:
     if inv.status != "unmatched":
-        raise FreightError(409, "Invoice is already finalised")
+        raise FreightError(409, "Invoice is already finalized")
     lines = await _lines(db, inv.id)
     blockers = await finalize_blockers(db, inv, lines)
     if blockers:
@@ -968,7 +968,7 @@ async def active_pa_for_invoice(db: AsyncSession, invoice_id: uuid.UUID) -> Paym
 
 async def reopen(db: AsyncSession, inv: Invoice) -> None:
     if inv.status != "matched":
-        raise FreightError(409, "Only a finalised, unpaid invoice can be reopened")
+        raise FreightError(409, "Only a finalized, unpaid invoice can be reopened")
     pa = await active_pa_for_invoice(db, inv.id)
     if pa is not None:
         raise FreightError(409, f"{pa.pa_number} holds this invoice — cancel or return it first")

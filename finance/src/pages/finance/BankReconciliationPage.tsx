@@ -36,7 +36,7 @@ import {
 import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
-import { ActionMessage, Button, Checkbox, ChoiceCard, FileInput, Input, Select, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, Card, ClampText, TableScroll, LoadingState, Spinner, Stat } from '@uniops/shell'
+import { RowAction, ActionMessage, Button, Checkbox, ChoiceCard, FileInput, Input, Select, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, Card, ClampText, TableScroll, LoadingState, Spinner, Stat, labelOf } from '@uniops/shell'
 
 interface Account {
   id: string; name: string; bank_name: string; account_masked: string | null
@@ -328,7 +328,7 @@ export default function BankReconciliationPage() {
       `/bank-recon/reconciliations/${reconId}/auto-match`, {}),
     onSuccess: (r) => {
       setFindings(r.findings)
-      const rungs = Object.entries(r.by_method).map(([m, n]) => `${METHOD_LABEL[m] ?? m} ${n}`).join(' · ')
+      const rungs = Object.entries(r.by_method).map(([m, n]) => `${labelOf(METHOD_LABEL, m)} ${n}`).join(' · ')
       flash('ok', `Cleared ${r.bank_lines_cleared} statement line(s) against ${r.book_lines_cleared} ledger line(s)${rungs ? ` — ${rungs}` : ''}. ${r.summary.outstanding_bank_lines} statement and ${r.summary.outstanding_book_lines} ledger line(s) still open.`)
       clearPicks()
       refresh()
@@ -545,8 +545,8 @@ export default function BankReconciliationPage() {
                       </Td>
                       <Td className="w-28">
                         {h.status === 'finalized'
-                          ? <Pill tone="success">signed off</Pill>
-                          : <Pill tone="warning">open</Pill>}
+                          ? <Pill tone="success">Signed Off</Pill>
+                          : <Pill tone="warning">Open</Pill>}
                       </Td>
                       <Td align="right" className="w-36 font-mono text-sm tabular-nums">
                         {/* The number that decides whether it could be signed off */}
@@ -556,8 +556,8 @@ export default function BankReconciliationPage() {
                       </Td>
                       <Td className="text-sm text-fg-muted">
                         {h.finalized_at
-                          ? `signed off ${formatDate(h.finalized_at)}`
-                          : 'not signed off'}
+                          ? `Signed off ${formatDate(h.finalized_at)}`
+                          : 'Not signed off'}
                       </Td>
                       <Td align="right" className="w-32 ">
                         {h.has_report && (
@@ -839,7 +839,7 @@ export default function BankReconciliationPage() {
                             </Td>
                             <Td className="w-36">
                               <Pill tone={KIND_TONE[c.contra_kind]}>
-                                {KIND_LABEL_UI[c.contra_kind] ?? c.contra_kind}
+                                {labelOf(KIND_LABEL_UI, c.contra_kind)}
                               </Pill>
                             </Td>
                             <Td align="right" className="w-24 ">
@@ -900,10 +900,7 @@ export default function BankReconciliationPage() {
                           </Td>
                           <Td align="right" pin="end" className={cn('w-28 whitespace-nowrap', i % 2 === 1 && 'bg-surface-subtle')}>
                             {d.storage_key ? (
-                              <Button variant="link" className="text-xs"
-                                      onClick={() => downloadDoc(d)}>
-                                Download
-                              </Button>
+                              <RowAction action="download" onClick={() => downloadDoc(d)}>Download</RowAction>
                             ) : (
                               <span className="text-xs text-fg-muted" title="Imported before file retention was in place, or the file server rejected it">
                                 not stored
@@ -1116,7 +1113,7 @@ export default function BankReconciliationPage() {
               <Card inset className="mt-4 border-primary-700/30 p-3">
                 <div className="mb-2 flex flex-wrap items-center gap-2">
                   <Pill tone={TRUST_CHIP[METHOD_TRUST[focused.method] ?? 'manual']}>
-                    {METHOD_LABEL[focused.method] ?? focused.method}
+                    {labelOf(METHOD_LABEL, focused.method)}
                   </Pill>
                   <span className="text-xs text-fg-muted">
                     {TRUST_WORD[METHOD_TRUST[focused.method] ?? 'manual']}
@@ -1202,7 +1199,7 @@ export default function BankReconciliationPage() {
                           on one line push each other around and nothing lines up
                           between rows. */}
                       <span className="block font-mono tabular-nums">{money(g.amount, periodCcy)}</span>
-                      <span className="block truncate">{METHOD_LABEL[g.method] ?? g.method}</span>
+                      <span className="block truncate">{labelOf(METHOD_LABEL, g.method)}</span>
                       <span className="block text-2xs text-fg-muted">
                         {g.bank_ids.length} ↔ {g.book_lines.length} lines
                       </span>

@@ -20,7 +20,7 @@ import { formatDateTime } from '@/lib/utils'
 import { vmsRoleLabel } from '@/lib/vmsRoles'
 import { PURPOSES, healthDeclLabel } from '@/lib/visitOptions'
 
-import { Button, Checkbox, Modal, Spinner, Textarea, Badge, useConfirmDialog, DetailHeader, DetailBackButton, DocAction, Card as ShellCard, CardHeader, CardTitle, CardContent } from '@uniops/shell'
+import { Button, Checkbox, Modal, Spinner, Textarea, Badge, useConfirmDialog, DetailHeader, DetailBackButton, DocAction, Card as ShellCard, CardHeader, CardTitle, CardContent, docTabTitle, stepOnScreen } from '@uniops/shell'
 function getRole(): string | null {
   try {
     for (const key of ['vms-auth', 'portal-auth']) {
@@ -42,8 +42,8 @@ export default function VisitDetailPage() {
   const navigate = useNavigate()
 
   const { data: visit, isLoading, error } = useVisit(visitId)
-  const { data: visitor }       = useVisitor(visit?.visitor_id)
-  useDocTabTitle(visitor ? `Visit ${visitor.first_name} ${visitor.last_name}` : undefined)
+  const { data: visitor, isLoading: visitorLoading } = useVisitor(visit?.visitor_id)
+  useDocTabTitle(docTabTitle('Visit', { loading: isLoading || visitorLoading, found: !!visitor, number: visitor && `${visitor.first_name} ${visitor.last_name}`, prefix: 'Visit ' }))
   const { data: host }          = useUserBrief(visit?.host_id)
   const { data: prints }        = useBadgeHistory(visitId)
   const { data: healthDecls }   = useHealthDeclarations(visitId)
@@ -164,7 +164,7 @@ export default function VisitDetailPage() {
       <DetailHeader
         back={<BackLink to="/"><DetailBackButton>Back to Today’s Visits</DetailBackButton></BackLink>}
         title={<>
-          {visitor ? `${visitor.first_name} ${visitor.last_name}` : `Visit #${visit.id.slice(0, 8)}`}
+          {visitor ? `${visitor.first_name} ${visitor.last_name}` : 'Unknown visitor'}
           {visit.additional_visitors.length > 0 && (
             <span className="ml-2 text-sm font-medium text-fg-muted">
               + {visit.additional_visitors.length} {visit.additional_visitors.length === 1 ? 'companion' : 'companions'}
@@ -182,7 +182,8 @@ export default function VisitDetailPage() {
             <DocAction action="check-in" variant="primary"
               onClick={() => goPrint()}
               disabled={!canPrint}
-              title={canPrint ? undefined : `Before printing: ${printBlockers.join('; ')}`}
+              // No title: a disabled button never shows it; the page writes
+              // "Before printing: …" as text already (ISS-0452 E).
             >
               Print badge &amp; check in
             </DocAction>
@@ -257,7 +258,7 @@ export default function VisitDetailPage() {
             const matched = allVisitors.find((v) => v.id === item.visitor_id)
             const label = matched
               ? `${matched.first_name} ${matched.last_name}`
-              : `Visitor ${item.visitor_id.slice(0, 8)}`
+              : 'Visitor'
             const clothing =
               item.clothing_size === 'other'
                 ? (item.clothing_size_other || 'other')
@@ -446,7 +447,7 @@ export default function VisitDetailPage() {
                 <div className="leading-tight">
                   <p className="font-medium">ID Verified — {name}</p>
                   <p className="text-xs">
-                    Confirm you have checked this visitor's photo ID (driver's licence,
+                    Confirm you have checked this visitor's photo ID (driver's license,
                     passport, etc.). Required before the badge can print (PRD VMS-CI-005).
                   </p>
                 </div>
@@ -673,7 +674,8 @@ export default function VisitDetailPage() {
               size="sm"
               variant={approvalKind === 'approve' ? 'success' : approvalKind === 'reject' ? 'danger' : 'warning'}
               onClick={() => action.mutate(
-                { action: approvalKind, comment: approvalComment.trim() || undefined },
+                { action: approvalKind, comment: approvalComment.trim() || undefined,
+                  expected_step: stepOnScreen(visit) },
                 { onSuccess: () => { setApprovalKind(null); setApprovalComment('') } },
               )}
               disabled={

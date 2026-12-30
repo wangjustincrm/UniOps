@@ -33,7 +33,7 @@ import { TEMPLATE_VARIABLE_DOCS } from '@/lib/email-template'
 import type { UserRole, Currency, CurrencyDef } from '@/types'
 import { CURRENCIES } from '@/types'
 
-import { LoadingState, ActionMessage, Checkbox, ChoiceCard, DropdownPortal, FileInput, MenuItem, Modal, Radio, Select, Switch, TBody, THead, Table, Td, Textarea, Th, Tr, useAnchorRect, Badge, Card, cardClass, useNoticeDialog, roleLabel, errorText } from '@uniops/shell'
+import { PageTitle, PageDescription, LoadingState, ActionMessage, Checkbox, ChoiceCard, DropdownPortal, FileInput, MenuItem, Modal, Radio, Select, Switch, TBody, THead, Table, Td, Textarea, Th, Tr, useAnchorRect, Badge, Card, cardClass, useNoticeDialog, roleLabel, errorText, TimeInput } from '@uniops/shell'
 // Roles that may only ever be held as ADDITIONAL roles (granted per-user via
 // identity's user_roles), never as a user's primary/base login role. Keep in
 // step with ApiUserRole in services/users.ts, which deliberately excludes them.
@@ -899,8 +899,8 @@ function EmailTemplates() {
 
   const handleSave = () => { void cs.save({ po_email_subject: subject, po_email_body: body }, 'Template saved') }
   const handleReset = () => {
-    setSubject('Purchase Order {{po_number}} — {{company_name}}')
-    setBody(`Dear {{vendor_name}},\n\nPlease find below our Purchase Order for your reference.\n\nPO Number:          {{po_number}}\nPO Date:            {{po_date}}\nExpected Delivery:  {{expected_delivery}}\nDelivery Address:   {{delivery_address}}\n\nITEMS ORDERED\n{{line_items}}\n\nSubtotal:   {{subtotal}}\nTax:        {{tax}}\nTotal:      {{total}}\n\nPayment Terms: Net 30 days from invoice date.\n\nPlease confirm receipt of this order and advise of any issues with availability or delivery dates.\n\nThis PO was issued via {{company_name}} procurement system. Please reference the PO number on all correspondence and invoices.\n\nRegards,\n{{sender_name}}\n{{company_name}}\n`)
+    setSubject('Purchase Order {po_number} — {company_name}')
+    setBody(`Dear {vendor_name},\n\nPlease find below our Purchase Order for your reference.\n\nPO Number:          {po_number}\nPO Date:            {po_date}\nExpected Delivery:  {expected_delivery}\nDelivery Address:   {delivery_address}\n\nITEMS ORDERED\n{line_items}\n\nSubtotal:   {subtotal}\nTax:        {tax}\nTotal:      {total}\n\nPayment Terms: Net 30 days from invoice date.\n\nPlease confirm receipt of this order and advise of any issues with availability or delivery dates.\n\nThis PO was issued via {company_name} procurement system. Please reference the PO number on all correspondence and invoices.\n\nRegards,\n{sender_name}\n{company_name}\n`)
   }
 
   return (
@@ -923,7 +923,7 @@ function EmailTemplates() {
           {showVars ? '▾' : '▸'} Available template variables
         </Button>
         {showVars && (
-          <div className="rounded-xl border border-line overflow-hidden">
+          <div className="rounded-xl border border-line overflow-x-auto">
             <Table density="compact">
               <THead><Tr>
                 <Th className="w-52">Variable</Th>
@@ -2038,9 +2038,9 @@ function NotificationSettingsSection() {
       <section className="flex flex-col gap-3">
         <h3 className="text-xs font-semibold text-fg-muted">Daily Follow-up Time</h3>
         <p className="text-sm text-fg-muted">Time at which the daily pending-task reminder is dispatched, on plant time (Company Settings → Time Zone).</p>
-        <Input type="time" className="w-36"
+        <TimeInput className="w-36"
           value={settings.followup_time ?? '08:00'}
-          onChange={(e) => setSettings((p) => ({ ...p, followup_time: e.target.value }))} />
+          onChange={(v) => setSettings((p) => ({ ...p, followup_time: v }))} />
       </section>
 
       {/* Test SMTP */}
@@ -2066,7 +2066,7 @@ function NotificationSettingsSection() {
       <section className="flex flex-col gap-3 pt-6 border-t border-line">
         <div>
           <h3 className="text-xs font-semibold text-fg-muted">Email Templates</h3>
-          <p className="text-sm text-fg-muted mt-1">Customise the subject and body for each notification event. Use <code className="text-xs bg-surface-sunken px-1 rounded">{'{variable}'}</code> placeholders.</p>
+          <p className="text-sm text-fg-muted mt-1">Customize the subject and body for each notification event. Use <code className="text-xs bg-surface-sunken px-1 rounded">{'{variable}'}</code> placeholders.</p>
         </div>
         <div className="flex flex-col gap-2">
           {Object.entries(EMAIL_TEMPLATE_LABELS).map(([key, label]) => {
@@ -2213,8 +2213,8 @@ function AdminPanelContent() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold text-fg">Admin Panel</h1>
-        <p className="mt-1 text-sm text-fg-muted">System configuration and user management</p>
+        <PageTitle>Admin Panel</PageTitle>
+        <PageDescription>System configuration and user management</PageDescription>
       </div>
       <div className="flex gap-6 items-start">
         <nav className="w-56 shrink-0 rounded-xl bg-surface shadow-sm overflow-hidden">

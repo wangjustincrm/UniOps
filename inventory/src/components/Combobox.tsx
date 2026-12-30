@@ -14,7 +14,7 @@ import { createPortal } from 'react-dom'
 import { ChevronDown, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-import { Input, Button, Spinner } from '@uniops/shell'
+import { Input, IconButton, Spinner } from '@uniops/shell'
 export interface ComboboxProps<T> {
   /** The input's text (controlled). */
   inputValue: string
@@ -235,19 +235,17 @@ export function Combobox<T>({
       <span className="pointer-events-none absolute inset-y-0 right-1.5 flex items-center gap-0.5 text-fg-muted">
         {loading && open && <Spinner className="h-3.5 w-3.5" />}
         {onClear && inputValue && !disabled && (
-          <Button variant="subtle" size="icon-xs" type="button" aria-label="Clear" tabIndex={-1}
+          <IconButton variant="subtle" size="icon-xs" type="button" label="Clear" tabIndex={-1}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => { onClear(); inputRef.current?.focus() }}
-           >
-            <X className="h-3.5 w-3.5" />
-          </Button>
+            icon={<X className="h-3.5 w-3.5" />}
+           />
         )}
-        <Button variant="subtle" size="icon-xs" type="button" aria-label={open ? 'Close list' : 'Open list'} tabIndex={-1} disabled={disabled}
+        <IconButton variant="subtle" size="icon-xs" type="button" label={open ? 'Close list' : 'Open list'} tabIndex={-1} disabled={disabled}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => { setOpen(!open); inputRef.current?.focus() }}
-         >
-          <ChevronDown className="h-4 w-4" />
-        </Button>
+          icon={<ChevronDown className="h-4 w-4" />}
+         />
       </span>
       {list}
     </div>

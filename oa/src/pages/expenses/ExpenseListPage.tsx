@@ -1,13 +1,13 @@
 import { useState, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, ChevronDown, Receipt, Car, Plane, FileText, Ban } from 'lucide-react'
+import { Plus, ChevronDown, Receipt, Car, Plane, FileText } from 'lucide-react'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { api } from '@/lib/api'
 import { ACTION, STATUS } from '@/lib/status'
 import { Pagination } from '@/components/ui/Pagination'
 import { StatusBadge } from '@/components/ui/badge'
-import { Button, ConfirmDialog, DropdownPortal, MenuItem, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useAnchorRect, useSort, Badge, type BadgeTone, Card, ClampText, TableScroll, errorText } from '@uniops/shell'
+import { RowAction, PageTitle, PageDescription, Button, ConfirmDialog, DropdownPortal, MenuItem, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useAnchorRect, useSort, Badge, type BadgeTone, Card, ClampText, TableScroll, errorText } from '@uniops/shell'
 
 type ExpenseSortKey = 'claim_number' | 'claim_type' | 'employee_name' | 'net_amount' | 'status' | 'date'
 
@@ -121,8 +121,8 @@ export default function ExpenseListPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Expense Claims</h1>
-          <p className="mt-0.5 text-sm text-fg-muted">Expense, mileage, travel and custom-form reimbursements</p>
+          <PageTitle>Expense Claims</PageTitle>
+          <PageDescription>Expense, mileage, travel and custom-form reimbursements</PageDescription>
         </div>
 
         {/* New claim dropdown */}
@@ -235,13 +235,11 @@ export default function ExpenseListPage() {
                   <Td className="text-fg-muted whitespace-nowrap">{formatDate(c.submitted_at ?? c.created_at)}</Td>
                   <Td align="right" pin="end">
                     {c.can_cancel && (
-                      <Button type="button" variant="danger-ghost" size="icon-sm" aria-label="Withdraw claim"
-                        // The row itself navigates to the detail page.
-                        onClick={(e) => { e.stopPropagation(); setPendingCancel(c) }}
-                        title="Withdraw this claim"
-                      >
-                        <Ban className="h-4 w-4" />
-                      </Button>
+                      <RowAction action="withdraw"
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); setPendingCancel(c) }}>
+                        Withdraw
+                      </RowAction>
                     )}
                   </Td>
                 </Tr>

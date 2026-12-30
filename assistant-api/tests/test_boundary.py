@@ -16,6 +16,7 @@ SAME = (
     "app/services/fact_replies.py", "app/services/next_step.py", "app/services/oa_guide.py",
     "app/services/period_words.py", "app/services/query_conditions.py", "app/services/question_routes.py",
     "app/services/reply_language.py", "app/services/rule_book.py", "app/services/rule_verdicts.py",
+    "app/services/xlsx_text.py",
 )
 # The assistant's own two tables, and the health of the process.
 MAY_USE_SQL = {"app/api/v1/assistant_saved.py", "app/services/assistant_port.py", "app/db/base.py",

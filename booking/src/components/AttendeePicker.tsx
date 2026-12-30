@@ -13,7 +13,7 @@ import { Search, X } from 'lucide-react'
 import { directoryService } from '@/services/api'
 import type { DirectoryUserOut } from '@/lib/types'
 
-import { Button, Input, MenuItem, Spinner, usePickerKeys } from '@uniops/shell'
+import { IconButton, Input, MenuItem, Spinner, usePickerKeys } from '@uniops/shell'
 interface Props {
   value: DirectoryUserOut[]
   onChange: (users: DirectoryUserOut[])  => void
@@ -188,14 +188,13 @@ export function AttendeePicker({ value, onChange, excludeUserId }: Props) {
               className="inline-flex items-center gap-1 rounded-full bg-primary-700/10 px-2.5 py-0.5 text-xs font-medium text-primary-700"
             >
               {u.full_name}
-              <Button variant="ghost" size="icon-xs"
+              <IconButton variant="ghost" size="icon-xs"
                 type="button"
                 onClick={() => remove(u.id)}
                 className="ml-0.5"
-                aria-label={`Remove ${u.full_name}`}
-              >
-                <X className="h-3 w-3" />
-              </Button>
+                label={`Remove ${u.full_name}`}
+                icon={<X className="h-3 w-3" />}
+              />
             </span>
           ))}
         </div>

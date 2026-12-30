@@ -7,13 +7,13 @@ import { Plus, Trash2, X, Save, Pencil, RotateCcw, Check, Library, Rows3, Column
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
-import { useConfirmDialog } from '@uniops/shell'
+import { IconButton, useConfirmDialog } from '@uniops/shell'
 import {
   useFactors, useCreateFactor, useUpdateFactor, useDeleteFactor,
   useCreateFactorValue, useUpdateFactorValue, useDeleteFactorValue,
   useFactorTemplates, useCreateFactorFromTemplate,
 } from '@/hooks/useBudget'
-import type { ApiFactor, ApiFactorTemplate, ApiFactorValue } from '@/services/budget'
+import type { ApiFactor, ApiFactorValue } from '@/services/budget'
 import { MenuItem, Badge } from '@uniops/shell'
 
 interface Props {
@@ -59,9 +59,7 @@ export function FactorConfigPanel({ accountId, canEdit }: Props) {
               size="sm" variant="ghost"
               onClick={() => setShowPicker(true)}
               disabled={atLimit}
-              title={atLimit
-                ? 'Max 3 factors per Account. Deactivate one first.'
-                : 'Pick a factor from the shared Factor Library'}
+              title="Pick a factor from the shared Factor Library"
             >
               <Library className="h-3.5 w-3.5" /> From Library
             </Button>
@@ -69,15 +67,17 @@ export function FactorConfigPanel({ accountId, canEdit }: Props) {
               size="sm" variant="ghost"
               onClick={() => setShowAdd(true)}
               disabled={atLimit}
-              title={atLimit
-                ? 'Max 3 factors per Account (Rows × Columns × Sub-Columns). Deactivate one first.'
-                : 'Add a new factor inline'}
+              title="Add a new factor inline"
             >
               <Plus className="h-3.5 w-3.5" /> Add Factor
             </Button>
           </div>
         )}
       </div>
+      {/* The limit as text: a disabled button shows no title (ISS-0452 E). */}
+      {canEdit && !showAdd && !showPicker && atLimit && (
+        <p className="text-xs text-fg-muted">Max {MAX_FACTORS} factors per Account (Rows × Columns × Sub-Columns). Deactivate one first.</p>
+      )}
 
       {grandFathered && (
         <div className="rounded-md bg-warning-soft border border-warning-line px-3 py-2 text-2xs text-warning-fg leading-snug">
@@ -207,9 +207,7 @@ function FactorCard({
             <Button size="sm" variant="ghost" onClick={handleToggleActive}>
               {factor.is_active ? 'Deactivate' : 'Activate'}
             </Button>
-            <Button aria-label="Delete factor" size="icon-sm" variant="ghost" onClick={handleDeleteFactor} title="Delete factor">
-              <Trash2 className="h-3.5 w-3.5 text-danger-fg" />
-            </Button>
+            <IconButton label="Delete factor" size="icon-sm" variant="ghost" onClick={handleDeleteFactor} icon={<Trash2 className="h-3.5 w-3.5 text-danger-fg" />} />
           </div>
         )}
       </div>
@@ -355,22 +353,16 @@ function FactorValueChip({ value, canEdit }: { value: ApiFactorValue; canEdit: b
           className="min-w-32"
           disabled={updateMut.isPending}
         />
-        <Button aria-label="Save (Enter)" variant="ghost" size="icon-xs"
+        <IconButton label="Save (Enter)" variant="ghost" size="icon-xs"
           onClick={saveEdit}
           disabled={updateMut.isPending}
-         
-          title="Save (Enter)"
-        >
-          <Check className="h-3 w-3" />
-        </Button>
-        <Button aria-label="Cancel (Esc)" variant="subtle" size="icon-xs"
+          icon={<Check className="h-3 w-3" />}
+        />
+        <IconButton label="Cancel (Esc)" variant="subtle" size="icon-xs"
           onClick={cancelEdit}
           disabled={updateMut.isPending}
-         
-          title="Cancel (Esc)"
-        >
-          <X className="h-3 w-3" />
-        </Button>
+          icon={<X className="h-3 w-3" />}
+        />
       </div>
     )
   }
@@ -382,33 +374,24 @@ function FactorValueChip({ value, canEdit }: { value: ApiFactorValue; canEdit: b
         {value.value_name}
       </span>
       {canEdit && value.is_active && (
-        <Button aria-label="Rename value" variant="subtle" size="icon-xs"
+        <IconButton label="Rename value" variant="subtle" size="icon-xs"
           onClick={startEdit}
-         
-          title="Rename value"
-        >
-          <Pencil className="h-3 w-3" />
-        </Button>
+          icon={<Pencil className="h-3 w-3" />}
+        />
       )}
       {canEdit && !value.is_active && (
-        <Button aria-label="Reactivate value" variant="ghost" size="icon-xs"
+        <IconButton label="Reactivate value" variant="ghost" size="icon-xs"
           onClick={reactivate}
           disabled={updateMut.isPending}
-         
-          title="Reactivate value"
-        >
-          <RotateCcw className="h-3 w-3" />
-        </Button>
+          icon={<RotateCcw className="h-3 w-3" />}
+        />
       )}
       {canEdit && value.is_active && (
-        <Button aria-label="Deactivate value" variant="subtle" size="icon-xs"
+        <IconButton label="Deactivate value" variant="subtle" size="icon-xs"
           onClick={() => deleteMut.mutate(value.id)}
           disabled={deleteMut.isPending}
-         
-          title="Deactivate value"
-        >
-          <X className="h-3 w-3" />
-        </Button>
+          icon={<X className="h-3 w-3" />}
+        />
       )}
     </div>
   )
@@ -461,9 +444,7 @@ function FactorLibraryPicker({
     <div className="rounded-lg border border-primary-300 bg-primary-50/30 p-3">
       <div className="flex items-center justify-between mb-2">
         <p className="text-xs font-semibold text-primary-700">Pick from Factor Library</p>
-        <Button aria-label="Close" variant="subtle" size="icon-xs" onClick={onClose}>
-          <X className="h-3.5 w-3.5" />
-        </Button>
+        <IconButton label="Close" variant="subtle" size="icon-xs" onClick={onClose} icon={<X className="h-3.5 w-3.5" />} />
       </div>
 
       {isLoading ? (

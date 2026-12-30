@@ -1,5 +1,5 @@
 // Portal talks to EPMS API for auth + tasks, OA API for expense tasks
-import { detailText } from '@uniops/shell'
+import { httpError } from '@uniops/shell'
 import { signOutExpired } from './signOut'
 
 
@@ -46,7 +46,7 @@ async function epmsRequest<T>(method: string, path: string, body?: unknown): Pro
     // Attach the raw `detail` (and status) to the thrown Error so callers that need
     // structured info (e.g. 409 {"locked":[{role,key}]} from the Access Control
     // Matrix) can inspect it beyond the flattened message string.
-    const err = new Error(detailText(errBody.detail, `HTTP ${res.status}`)) as Error & { detail?: unknown; status?: number }
+    const err = httpError(res.status, errBody.detail, `HTTP ${res.status}`) as Error & { detail?: unknown; status?: number }
     err.detail = errBody.detail
     err.status = res.status
     throw err
@@ -63,7 +63,7 @@ async function oaRequest<T>(method: string, path: string, body?: unknown): Promi
   })
   if (!res.ok) {
     const b = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(detailText(b.detail, `HTTP ${res.status}`))
+    throw httpError(res.status, b.detail, `HTTP ${res.status}`)
   }
   if (res.status === 204 || res.headers.get('content-length') === '0') return undefined as T
   return res.json()
@@ -83,7 +83,7 @@ async function budgetRequest<T>(method: string, path: string, body?: unknown): P
   }
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(detailText(errBody.detail, `HTTP ${res.status}`))
+    throw httpError(res.status, errBody.detail, `HTTP ${res.status}`)
   }
   if (res.status === 204 || res.headers.get('content-length') === '0') return undefined as T
   return res.json()
@@ -104,7 +104,7 @@ async function mdmRequest<T>(method: string, path: string, body?: unknown): Prom
   }
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(detailText(errBody.detail, `HTTP ${res.status}`))
+    throw httpError(res.status, errBody.detail, `HTTP ${res.status}`)
   }
   if (res.status === 204 || res.headers.get('content-length') === '0') return undefined as T
   return res.json()
@@ -124,7 +124,7 @@ export async function mdmUpload<T>(path: string, form: FormData): Promise<T> {
   if (res.status === 401) { signOutExpired() }
   if (!res.ok) {
     const b = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(detailText(b.detail, `HTTP ${res.status}`))
+    throw httpError(res.status, b.detail, `HTTP ${res.status}`)
   }
   return res.json()
 }
@@ -208,7 +208,7 @@ export async function epmsUpload<T>(path: string, file: File, fieldName = 'file'
   if (res.status === 401) { signOutExpired() }
   if (!res.ok) {
     const b = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(detailText(b.detail, `HTTP ${res.status}`))
+    throw httpError(res.status, b.detail, `HTTP ${res.status}`)
   }
   return res.json()
 }
@@ -239,7 +239,7 @@ async function financeRequest<T>(method: string, path: string, body?: unknown): 
   }
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(detailText(errBody.detail, `HTTP ${res.status}`))
+    throw httpError(res.status, errBody.detail, `HTTP ${res.status}`)
   }
   if (res.status === 204 || res.headers.get('content-length') === '0') return undefined as T
   return res.json()
@@ -276,7 +276,7 @@ async function mrpRequest<T>(method: string, path: string, body?: unknown): Prom
   }
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(detailText(errBody.detail, `HTTP ${res.status}`))
+    throw httpError(res.status, errBody.detail, `HTTP ${res.status}`)
   }
   if (res.status === 204 || res.headers.get('content-length') === '0') return undefined as T
   return res.json()
@@ -303,7 +303,7 @@ export async function financeUpload<T>(path: string, file: File): Promise<T> {
   }
   if (!res.ok) {
     const b = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(detailText(b.detail, `HTTP ${res.status}`))
+    throw httpError(res.status, b.detail, `HTTP ${res.status}`)
   }
   return res.json()
 }
@@ -326,7 +326,7 @@ export async function financeUploadFields<T>(
   }
   if (!res.ok) {
     const b = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(detailText(b.detail, `HTTP ${res.status}`))
+    throw httpError(res.status, b.detail, `HTTP ${res.status}`)
   }
   return res.json()
 }
@@ -336,7 +336,7 @@ export async function financeDownload(path: string, filename: string): Promise<v
   const res = await fetch(`${FINANCE_API}/finance/v1${path}`, { headers: authHeaders() })
   if (!res.ok) {
     const b = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(detailText(b.detail, `HTTP ${res.status}`))
+    throw httpError(res.status, b.detail, `HTTP ${res.status}`)
   }
   const blob = await res.blob()
   const url = URL.createObjectURL(blob)
@@ -365,7 +365,7 @@ export async function budgetUpload<T>(
   }
   if (!res.ok) {
     const b = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(detailText(b.detail, `HTTP ${res.status}`))
+    throw httpError(res.status, b.detail, `HTTP ${res.status}`)
   }
   return res.json()
 }

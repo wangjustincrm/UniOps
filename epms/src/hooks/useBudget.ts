@@ -5,10 +5,10 @@ import { useConfig } from '@/hooks/useConfig'
 import type {
   CreateBudgetL1Body, UpdateBudgetL1Body,
   CreateBudgetAccountBody, UpdateBudgetAccountBody,
-  ApiActualsScope,
+  ApiActualsScope, PlanActionBody,
 } from '@/services/budget'
 import { fiscalYearOptions } from './fiscalYears'
-import { refreshAfterPlanAction } from './budgetPlanActionRefresh'
+import { refreshAfterPlanAction, refreshAfterPlanRefusal } from './budgetPlanActionRefresh'
 
 // ── Catalog ───────────────────────────────────────────────────────────────────
 
@@ -259,9 +259,14 @@ export function useUpdatePlanLine() {
 export function usePlanAction() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ planId, action, comment }: { planId: string; action: string; comment?: string }) =>
-      budgetService.planAction(planId, action, comment),
+    mutationFn: ({ planId, body }: { planId: string; body: PlanActionBody }) =>
+      budgetService.planAction(planId, body),
     onSuccess: (_, vars) => refreshAfterPlanAction(qc, vars.planId),
+    // A refusal (the plan moved on in another tab, ISS-0450) re-reads too, so
+    // the page shows where the plan is now next to the reason. The plan page
+    // is an editor and is not a re-reading tab, so the Shell does not do this
+    // for it (ISS-0460).
+    onError: (e, vars) => refreshAfterPlanRefusal(qc, vars.planId, e),
   })
 }
 

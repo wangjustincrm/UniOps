@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Search, Plus, Filter, Copy } from 'lucide-react'
-import { SortTh, sortParams, useSort, Checkbox, Select, TBody, THead, Table, Td, Th, Tr, Badge, ClampText } from '@uniops/shell'
+import { RowAction, PageTitle, SortTh, sortParams, useSort, Checkbox, Select, TBody, THead, Table, Td, Th, Tr, Badge, ClampText } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { StatusBadge } from '@/components/ui/badge'
@@ -124,7 +124,7 @@ export default function PrListPage() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold text-fg">Purchase Requisitions</h1>
+        <PageTitle>Purchase Requisitions</PageTitle>
         <div className="flex items-center gap-2">
           {selectedPrId && (
             <Button
@@ -247,7 +247,7 @@ export default function PrListPage() {
                     <Link to={`/pr/${pr.id}`} className="font-medium text-primary-600 hover:underline whitespace-nowrap">{pr.number}</Link>
                   </Td>
                   <Td className="text-fg">
-                    <p className="line-clamp-2 min-w-44 max-w-64 break-words" title={pr.title}>{pr.title}</p>
+                    <p className="line-clamp-2 min-w-40 max-w-64 break-words" title={pr.title}>{pr.title}</p>
                   </Td>
                   <Td className="text-fg-secondary"><ClampText className="max-w-40">{pr.created_by_name ?? '—'}</ClampText></Td>
                   <Td className="text-fg-secondary"><ClampText className="max-w-40">{pr.vendor_name}</ClampText></Td>
@@ -266,7 +266,7 @@ export default function PrListPage() {
                   </Td>
                   <Td className="text-fg-muted whitespace-nowrap">{formatDate(pr.submitted_at ?? '')}</Td>
                   <Td pin="end" className="group-hover:bg-primary-50">
-                    <Link to={`/pr/${pr.id}`}><Button variant="ghost" size="sm">View</Button></Link>
+                    <RowAction as={Link} action="view" to={`/pr/${pr.id}`}>View</RowAction>
                   </Td>
                 </Tr>
               ))}

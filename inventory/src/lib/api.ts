@@ -7,7 +7,7 @@
 //   * mrp-api       (VITE_MRP_API_URL)  — the WMS snapshot (/inventory/*),
 //     which stays where it is; this module only reads it (design §7.1)
 //   * epms-api      (VITE_EPMS_API_URL) — branding + GET /config/me/permissions
-import { detailText } from '@uniops/shell'
+import { httpError } from '@uniops/shell'
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) || 'http://localhost:8013'
 const MRP_BASE = (import.meta.env.VITE_MRP_API_URL as string | undefined) || 'http://localhost:8011'
 const EPMS_BASE = (import.meta.env.VITE_EPMS_API_URL as string | undefined) || 'http://localhost:8000'
@@ -47,7 +47,7 @@ export const isApiError = (e: unknown): e is ApiError => e instanceof ApiError
 async function toApiError(res: Response): Promise<ApiError> {
   const body = await res.json().catch(() => ({ detail: res.statusText }))
   const detail = (body as { detail?: unknown })?.detail
-  return new ApiError(detailText(detail, `HTTP ${res.status}`), res.status, detail)
+  return new ApiError(httpError(res.status, detail, `HTTP ${res.status}`).message, res.status, detail)
 }
 
 async function authFetch(url: string, opts: { method?: string; body?: unknown } = {}): Promise<Response> {

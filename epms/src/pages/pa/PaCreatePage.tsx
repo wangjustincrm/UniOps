@@ -1,8 +1,9 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
+import { grStatusBadge } from '@/lib/grStatus'
 import { useSearchParams } from 'react-router-dom'
 import { FreightPaCreate } from './FreightPaCreate'
 import { DirectPaCreate } from './DirectPaCreate'
-import { Checkbox, ChoiceCard, FileInput, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Badge, Card, errorText } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, Checkbox, ChoiceCard, FileInput, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Badge, Card, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, AlertTriangle, CreditCard, Info, Package, FileText, CircleDot, Upload, X } from 'lucide-react'
@@ -1024,14 +1025,12 @@ function PoPaCreate() {
     <div className="flex flex-col gap-6 max-w-4xl">
       {/* Header */}
       <div className="flex items-center gap-3">
-        <Button aria-label="Back" variant="subtle" size="icon-sm" onClick={() => replaceTab('/pa')}>
-          <ArrowLeft className="h-5 w-5" />
-        </Button>
+        <IconButton label="Back" variant="subtle" size="icon-sm" onClick={() => replaceTab('/pa')} icon={<ArrowLeft className="h-5 w-5" />} />
         <div>
-          <h1 className="text-2xl font-semibold text-fg">New Payment Application</h1>
-          <p className="text-sm text-fg-muted mt-0.5">
+          <PageTitle>New Payment Application</PageTitle>
+          <PageDescription>
             {isAgreementMode ? 'Create a payment request against an agreement' : 'Create a payment request linked to a PO'}
-          </p>
+          </PageDescription>
         </div>
       </div>
 
@@ -1319,7 +1318,7 @@ function PoPaCreate() {
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-mono text-xs font-semibold text-primary-700">{gr.number}</span>
-                            <span className="text-xs capitalize text-fg-secondary">{gr.status.replace(/_/g, ' ')}</span>
+                            <span className="text-xs text-fg-secondary">{grStatusBadge(gr.status).label}</span>
                           </div>
                           <div className="text-xs text-fg-muted mt-0.5">
                             {gr.gr_type === 'physical' ? 'Physical' : 'Service'} · Received {formatDate(gr.received_at)}
@@ -1340,7 +1339,7 @@ function PoPaCreate() {
                   <CircleDot className="h-3.5 w-3.5" /> PO Line Items
                   <span className="text-fg-muted font-normal">(select items covered by this PA)</span>
                 </p>
-                <div className="rounded-lg border border-line overflow-hidden">
+                <div className="rounded-lg border border-line overflow-x-auto">
                   <Table density="compact">
                     <THead>
                       <Tr>
@@ -1904,10 +1903,9 @@ function PoPaCreate() {
                         {f.name}
                         <span className="text-fg-muted">({formatBytes(f.size)})</span>
                       </span>
-                      <Button variant="danger-ghost" size="icon-xs" aria-label={`Remove ${f.name}`} type="button"
-                        onClick={() => setAttachments((a) => a.filter((_, j) => j !== i))}>
-                        <X className="h-3.5 w-3.5" />
-                      </Button>
+                      <IconButton variant="danger-ghost" size="icon-xs" label={`Remove ${f.name}`} type="button"
+                        onClick={() => setAttachments((a) => a.filter((_, j) => j !== i))}
+                        icon={<X className="h-3.5 w-3.5" />} />
                     </Card>
                   ))}
                 </ul>

@@ -1,10 +1,12 @@
+import { DashLink } from '@/components/dashboard/DashLink'
+import { ArrowRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
 import { useRolePermissions } from '@/hooks/useConfig'
 import { useAuthStore } from '@/stores/auth.store'
 import { formatAmount } from '@/lib/utils'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, cardClass, ClampText } from '@uniops/shell'
+import { PageTitle, SortTh, useSortableRows, TBody, THead, Table, Td, Tr, cardClass, ClampText } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 // Same status words and colours as the Purchase Orders list (ISS-0307: this
 // table showed the raw lowercase status).
@@ -29,7 +31,7 @@ export default function ProcurementDashboard() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold text-fg">Procurement Dashboard</h1>
+      <PageTitle>Procurement Dashboard</PageTitle>
 
       {/* Stats bar */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -51,7 +53,7 @@ export default function ProcurementDashboard() {
           <div className="rounded-xl bg-surface shadow-sm p-5">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-base font-semibold text-fg">Recent Purchase Orders</h2>
-              <Link to="/po" className="text-xs text-primary-600 hover:underline">View all →</Link>
+              <DashLink to="/po">View all</DashLink>
             </div>
             {recentPos.length === 0 ? (
               <p className="py-8 text-center text-sm text-fg-muted">No purchase orders yet.</p>
@@ -98,17 +100,17 @@ export default function ProcurementDashboard() {
               {/* DSH-017: only for those who may create a PO (epms.po.write, as the API checks). */}
               {canCreatePo && (
                 <Link to="/po/new" className="flex items-center justify-between rounded-lg bg-accent-fill px-4 py-3 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
-                  <span>New Purchase Order</span><span>→</span>
+                  <span>New Purchase Order</span><ArrowRight aria-hidden className="h-4 w-4 shrink-0" />
                 </Link>
               )}
               <Link to="/po" className={cn(cardClass({ inset: true }), 'flex items-center justify-between px-4 py-3 text-sm font-medium text-fg-secondary hover:bg-surface-subtle transition-colors')}>
-                <span>View All POs</span><span className="text-fg-muted">→</span>
+                <span>View All POs</span><ArrowRight aria-hidden className="h-4 w-4 shrink-0 text-fg-muted" />
               </Link>
               <Link to="/gr" className={cn(cardClass({ inset: true }), 'flex items-center justify-between px-4 py-3 text-sm font-medium text-fg-secondary hover:bg-surface-subtle transition-colors')}>
-                <span>Goods Receipts</span><span className="text-fg-muted">→</span>
+                <span>Goods Receipts</span><ArrowRight aria-hidden className="h-4 w-4 shrink-0 text-fg-muted" />
               </Link>
               <Link to="/invoices" className={cn(cardClass({ inset: true }), 'flex items-center justify-between px-4 py-3 text-sm font-medium text-fg-secondary hover:bg-surface-subtle transition-colors')}>
-                <span>Invoices</span><span className="text-fg-muted">→</span>
+                <span>Invoices</span><ArrowRight aria-hidden className="h-4 w-4 shrink-0 text-fg-muted" />
               </Link>
             </div>
           </div>

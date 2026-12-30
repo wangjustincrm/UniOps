@@ -1,3 +1,4 @@
+import { DashLink } from '@/components/dashboard/DashLink'
 import { Link } from 'react-router-dom'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
@@ -5,7 +6,7 @@ import { useRolePermissions } from '@/hooks/useConfig'
 import { mayReceiveGoods } from '@/lib/documentActions'
 import { useAuthStore } from '@/stores/auth.store'
 import { displayTimeZone, formatDate } from '@/lib/utils'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, ClampText } from '@uniops/shell'
+import { PageTitle, SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, ClampText, labelOf } from '@uniops/shell'
 
 const GR_STATUS_TONE: Record<string, BadgeTone> = {
   pending_ack:        'warning',
@@ -17,7 +18,7 @@ const GR_STATUS_TONE: Record<string, BadgeTone> = {
 }
 
 const GR_STATUS_LABEL: Record<string, string> = {
-  pending_ack:        'Pending ACK',
+  pending_ack:        'Pending Acknowledgement',
   collection_pending: 'Collection Pending',
   collected:          'Collected',
   confirmed:          'Confirmed',
@@ -28,7 +29,7 @@ const GR_STATUS_LABEL: Record<string, string> = {
 function GrStatusBadge({ status }: { status: string }) {
   return (
     <Badge variant={GR_STATUS_TONE[status] ?? 'neutral'}>
-      {GR_STATUS_LABEL[status] ?? status}
+      {labelOf(GR_STATUS_LABEL, status)}
     </Badge>
   )
 }
@@ -46,7 +47,7 @@ export default function WarehouseDashboard() {
     gr_type: (g) => (g.gr_type === 'physical' ? 'Physical' : 'Service'),
     po_number: (g) => g.po_number,
     vendor_name: (g) => g.vendor_name,
-    status: (g) => GR_STATUS_LABEL[g.status] ?? g.status,
+    status: (g) => labelOf(GR_STATUS_LABEL, g.status),
     created_at: (g) => g.created_at,
   })
 
@@ -55,7 +56,7 @@ export default function WarehouseDashboard() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold text-fg">Warehouse Dashboard</h1>
+        <PageTitle>Warehouse Dashboard</PageTitle>
         {canReceive && (
           <Link to="/gr/new" className="rounded-lg bg-accent-fill px-4 py-2 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
             + New GR
@@ -96,7 +97,7 @@ export default function WarehouseDashboard() {
       <div className="rounded-xl bg-surface shadow-sm p-5">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-base font-semibold text-fg">Open Goods Receipts</h2>
-          <Link to="/gr" className="text-xs text-primary-600 hover:underline">View all →</Link>
+          <DashLink to="/gr">View all</DashLink>
         </div>
 
         {recentGrs.length === 0 ? (
@@ -143,7 +144,7 @@ export default function WarehouseDashboard() {
                     <Td className="pr-3"><GrStatusBadge status={gr.status} /></Td>
                     <Td className="pr-3 text-fg-muted whitespace-nowrap">{formatDate(gr.created_at)}</Td>
                     <Td pin="end" className="group-hover:bg-surface-subtle">
-                      <Link to={`/gr/${gr.id}`} className="text-xs text-primary-600 hover:underline whitespace-nowrap">View →</Link>
+                      <DashLink to={`/gr/${gr.id}`}>View</DashLink>
                     </Td>
                   </Tr>
                 ))}

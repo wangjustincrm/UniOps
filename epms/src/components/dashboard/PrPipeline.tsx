@@ -1,3 +1,4 @@
+import { DashLink } from '@/components/dashboard/DashLink'
 import { useState } from 'react'
 import { AlertTriangle, Check, ChevronRight, ChevronDown, Package, Warehouse, FileText, CreditCard } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -175,9 +176,7 @@ export function PrPipeline({ items }: PrPipelineProps) {
       {items.length === 0 && (
         <div className="rounded-xl bg-surface shadow-sm py-10 text-center">
           <p className="text-sm text-fg-muted mb-3">No purchase requisitions yet</p>
-          <Link to="/pr/new" className="text-sm text-primary-600 hover:underline">
-            Create your first PR →
-          </Link>
+          <DashLink to="/pr/new">Create your first PR</DashLink>
         </div>
       )}
 

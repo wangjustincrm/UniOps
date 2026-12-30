@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { cn, formatAmount } from '@/lib/utils'
 import type { MilestoneRowIn } from '@/services/agreement'
 
-import { Input, TBody, THead, Table, Td, Th, Tr } from '@uniops/shell'
+import { IconButton, Input, TBody, THead, Table, Td, Th, Tr } from '@uniops/shell'
 function newMilestoneRow(): MilestoneRowIn {
   return { milestone_name: '', expected_timing: '', expected_amount: '', amount_pct: '' }
 }
@@ -139,7 +139,7 @@ export function MilestoneEditor(props: {
   return (
     <div className="flex flex-col gap-3">
       <div className="overflow-x-auto rounded-lg border border-line">
-        <Table density="compact" className="min-w-[640px]">
+        <Table density="compact">
           <THead>
             <Tr>
               <Th className="w-8">#</Th>
@@ -168,7 +168,7 @@ export function MilestoneEditor(props: {
                     disabled={disabled}
                     onChange={(e) => update(i, { milestone_name: e.target.value })}
                     placeholder="e.g. Design sign-off"
-                    inputSize="sm"
+                    inputSize="sm" className="min-w-40"
                   />
                 </Td>
                 <Td>
@@ -178,7 +178,7 @@ export function MilestoneEditor(props: {
                     disabled={disabled}
                     onChange={(e) => update(i, { expected_timing: e.target.value })}
                     placeholder="e.g. Within 1 week after contract signing"
-                    inputSize="sm"
+                    inputSize="sm" className="min-w-48"
                   />
                 </Td>
                 <Td>
@@ -211,15 +211,14 @@ export function MilestoneEditor(props: {
                   />
                 </Td>
                 <Td>
-                  <Button variant="danger-ghost" size="icon-xs"
+                  <IconButton variant="danger-ghost" size="icon-xs"
                     type="button"
                     onClick={() => removeRow(i)}
                     disabled={disabled}
                    
-                    aria-label={`Remove stage ${i + 1}`}
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </Button>
+                    label={`Remove stage ${i + 1}`}
+                    icon={<X className="h-3.5 w-3.5" />}
+                  />
                 </Td>
               </Tr>
               )

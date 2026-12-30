@@ -42,4 +42,17 @@ describe('Assistant Markdown (ISS-0012)', () => {
     expect(container.querySelector('em')).toBeNull()
     expect(container.textContent).toBe('qty * price = total')
   })
+  it('shows escaped asterisks of data as asterisks, not bold (ISS-0454)', () => {
+    const { container } = render(<Markdown text={'标题是 \\*\\*\\* RUSH \\*\\*\\* Glass bottles'} />)
+    expect(container.querySelector('strong')).toBeNull()
+    expect(container.querySelector('em')).toBeNull()
+    expect(container.textContent).toBe('标题是 *** RUSH *** Glass bottles')
+  })
+
+  it('keeps bold around an escaped value and an escaped pipe inside a cell (ISS-0454)', () => {
+    const md = '**\\*\\*\\* RUSH \\*\\*\\* Glass**\n\n| PR | Title |\n|---|---|\n| PR-1 | \\*\\*\\* RUSH \\*\\*\\* a\\|b |'
+    const { container } = render(<Markdown text={md} />)
+    expect(container.querySelector('p strong')?.textContent).toBe('*** RUSH *** Glass')
+    expect([...container.querySelectorAll('td')].map((t) => t.textContent)).toEqual(['PR-1', '*** RUSH *** a|b'])
+  })
 })

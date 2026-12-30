@@ -57,10 +57,15 @@ describe('Badge / createStatusBadge', () => {
     expect(container.textContent).toBe('Removed')
     expect(statusLabel('approved')).toBe('Approved')
   })
-  it('unknown status falls back to the raw value, neutral', () => {
-    const { container } = render(<StatusBadge status="mystery" />)
-    expect(container.textContent).toBe('mystery')
+  it('unknown status reads as words, neutral, and warns once in development (ISS-0452)', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { container } = render(<><StatusBadge status="partially_received" /><StatusBadge status="partially_received" /></>)
+    expect(container.textContent).toBe('Partially ReceivedPartially Received')
     expect(container.firstElementChild!.className).toContain('bg-surface-sunken')
+    expect(statusLabel('mystery')).toBe('Mystery')
+    expect(statusLabel('constructor')).toBe('Constructor')
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes('partially_received'))).toHaveLength(1)
+    warn.mockRestore()
   })
   it('renders only semantic colour classes', () => {
     const { container } = render(<><Badge variant="danger" dot>x</Badge><Badge variant="warning">y</Badge></>)
@@ -177,9 +182,45 @@ describe('Table', () => {
     }
   })
 
-  it('without fit nothing changes: nowrap headers, usual padding, no pin', () => {
+  it('fit is the default (ISS-0447): a plain <Table> gets the tighter fit cells', () => {
     const { container } = render(
       <Table><THead><Tr><SortTh label="Vendor" sortKey="v" sort={null} onSort={() => {}} /><Th>Actions</Th></Tr></THead>
+        <TBody><Tr><Td>A</Td><Td>Open</Td></Tr></TBody></Table>,
+    )
+    expect(container.querySelector('th')!.className).toContain('px-3')
+    expect(container.querySelector('td')!.className).toContain('px-3')
+    expect(container.querySelector('td')!.className).not.toContain('px-4')
+  })
+
+  it('pin="start" (ISS-0447 A5): the first column keeps its width, text wraps in ClampText', () => {
+    const { container } = render(
+      <Table fit={false}><THead><Tr><Th pin="start" pinWidth={176}>Product</Th><Th pin="start" pinWidth={90} pinLeft={176}>Metric</Th></Tr></THead>
+        <TBody><Tr><Td pin="start" pinWidth={176}>S0093 A very long product name from Canada</Td><Td pin="start" pinWidth={90} pinLeft={176}>Demand</Td></Tr></TBody></Table>,
+    )
+    const [th1, th2] = Array.from(container.querySelectorAll('th'))
+    const [td1, td2] = Array.from(container.querySelectorAll('td'))
+    for (const c of [th1, td1]) {
+      expect(c.className).toContain('sticky')
+      expect(c.style.width).toBe('176px')
+      expect(c.style.minWidth).toBe('176px')
+      expect(c.style.maxWidth).toBe('176px')
+      expect(c.style.left).toBe('0px')
+    }
+    expect(th2.style.left).toBe('176px')
+    expect(td2.style.left).toBe('176px')
+    const clamp = td1.querySelector('span')!
+    expect(clamp.className).toContain('line-clamp-2')
+    expect(clamp.className).toContain('wrap-anywhere')
+    expect(clamp.title).toBe('S0093 A very long product name from Canada')
+    // a cell that is not pinned is untouched
+    const plain = render(<Table><TBody><Tr><Td>x</Td></Tr></TBody></Table>).container.querySelector('td')!
+    expect(plain.getAttribute('style')).toBeNull()
+    expect(plain.className).not.toContain('sticky')
+  })
+
+  it('fit={false} nothing changes: nowrap headers, usual padding, no pin', () => {
+    const { container } = render(
+      <Table fit={false}><THead><Tr><SortTh label="Vendor" sortKey="v" sort={null} onSort={() => {}} /><Th>Actions</Th></Tr></THead>
         <TBody><Tr><Td>A</Td><Td>Open</Td></Tr></TBody></Table>,
     )
     const [sortTh, th] = Array.from(container.querySelectorAll('th'))
@@ -220,6 +261,30 @@ describe('Select', () => {
     const wrap = container.firstElementChild!.className
     expect(wrap).toContain('inline-block')
     expect(wrap).not.toMatch(/(^|\s)w-full(\s|$)/)
+  })
+  it('is never narrower than 10rem, whatever the page class; narrow drops that (ISS-0447 C2)', () => {
+    const { container } = render(<Select className="w-28" defaultValue="a"><option value="a">Bank Transfer</option></Select>)
+    expect((container.firstElementChild as HTMLElement).style.minWidth).toBe('10rem')
+    const n = render(<Select narrow className="w-24" defaultValue="a"><option value="a">25</option></Select>).container
+    expect((n.firstElementChild as HTMLElement).style.minWidth).toBe('')
+    expect(n.querySelector('select')!.hasAttribute('narrow')).toBe(false)
+  })
+})
+
+describe('Input date / month / time least width (ISS-0447 A2)', () => {
+  it('a month field is at least 10.5rem even with w-36 (December 2026 fits)', () => {
+    const { container } = render(<Input type="month" className="w-36" aria-label="m" />)
+    expect(container.querySelector('input')!.style.minWidth).toBe('10.5rem')
+  })
+  it('date and time fields have their own least width; a page style cannot lower it', () => {
+    const d = render(<Input type="date" style={{ minWidth: 20 }} aria-label="d" />).container.querySelector('input')!
+    expect(d.style.minWidth).toBe('9rem')
+    const t = render(<Input type="time" aria-label="t" />).container.querySelector('input')!
+    expect(t.style.minWidth).toBe('7.5rem')
+  })
+  it('text fields and bare inputs are left alone', () => {
+    expect(render(<Input aria-label="x" className="w-20" />).container.querySelector('input')!.getAttribute('style')).toBeNull()
+    expect(render(<Input bare type="date" aria-label="y" />).container.querySelector('input')!.getAttribute('style')).toBeNull()
   })
 })
 
@@ -315,7 +380,8 @@ describe('control state', () => {
     expect(e.className).not.toContain('border-warning-line')
     expect(e).toHaveAttribute('aria-invalid', 'true')
     expect(screen.getByLabelText('t').className).toContain('border-warning-line')
-    expect(screen.getByLabelText('s').className).toContain('border-warning-line')
+    // The themed Select (ISS-0432): the visible button carries the frame.
+    expect(screen.getByRole('button', { name: 's' }).className).toContain('border-warning-line')
   })
 })
 
@@ -449,5 +515,12 @@ describe('Stat (ISS-0350)', () => {
     const v = screen.getByText('-1.00')
     expect(v.className).toContain('text-danger-fg')
     expect(v.className).toContain('text-sm')
+  })
+  it('loading shows a grey bar, never the figure (ISS-0455 C1)', () => {
+    const { rerender } = render(<Stat label="Unmatched" value={0} loading />)
+    expect(screen.queryByText('0')).toBeNull()
+    expect(screen.getByRole('status', { name: 'Loading' })).toBeTruthy()
+    rerender(<Stat label="Unmatched" value={0} />)
+    expect(screen.getByText('0')).toBeTruthy()
   })
 })

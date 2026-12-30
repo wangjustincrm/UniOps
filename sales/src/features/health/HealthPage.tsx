@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  ActionButton, Badge, Button, DetailList, LocalTable, PageHeader, Section, StatCard, TourScope, formatDateTime, useOpenRecord, type ColumnDef, useRefresh, columnsOf, useLookup, QueryState, ActionErrors, Stack, Cluster, Text, Columns,
+  ActionButton, Badge, Button, DetailList, LocalTable, PageHeader, Section, StatCard, TourScope, formatDateTime, useOpenRecord, type ColumnDef, useRefresh, columnsOf, useLookup, QueryState, ActionErrors, Stack, Cluster, Text, Columns, useCan,
 } from '@/platform-ui'
+import { CONFIG } from '@/hooks/usePermissions'
 import { testConnection, type ConnectionTest } from '@/features/configuration/connections/connectionsApi'
 import { fetchHealth, type CheckRead, type GateEventRead, type HealthRead } from './healthApi'
 import { HealthBadge } from './HealthBadge'
@@ -50,13 +51,16 @@ export default function HealthPage() {
   const navigate = useNavigate()
   const openRecord = useOpenRecord()
   const openList = useOpenList()
+  // Connections and Notification rules are System Admin's pages (user 2026-12-23): their links only for them.
+  const canConfig = useCan(CONFIG)
   const q = useLookup(['sales', 'health'], fetchHealth, { refetchInterval: 60_000, errors: 'inline' })
   useRefresh(q, { queryKey: ['sales', 'health'], compare: () => ({ text: null }) })
   if (!q.data) return <QueryState q={q} skeleton="h-60">{() => null}</QueryState>
   const h: HealthRead = q.data
   const byKey = Object.fromEntries(h.checks.map((c) => [c.key, c]))
+  const opens = (c: CheckRead | undefined) => !!c?.link && (canConfig || !c.key.startsWith('connection:'))
   const open = (c: CheckRead) => {
-    if (!c.link) return
+    if (!c.link || !opens(c)) return
     if (c.key.startsWith('connection:')) openRecord('/config/connections', Number(c.key.split(':')[1]))
     else openList(c.link, c.label)
   }
@@ -66,7 +70,7 @@ export default function HealthPage() {
     colCheckRead.text('detail', 'Detail'),
     { id: 'open', header: '', cell: ({ row: { original: c } }) => (
       <Cluster as="span" gap={2} align="stretch">
-        {c.link && <Button size="sm" variant="secondary" onClick={() => open(c)}>Open</Button>}
+        {opens(c) && <Button size="sm" variant="secondary" onClick={() => open(c)}>Open</Button>}
         {c.key.startsWith('connection:') && <TestConnection id={Number(c.key.split(':')[1])} />}
       </Cluster>
     ) },
@@ -90,7 +94,7 @@ export default function HealthPage() {
           const n = h.cards[key] ?? 0
           const c = check ? byKey[check] : undefined
           return <StatCard key={key} label={label} count={n} tone={key === 'critical' && n ? 'danger' : n && key !== 'waiting_ack' ? 'warning' : 'neutral'}
-            onOpen={c?.link ? () => open(c) : undefined} />
+            onOpen={c && opens(c) ? () => open(c) : undefined} />
         })}
       </Columns>
       <section aria-label="Switches">
@@ -110,10 +114,10 @@ export default function HealthPage() {
       <Section label="Go-live gate" plain level={2}
         title={<>Go-live gate {h.gate_ok ? <Badge variant="success">Ready</Badge> : <Badge variant="danger">Not ready</Badge>}</>}>
         <Text as="p" tone="soft" size="sm">
-          Writing is turned on for a channel only when each of these events has recipients and a test notification was sent (Configuration → Notifications).
+          Writing is turned on for a channel only when each of these events has recipients and a test notification was sent (System Admin: Configuration → Notifications).
         </Text>
         <LocalTable<GateEventRead> ariaLabel="Go-live gate" columns={gateColumns} rows={h.gate} rowKey={(g) => g.event_type} />
-        <span><Button size="sm" variant="secondary" onClick={() => navigate('/config/notifications')}>Open the notification rules</Button></span>
+        {canConfig && <span><Button size="sm" variant="secondary" onClick={() => navigate('/config/notifications')}>Open the notification rules</Button></span>}
       </Section>
     </Stack>
     </TourScope>

@@ -21,7 +21,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, Check, Lightbulb, Link2, Lock, Sparkles, Trash2, X } from 'lucide-react'
-import { Badge, Button, ConfirmDialog, Spinner, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { PageTitle, PageDescription, Badge, Button, IconButton, ConfirmDialog, Spinner, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
 import { isApiError } from '@/lib/api'
 import { MatrixGrid, type GridRow as MatrixRow, type GridCol as MatrixCol } from '@/components/MatrixGrid'
 import { cellKey, parseCellKey } from '@/components/matrixGrid/pasteLogic'
@@ -942,10 +942,10 @@ export default function SalesForecastPage() {
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-lg font-semibold text-fg">Sales Forecast</h1>
-          <p className="text-xs text-fg-muted">
+          <PageTitle>Sales Forecast</PageTitle>
+          <PageDescription>
             A continuous, always-current forecast — edits save automatically. Months before {currentMonth} are locked.
-          </p>
+          </PageDescription>
         </div>
         <div className="flex items-center gap-3">
           <SaveIndicator state={saveState} />
@@ -1144,13 +1144,13 @@ export default function SalesForecastPage() {
                     // already works around, by hanging the tooltip off a
                     // plain, never-disabled wrapping <span> instead.
                     <span title={bindBlocked ? 'Waiting for autosave to finish before this can bind' : 'Bind to material code'}>
-                      <Button
+                      <IconButton
                         variant="subtle"
                         size="icon-xs"
                         type="button"
                         onClick={(e) => { e.stopPropagation(); if (!bindBlocked) setBindTarget(intent) }}
                         disabled={bindBlocked}
-                        aria-label={
+                        label={
                           bindBlocked
                             ? `Bind ${row.label} to a material code — disabled until autosave finishes`
                             : `Bind ${row.label} to a material code`
@@ -1169,9 +1169,8 @@ export default function SalesForecastPage() {
                             ? 'h-5 w-5 shrink-0 cursor-not-allowed text-fg-faint disabled:opacity-100'
                             : 'h-5 w-5 shrink-0 text-fg-muted hover:text-accent-fg'
                         }
-                      >
-                        <Link2 className="h-3.5 w-3.5" />
-                      </Button>
+                        icon={<Link2 className="h-3.5 w-3.5" />}
+                      />
                     </span>
                   )}
                   {intent && (
@@ -1180,33 +1179,31 @@ export default function SalesForecastPage() {
                     // wrong name stayed on this grid forever. Same
                     // disabled-button tooltip workaround as Bind above.
                     <span title={bindBlocked ? 'Waiting for autosave to finish' : 'Drop this planned product'}>
-                      <Button
+                      <IconButton
                         variant="subtle"
                         size="icon-xs"
                         type="button"
                         onClick={(e) => { e.stopPropagation(); if (!bindBlocked) setDropTarget(intent) }}
                         disabled={bindBlocked}
-                        aria-label={`Drop ${row.label} — a planned product that was never bound`}
+                        label={`Drop ${row.label} — a planned product that was never bound`}
                         className={
                           bindBlocked
                             ? 'h-5 w-5 shrink-0 cursor-not-allowed text-fg-faint disabled:opacity-100'
                             : 'h-5 w-5 shrink-0 text-fg-muted hover:text-danger-fg'
                         }
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                        icon={<Trash2 className="h-3.5 w-3.5" />}
+                      />
                     </span>
                   )}
                   {showRemove && (
-                    <Button variant="danger-ghost" size="icon-xs"
+                    <IconButton variant="danger-ghost" size="icon-xs"
                       type="button"
                       onClick={(e) => { e.stopPropagation(); handleRemoveAddedRow(row.id) }}
-                      aria-label={`Remove ${row.label} — not yet saved`}
+                      label={`Remove ${row.label} — not yet saved`}
                       title="Remove — not yet saved"
                       className="shrink-0"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </Button>
+                      icon={<X className="h-3.5 w-3.5" />}
+                    />
                   )}
                 </span>
               )

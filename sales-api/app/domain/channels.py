@@ -12,3 +12,10 @@ UNIT_FOUND_BY_SALES = ("SHOPIFY", "AMAZON")
 SUBTOTAL_SOURCES = ("SHOPIFY", "AMAZON")
 # Our own online store: its buyers, new buyers and cities (Home's Online store section, the customers).
 OWN_STORE_SOURCES = ("SHOPIFY",)
+# Home's sections (user 2026-12-29): Retail = purchase orders from retailers (EDI 850); Online = the consumer stores.
+# An order of any other source (a manual order: gifts, extra shipments) is not a sale.
+RETAIL_SOURCES = ("EDI_850",)
+ONLINE_SOURCES = SUBTOTAL_SOURCES
+# A source whose orders are sales only in these statuses (user 2026-12-29): an Amazon order is priced and final once it
+# ships; before that it is Pending (shown by itself), and about one in four is cancelled.
+SALE_ONLY_IN = {"AMAZON": ("Shipped",)}

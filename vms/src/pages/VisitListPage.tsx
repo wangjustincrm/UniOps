@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Plus, AlertCircle } from 'lucide-react'
-import { Pagination, SortTh, useSort, sortParams, TBody, THead, Table, Td, Tr, Card, buttonVariants, ClampText, TableScroll } from '@uniops/shell'
+import { PageTitle, PageDescription, Pagination, SortTh, useSort, sortParams, TBody, THead, Table, Td, Tr, Card, buttonVariants, ClampText, TableScroll } from '@uniops/shell'
 import { useVisits, type Visit } from '@/services/api'
 import { StatusBadge, AccessAreaBadge, OverdueBadge, isVisitOverdue } from '@/components/StatusBadge'
-import { displayTimeZone, formatDate, formatDateTime, localToday } from '@/lib/utils'
+import { formatDate, formatDateTime, formatWeekday, localToday } from '@/lib/utils'
 
 /** vms-api /visits ?sort= keys (app/crud/visit.py VISIT_SORTABLE). */
 export type VisitSortKey = 'visitor' | 'company' | 'planned_arrival' | 'access_area' | 'status'
@@ -29,15 +29,15 @@ export default function VisitListPage({ scope }: { scope: 'today' | 'all' }) {
 
   const title = scope === 'today' ? 'Today’s Visits' : 'All Visits'
   const subtitle = scope === 'today'
-    ? `${new Date().toLocaleDateString('en-CA', { weekday: 'long', timeZone: displayTimeZone() })}, ${formatDate(new Date())}`
+    ? `${formatWeekday(new Date())}, ${formatDate(new Date())}`
     : `${data?.total ?? 0} total`
 
   return (
     <div>
       <div className="flex items-start justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">{title}</h1>
-          <p className="mt-1 text-sm text-fg-muted">{subtitle}</p>
+          <PageTitle>{title}</PageTitle>
+          <PageDescription>{subtitle}</PageDescription>
         </div>
         {/* Shared primary-button look (filled accent, ISS-0302). */}
         <Link to="/new" className={buttonVariants()}>
@@ -83,7 +83,7 @@ export default function VisitListPage({ scope }: { scope: 'today' | 'all' }) {
                     <ClampText>
                       {v.visitor
                         ? `${v.visitor.first_name} ${v.visitor.last_name}`
-                        : `Visit #${v.id.slice(0, 8)}`}
+                        : 'Unknown visitor'}
                     </ClampText>
                   </Link>
                 </Td>

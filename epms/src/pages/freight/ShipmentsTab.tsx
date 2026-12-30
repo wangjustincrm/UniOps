@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Plus, Search, Package, Pencil, Ban, ScanLine, Eye, Paperclip } from 'lucide-react'
+import { Plus, Search, Package, ScanLine, Paperclip } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Pagination } from '@/components/ui/Pagination'
-import { cn, formatDate } from '@/lib/utils'
+import { cn, formatDate, plantDaysSince } from '@/lib/utils'
 import { ATTACHMENT_RULE, uploadProblem } from '@/lib/uploadLimits'
 import { useDepartments } from '@/hooks/useDepartments'
 import { useCostCenters } from '@/hooks/useCostCenters'
@@ -16,8 +16,8 @@ import {
   freightService, readWaybill, shipmentAttachmentService,
   type DefaultCostCenter, type Direction, type FreightShipment, type ShipmentStatus,
 } from '@/services/freight'
-import { CostCenterSelect, ProjectBadge, ShipmentStatusBadge, daysSince } from './freightUi'
-import { Checkbox, Chip, FileInput, Modal, Radio, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Card, ClampText, TableActions, LoadingState, errorText } from '@uniops/shell'
+import { CostCenterSelect, ProjectBadge, ShipmentStatusBadge } from './freightUi'
+import { RowAction, Checkbox, Chip, FileInput, Modal, Radio, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Card, ClampText, TableActions, LoadingState, errorText } from '@uniops/shell'
 import { ShipmentAttachmentsPanel, StagedShipmentAttachments } from './ShipmentAttachments'
 import { ShipmentInvoiceLinks } from './ShipmentInvoiceLinks'
 import { shipmentInvoices } from './shipmentInvoices'
@@ -132,7 +132,7 @@ export function ShipmentsTab({ canManage }: { canManage: boolean }) {
               </THead>
               <TBody>
                 {rows.map((s) => {
-                  const age = daysSince(s.created_at)
+                  const age = plantDaysSince(s.created_at) ?? 0   // plant calendar days (ISS-0448)
                   const stale = s.status === 'pending' && age > AGEING_DAYS
                   return (
                     <Tr key={s.id} className={cn('border-b border-line-subtle', stale ? 'bg-danger-50/60' : 'bg-surface')}>
@@ -154,9 +154,9 @@ export function ShipmentsTab({ canManage }: { canManage: boolean }) {
                         {s.is_project ? (
                           <>
                             <ProjectBadge />
-                            <div className="mt-0.5 max-w-56 truncate text-fg-secondary" title={s.project_info ?? ''}>
+                            <ClampText className="mt-0.5 max-w-56 text-fg-secondary" title={s.project_info ?? ''}>
                               {s.project_info}
-                            </div>
+                            </ClampText>
                           </>
                         ) : (
                           <>
@@ -179,27 +179,17 @@ export function ShipmentsTab({ canManage }: { canManage: boolean }) {
                       </Td>
                       <Td align="right" pin="end" className={cn('whitespace-nowrap', stale && 'bg-danger-50')}>
                         <TableActions align="end" className="gap-1">
-                          <Link
-                            to={`/freight/shipments/${s.id}`}
-                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-fg-secondary hover:bg-surface-sunken"
-                          >
-                            <Eye className="h-3.5 w-3.5" /> View
-                          </Link>
+                          <RowAction as={Link} action="view" to={`/freight/shipments/${s.id}`}>View</RowAction>
                           {s.status === 'pending' && (<>
-                            <Button variant="ghost" size="xs"
-                              onClick={() => setDialog({ mode: 'edit', shipment: s })}
-                             
-                            >
-                              <Pencil className="h-3.5 w-3.5" /> Edit
-                            </Button>
-                            <Button
-                              variant="danger-ghost"
-                              size="xs"
+                            <RowAction action="edit"
+                              onClick={() => setDialog({ mode: 'edit', shipment: s })}>
+                              Edit
+                            </RowAction>
+                            <RowAction action="void"
                               onClick={() => handleVoid(s)}
-                              disabled={voidShipment.isPending}
-                            >
-                              <Ban className="h-3.5 w-3.5" /> Void
-                            </Button>
+                              disabled={voidShipment.isPending}>
+                              Void
+                            </RowAction>
                           </>)}
                         </TableActions>
                       </Td>

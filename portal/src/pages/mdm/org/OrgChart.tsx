@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 import { useStaffPerm } from '@/pages/mdm/staff/shared'
 import { Combobox, type ComboOption } from './Combobox'
 
-import { Button, ChoiceCard, Input, MenuItem, Segmented, Select, Card, Badge, cardClass } from '@uniops/shell'
+import { PageTitle, Button, IconButton, ChoiceCard, Input, MenuItem, Segmented, Select, Card, Badge, cardClass } from '@uniops/shell'
 type Relation = 'child' | 'assistant'
 type Drop = 'before' | 'after' | 'inside'
 interface Box { id: string; parent_id: string | null; relation: Relation; tone: string | null }
@@ -328,7 +328,7 @@ export default function OrgChart() {
       {/* No own padding: PortalPageLayout's <main> already pads (ISS-0306, 30/11). */}
       <div>
         <div className="mb-4 flex flex-wrap items-center gap-2">
-          <h1 className="mr-2 text-lg font-semibold text-fg">Org Chart</h1>
+          <PageTitle className="mr-2">Org Chart</PageTitle>
           <Segmented size="md" items={[{ key: 'units' as const, label: 'Departments' }, { key: 'people' as const, label: 'Reporting Lines' }]}
             value={view} onChange={(v) => { setView(v); setPicked(null) }} />
           {view === 'people' && (
@@ -348,9 +348,9 @@ export default function OrgChart() {
           )}
           <div className="ml-auto flex gap-2">
             <Card inset className="flex items-center">
-              <Button variant="subtle" size="icon" aria-label="Zoom out" onClick={() => setZoom((z) => Math.max(0.4, z - 0.1))}><Minus className="h-4 w-4" /></Button>
+              <IconButton variant="subtle" size="icon" label="Zoom out" onClick={() => setZoom((z) => Math.max(0.4, z - 0.1))} icon={<Minus className="h-4 w-4" />} />
               <Button variant="subtle" size="md" className="w-14 px-0 font-mono tabular-nums" title="Fit to the page" onClick={() => fit()}>{Math.round(zoom * 100)}%</Button>
-              <Button variant="subtle" size="icon" aria-label="Zoom in" onClick={() => setZoom((z) => Math.min(1.2, z + 0.1))}><Plus className="h-4 w-4" /></Button>
+              <IconButton variant="subtle" size="icon" label="Zoom in" onClick={() => setZoom((z) => Math.min(1.2, z + 0.1))} icon={<Plus className="h-4 w-4" />} />
             </Card>
             {view === 'people' && (
               <>

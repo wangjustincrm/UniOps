@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useReplaceTab, FileInput, Select, Textarea, MenuItem, Badge, errorText } from '@uniops/shell'
+import { IconButton, PageTitle, useReplaceTab, FileInput, Select, Textarea, MenuItem, Badge, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, Search, Upload, X, Paperclip, Check } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
@@ -287,11 +287,9 @@ export default function AgreementCreatePage() {
       {/* Page header */}
       <div className="flex items-center gap-3">
         <Link to="/agreements">
-          <Button aria-label="Back" variant="ghost" size="icon-sm">
-            <ArrowLeft className="h-4 w-4" />
-          </Button>
+          <IconButton label="Back" variant="ghost" size="icon-sm" icon={<ArrowLeft className="h-4 w-4" />} />
         </Link>
-        <h1 className="text-2xl font-semibold text-fg">New Agreement</h1>
+        <PageTitle>New Agreement</PageTitle>
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -329,13 +327,12 @@ export default function AgreementCreatePage() {
                     error={!!errors.vendor} className="pl-9 pr-3"
                   />
                   {selectedVendor && (
-                    <Button variant="subtle" size="icon-xs" aria-label="Clear"
+                    <IconButton variant="subtle" size="icon-xs" label="Clear"
                       type="button"
                       onClick={() => { setSelectedVendor(null); setVendorQuery('') }}
                       className="absolute right-1.5 top-1/2 -translate-y-1/2"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </Button>
+                      icon={<X className="h-3.5 w-3.5" />}
+                    />
                   )}
                 </div>
                 {vendorOpen && !selectedVendor && vendorRect && (
@@ -574,13 +571,12 @@ export default function AgreementCreatePage() {
                     error={!!errors.owner} className="pl-9 pr-3"
                   />
                   {selectedOwner && (
-                    <Button variant="subtle" size="icon-xs" aria-label="Clear"
+                    <IconButton variant="subtle" size="icon-xs" label="Clear"
                       type="button"
                       onClick={() => { setSelectedOwner(null); setOwnerQuery('') }}
                       className="absolute right-1.5 top-1/2 -translate-y-1/2"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </Button>
+                      icon={<X className="h-3.5 w-3.5" />}
+                    />
                   )}
                 </div>
                 {ownerOpen && !selectedOwner && ownerRect && (
@@ -668,14 +664,13 @@ export default function AgreementCreatePage() {
               <div key={i} className="flex items-center gap-2 rounded-md border border-line bg-surface-subtle px-3 py-2 text-sm">
                 <Paperclip aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-muted" /><span className="flex-1 truncate text-fg-secondary">{f.name}</span>
                 <span className="text-fg-muted text-xs">{formatBytes(f.size)}</span>
-                <Button variant="danger-ghost" size="icon-xs"
+                <IconButton variant="danger-ghost" size="icon-xs"
                   type="button"
                   onClick={() => setAttachments((prev) => prev.filter((_, j) => j !== i))}
                  
-                  aria-label="Remove file"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </Button>
+                  label="Remove file"
+                  icon={<X className="h-3.5 w-3.5" />}
+                />
               </div>
             ))}
           </div>

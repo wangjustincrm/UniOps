@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { BackLink } from '@/components/BackLink'
-import { Button, DisclosureButton, FileInput, Input, Segmented, Select, Textarea, useReplaceTab, Badge, Card } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, IconButton, DisclosureButton, FileInput, Input, Segmented, Select, Textarea, useReplaceTab, Badge, Card } from '@uniops/shell'
 import { oaRoutes } from '@/app/routes'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { Plus, Trash2, AlertTriangle, ArrowLeft, Paperclip, Upload, X } from 'lucide-react'
@@ -237,11 +237,10 @@ function CategorySection({
                     }}
                   />
                   {isOver && <OverLimitBadge amount={perDay} limit={limit!} />}
-                  <Button variant="danger-ghost" size="icon-xs" type="button" onClick={() => onRemove(li.line_number)}
-                    aria-label={`Remove ${label} line ${k + 1}`}
-                    className="ml-auto">
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
+                  <IconButton variant="danger-ghost" size="icon-xs" type="button" onClick={() => onRemove(li.line_number)}
+                    label={`Remove ${label} line ${k + 1}`}
+                    className="ml-auto"
+                    icon={<Trash2 className="h-3.5 w-3.5" />} />
                 </div>
 
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -421,10 +420,9 @@ function CategorySection({
                     <div className="mt-0.5 flex items-center gap-2 rounded border border-line bg-surface-subtle px-2 py-1.5 text-sm">
                       <Paperclip className="h-3.5 w-3.5 text-fg-muted shrink-0" />
                       <span className="flex-1 truncate text-fg-secondary">{li._file.name}</span>
-                      <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" type="button" onClick={() => onUpdate(li.line_number, { _file: null })}
-                        title="Remove attachment">
-                        <X className="h-3.5 w-3.5" />
-                      </Button>
+                      <IconButton variant="danger-ghost" size="icon-xs" label="Remove" type="button" onClick={() => onUpdate(li.line_number, { _file: null })}
+                        title="Remove attachment"
+                        icon={<X className="h-3.5 w-3.5" />} />
                     </div>
                   ) : (
                     <label className="mt-0.5 flex cursor-pointer items-center gap-1.5 self-start rounded border border-dashed border-line-strong px-2 py-1.5 text-xs font-medium text-fg-muted hover:border-primary-400 hover:text-primary-700 transition-colors w-fit">
@@ -770,10 +768,10 @@ export default function TrvCreatePage({ editClaimId }: EditableFormProps = {}) {
         <BackLink to="/expenses" className="inline-flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg-secondary mb-4">
           <ArrowLeft className="h-4 w-4" />Back to Expenses
         </BackLink>
-        <h1 className="text-2xl font-semibold text-fg">
+        <PageTitle>
           {editing ? `Edit ${editing.claim_number}` : 'Travel Expense Claim'}
-        </h1>
-        <p className="mt-0.5 text-sm text-fg-muted">TRV — reimbursement for business travel</p>
+        </PageTitle>
+        <PageDescription>TRV — reimbursement for business travel</PageDescription>
       </div>
 
       {/* Over-limit warning banner */}

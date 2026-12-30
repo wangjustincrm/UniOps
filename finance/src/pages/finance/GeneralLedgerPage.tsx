@@ -18,7 +18,7 @@ import { financeApi } from '@/lib/api'
 import { cn, currentMonthISO, formatAmount, formatDate, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
-import { ActionMessage, Checkbox, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Button , Modal, Badge, ClampText, TableScroll, LoadingState, Alert } from '@uniops/shell'
+import { ActionMessage, Checkbox, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Button, IconButton , Modal, Badge, ClampText, TableScroll, LoadingState, Alert } from '@uniops/shell'
 
 interface TBRow {
   account_code: string; account_name: string; account_type: string | null
@@ -469,8 +469,8 @@ function OpeningModal({ onClose, onSaved, onError }: {
             <Input type="number" step="0.01" value={l.amount} placeholder="0.00"
                    onChange={(e) => setLine(i, { amount: e.target.value })}
                    className="text-right font-mono" />
-            <Button variant="danger-ghost" size="icon-sm" aria-label="Remove" onClick={() => setLines((p) => p.filter((_, idx) => idx !== i))}
-                   ><Trash2 className="h-4 w-4" /></Button>
+            <IconButton variant="danger-ghost" size="icon-sm" label="Remove" onClick={() => setLines((p) => p.filter((_, idx) => idx !== i))} icon={<Trash2 className="h-4 w-4" />}
+                   />
           </div>
         ))}
       </div>

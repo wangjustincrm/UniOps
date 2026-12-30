@@ -267,6 +267,7 @@ async def plan_action(
         await approval_client.execute_plan_action(
             bearer_token=token, plan_id=plan_id,
             action=payload.action, comment=payload.comment,
+            expected_step=payload.expected_step,
         )
     except httpx.HTTPStatusError as e:
         # Surface approval-api's status/detail to the caller

@@ -81,6 +81,8 @@ class PaDirectUpdate(BaseModel):
 class PaActionRequest(BaseModel):
     action: Literal["submit", "approve", "return", "reject", "cancel", "recall"]
     comment: str | None = None
+    # approve / return / reject: the approval step on the caller's page (ISS-0450).
+    expected_step: int | None = None
 
 
 class PaymentRecord(BaseModel):

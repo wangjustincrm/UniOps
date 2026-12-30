@@ -59,6 +59,22 @@ export interface AssistantSources {
   /** How many rules a rules answer was read from, and their areas. */
   rules?: number
   areas?: string[]
+  /**
+   * What "Show evidence" lists when no query ran: a chain answer's documents,
+   * one line each (ISS-0454: the toggle opened to nothing).
+   */
+  items?: AssistantEvidenceItem[] | null
+}
+
+/** One line of the evidence list (AssistantSources.items). */
+export interface AssistantEvidenceItem {
+  kind: string
+  number: string | null
+  status?: string | null
+  /** A layer of the chain this person may not see. */
+  not_visible?: boolean
+  /** How many more of this kind the chain holds than are listed. */
+  more?: number
 }
 
 export type AssistantKind =

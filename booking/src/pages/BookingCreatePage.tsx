@@ -21,7 +21,7 @@ import { SuggestionPanel } from '@/components/SuggestionPanel'
 import type { RoomWithStatusOut } from '@/lib/types'
 import { useBookingAuth } from '@/store/auth'
 
-import { Button, Checkbox, FormField, Input, LoadingState, Section, Select, Spinner, Textarea, cardClass, useTabSaved } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, Checkbox, FormField, Input, LoadingState, Section, Select, Spinner, Textarea, cardClass, useTabSaved, docTabTitle } from '@uniops/shell'
 // ── Time options (15-min steps, 06:00–23:00) ──────────────────────────────────
 
 function buildTimeOptions(startHour: number, endHour: number): string[] {
@@ -65,7 +65,7 @@ export default function BookingCreatePage() {
   const currentUserId = useBookingAuth((s) => s.user?.id)
 
   const { data: room, isLoading: roomLoading } = useRoomDetail(roomId)
-  useDocTabTitle(room?.name && `Book ${room.name}`)
+  useDocTabTitle(docTabTitle('Room', { loading: roomLoading, found: !!room, number: room?.name, prefix: 'Book ' }))
 
   // ── Form state ──────────────────────────────────────────────────────────────
   const today = todayISO()
@@ -197,6 +197,13 @@ export default function BookingCreatePage() {
     !create.isPending
   )
 
+  // Why Book Room is grey, every reason that applies (ISS-0452 E).
+  const submitBlockers = [
+    !title.trim() && 'Enter a title.',
+    !hasWindow && 'Pick an end time after the start time.',
+    videoConflict && 'This room has no video conferencing.',
+  ].filter((r): r is string => !!r)
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!canSubmit || !roomId) return
@@ -324,11 +331,11 @@ export default function BookingCreatePage() {
 
         {/* Page title */}
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Book {room.name}</h1>
-          <p className="mt-1 text-sm text-fg-muted">
+          <PageTitle>Book {room.name}</PageTitle>
+          <PageDescription>
             {[room.floor, room.area].filter(Boolean).join(' · ')}
             {room.capacity > 0 && ` · Capacity: ${room.capacity}`}
-          </p>
+          </PageDescription>
         </div>
 
         {/* Form */}
@@ -369,7 +376,15 @@ export default function BookingCreatePage() {
               <FormField label="Start time" required>
                 <Select
                   value={startTime}
-                  onChange={(e) => setStart(e.target.value)}
+                  onChange={(e) => {
+                    const s = e.target.value
+                    setStart(s)
+                    // The End list only offers times after the start. An end
+                    // no longer in it showed the first offered time (15:15)
+                    // while the form still held the old one, so Book Room
+                    // stayed grey with no reason (ISS-0452 E): hold what is shown.
+                    if (endTime <= s) setEnd(TIME_OPTIONS.find((t) => t > s) ?? endTime)
+                  }}
                   className="w-full"
                 >
                   {TIME_OPTIONS.map((t) => (
@@ -475,6 +490,7 @@ export default function BookingCreatePage() {
               type="submit"
               size="md"
               disabled={!canSubmit}
+              disabledReason={submitBlockers.join(' ') || undefined}
               loading={create.isPending}
             >
               {series ? 'Book Series' : 'Book Room'}

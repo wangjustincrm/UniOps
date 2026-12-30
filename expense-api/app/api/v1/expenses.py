@@ -193,10 +193,16 @@ async def approvable_document_ids(
             arms.append(and_(TM.assigned_user_id.is_(None),
                              func.lower(TM.assigned_role).in_(deleg_roles)))
 
+    from app.models.expense import ExpenseClaim as EC
     q = select(TM.document_id).where(
         TM.is_completed.is_(False),
         TM.type.like("approve_%"),
         or_(*arms),
+        # Never the caller's own claim: the claimant cannot decide it (the
+        # Approve button and the action endpoint refuse it, OA.md §10.2), so it
+        # is no approval work for them in any list — the Portal inbox listed a
+        # Finance BP claimant's own claims under Finance review (ISS-0451).
+        TM.document_id.not_in(select(EC.id).where(EC.employee_id == user_id)),
     )
     if doc_types:
         exact = [d for d in doc_types if not d.endswith("%")]
@@ -1364,7 +1370,8 @@ async def expense_action(
     key = _action_key(claim.claim_type)
     status_before = claim.status
     try:
-        await delegate_action(key, str(claim_id), action, body.comment, token)
+        await delegate_action(key, str(claim_id), action, body.comment, token,
+                              expected_step=body.expected_step)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except ValueError as exc:

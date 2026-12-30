@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Search, Receipt, Plus, CheckCircle2, XCircle, Trash2, Paperclip, AlertTriangle, ExternalLink } from 'lucide-react'
-import { ChipGroup, Input, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, type Sort, useSort, Badge, Card, buttonVariants, ClampText, errorText } from '@uniops/shell'
+import { Search, Receipt, Plus, Paperclip, AlertTriangle } from 'lucide-react'
+import { RowAction, PageTitle, PageDescription, ChipGroup, Input, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, type Sort, useSort, Badge, Card, ClampText, errorText, docRef } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { StatusBadge, statusLabel } from '@/components/ui/badge'
 import { Pagination } from '@/components/ui/Pagination'
@@ -140,10 +140,10 @@ export default function ReceiptListPage() {
       {/* Page header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Agreement Receipts</h1>
-          <p className="mt-1 text-sm text-fg-muted">
+          <PageTitle>Agreement Receipts</PageTitle>
+          <PageDescription>
             Counter slips, delivery notes, and service sign-offs recorded against house-account agreements
-          </p>
+          </PageDescription>
         </div>
         {canRecordReceipt && (
           <Link to="/receipts/new">
@@ -436,11 +436,10 @@ function ReceiptRow({
       <Td>
         {receipt.invoice_id ? (
           <Link to={`/invoices/${receipt.invoice_id}`} className="text-primary-600 hover:underline font-mono text-xs whitespace-nowrap">
-            {/* Never a bare UUID (fix round 1, Important 2) — fall back to a
-                short id slice only when the server has no invoice_ref yet,
-                same x_number ?? x_id.slice(0, 8) convention as
-                InvoiceDetailPage.tsx's PO/agreement references. */}
-            {receipt.invoice_ref ?? receipt.invoice_id.slice(0, 8)}
+            {/* Never a UUID, not even a part of one (UI-USER-001, ISS-0452):
+                the Shell docRef shows "(no number)" when the server has no
+                invoice_ref yet. */}
+            {docRef(receipt.invoice_ref)}
           </Link>
         ) : (
           <span className="text-fg-faint">—</span>
@@ -463,34 +462,31 @@ function ReceiptRow({
               analysis holding up under future changes. */}
           {canReview && (
             <>
-              <Button size="sm" variant="success-outline" onClick={onApprove} disabled={anyReviewPending || anyVoidPending} className="justify-start">
-                <CheckCircle2 className="h-3.5 w-3.5" />
+              <RowAction action="approve"
+                onClick={onApprove}
+                disabled={anyReviewPending || anyVoidPending}
+                className="justify-start">
                 {approvePending ? 'Working…' : 'Approve'}
-              </Button>
-              <Button size="sm" variant="secondary" onClick={onReject} disabled={anyReviewPending || anyVoidPending} className="justify-start">
-                <XCircle className="h-3.5 w-3.5" />
+              </RowAction>
+              <RowAction action="reject"
+                onClick={onReject}
+                disabled={anyReviewPending || anyVoidPending}
+                className="justify-start">
                 {rejectPending ? 'Working…' : 'Reject'}
-              </Button>
+              </RowAction>
             </>
           )}
           {canVoid && (
-            <Button
-              size="sm"
-              variant="secondary"
+            <RowAction action="delete"
               onClick={onVoid}
               disabled={anyVoidPending || anyReviewPending}
-              className="justify-start text-danger-fg hover:text-danger-800"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
+              className="justify-start">
               {voidPending ? 'Working…' : 'Remove'}
-            </Button>
+            </RowAction>
           )}
           {/* Always present: a reader with neither write permission still needs
               a way in, and this cell is where every other row action lives. */}
-          <Link to={`/receipts/${receipt.id}`} className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'justify-start')}>
-            <ExternalLink className="h-3.5 w-3.5" />
-            Open
-          </Link>
+          <RowAction as={Link} action="view" to={`/receipts/${receipt.id}`} className="justify-start">View</RowAction>
         </div>
       </Td>
     </Tr>

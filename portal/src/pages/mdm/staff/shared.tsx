@@ -4,7 +4,7 @@ import { useAuthStore } from '@/store/auth'
 import { useRolePermissions } from '@/hooks/useRolePermissions'
 import { PortalPageLayout } from '@/components/layout/PortalPageLayout'
 import { cn, formatDate } from '@/lib/utils'
-import { Badge } from '@uniops/shell'
+import { PageTitle, tabRowClass, tabClass, PageDescription, Badge, labelOf } from '@uniops/shell'
 
 export interface StaffRow {
   id: string
@@ -70,9 +70,9 @@ export const FIELD_LABEL: Record<string, string> = {
 /** A field value as people read it: labels for codes, the site's date format for dates. */
 export function fieldValue(field: string, value: string | null): string {
   if (value === null || value === '') return '—'
-  if (field === 'status') return STATUS_LABEL[value] ?? value
-  if (field === 'pay_type') return PAY_TYPE_LABEL[value] ?? value
-  if (field === 'source') return SOURCE_LABEL[value] ?? value
+  if (field === 'status') return labelOf(STATUS_LABEL, value)
+  if (field === 'pay_type') return labelOf(PAY_TYPE_LABEL, value)
+  if (field === 'source') return labelOf(SOURCE_LABEL, value)
   if (field === 'is_manager') return value === 'True' ? 'Yes' : value === 'False' ? 'No' : value
   if (field === 'hire_date' || field === 'left_on') return formatDate(value)
   return value
@@ -120,7 +120,7 @@ export { targetText }
 export function StatusPill({ status }: { status: string }) {
   return (
     <Badge variant={status === 'active' ? 'success' : status === 'on_leave' ? 'warning' : 'neutral'}>
-      {STATUS_LABEL[status] ?? status}
+      {labelOf(STATUS_LABEL, status)}
     </Badge>
   )
 }
@@ -128,7 +128,7 @@ export function StatusPill({ status }: { status: string }) {
 export function NcPill({ state }: { state: string }) {
   return (
     <Badge variant={state === 'in_step' ? 'success' : state === 'unknown' ? 'neutral' : 'warning'}>
-      {NC_STATE_LABEL[state] ?? state}
+      {labelOf(NC_STATE_LABEL, state)}
     </Badge>
   )
 }
@@ -153,16 +153,15 @@ export function StaffShell({ permission, children }: { permission: string; child
       <div>
         {/* Page title and description, like the other MDM / admin pages (ISS-0306 point 8). */}
         <div className="mb-4">
-          <h1 className="text-lg font-semibold">Staff</h1>
-          <p className="text-sm text-fg-muted">
+          <PageTitle>Staff</PageTitle>
+          <PageDescription>
             The employee master: everyone on the ADP roster and non-ADP staff, with their department, user account and NC status.
-          </p>
+          </PageDescription>
         </div>
-        <div className="mb-5 flex gap-1 border-b border-line">
+        <div className={cn(tabRowClass, 'mb-5')}>
           {TABS.filter((t) => can(t.permission)).map((t) => (
             <Link key={t.to} to={t.to}
-              className={cn('-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors',
-                current === t.to ? 'border-primary-700 text-primary-700' : 'border-transparent text-fg-muted hover:text-fg')}>
+              aria-current={current === t.to ? 'page' : undefined} className={tabClass(current === t.to)}>
               {t.label}
             </Link>
           ))}

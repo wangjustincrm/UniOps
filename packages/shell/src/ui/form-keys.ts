@@ -116,7 +116,9 @@ export function usePickerKeys<T>(
   const onKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     if (e.nativeEvent.isComposing) return
     if (e.key === 'Escape') {
-      if (open && opts.onClose) { e.preventDefault(); opts.onClose() }
+      // Only the list closes, not a dialog the picker sits in (as the Shell
+      // Select does, ISS-0455 A).
+      if (open && opts.onClose) { e.preventDefault(); e.stopPropagation(); opts.onClose() }
       return
     }
     if (!open && e.key === 'ArrowDown' && opts.onOpen) {

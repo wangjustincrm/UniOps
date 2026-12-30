@@ -30,12 +30,15 @@ async def execute_plan_action(
     plan_id: uuid.UUID,
     action: str,
     comment: str | None = None,
+    expected_step: int | None = None,
 ) -> dict[str, Any]:
     """POST /approvals/budget_plan/{plan_id}/action — returns ActionResult JSON."""
     url = f"{settings.APPROVAL_API_URL}/approvals/budget_plan/{plan_id}/action"
     body = {"action": action}
     if comment is not None:
         body["comment"] = comment
+    if expected_step is not None:
+        body["expected_step"] = expected_step
     async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
         r = await client.post(url, json=body, headers=_auth_headers(bearer_token))
         if r.status_code >= 400:

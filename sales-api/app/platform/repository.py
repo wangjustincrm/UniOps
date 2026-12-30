@@ -27,7 +27,7 @@ from types import UnionType
 from typing import Any, ClassVar, Generic, Literal, TypeVar, Union, get_args, get_origin
 
 from pydantic import BaseModel
-from sqlalchemy import Select, and_, func, not_, or_, select, true
+from sqlalchemy import Select, and_, false, func, not_, or_, select, true
 
 from app.platform.record_types import Ref
 from app.platform.authorization import may
@@ -205,14 +205,17 @@ class Repository(Generic[T]):
     async def list(self, spec: QuerySpec, *, open_work: bool = False) -> Page[T]:
         await self._admit(spec)
         q = self._apply(self.base_query(), spec, open_work=open_work)
+        if spec.within is not None:  # one group's rows: its own count; the groups and totals are the whole list's
+            q = await self._within(q, spec)
         # Counted over the keys only: over the full row, SQL would compute every computed field of
         # every matching row just to count them (8755 orders: 5 s).
         pk = self.model.__mapper__.primary_key[0]
         total = (await self.session.execute(
             select(func.count()).select_from(self._only(q, pk).order_by(None).subquery())
         )).scalar_one()
-        groups, truncated = (await self._groups(q, spec)) if spec.group else (None, False)
-        totals = (await self._totals(q)) if self.totalled else None
+        whole = spec.within is None
+        groups, truncated = (await self._groups(q, spec)) if spec.group and whole else (None, False)
+        totals = (await self._totals(q)) if self.totalled and whole else None
         q = self._order(q, spec)
         offset = (spec.page - 1) * spec.page_size
         if offset:
@@ -301,6 +304,26 @@ class Repository(Generic[T]):
         if self.totalled and groups:
             await self._group_totals(q, cols, groups)
         return groups, len(rows) > MAX_GROUPS
+
+    async def _within(self, q: Select, spec: QuerySpec) -> Select:
+        """`q` with only the rows of the group `spec.within` names (its JSON values, as `groups` gave them). The
+        values are matched against the groups' own (the first MAX_GROUPS, as listed), so each condition compares a
+        column with a value of its own type; a group no longer there selects nothing."""
+        if not spec.group:
+            raise InvalidInput("query.bad_within", "within needs group")
+        n = len(spec.within or [])
+        if not 0 < n <= len(spec.group):
+            raise InvalidInput("query.bad_within", "within has more values than the list has group fields",
+                               {"group_fields": len(spec.group)})
+        order = self._group_order(spec)[:n]
+        cols = [c for c, _ in order]
+        want = list(spec.within or [])
+        rows = (await self.session.execute(self._only(q, *cols).group_by(*cols)
+                                           .order_by(*(o for _, o in order)).limit(MAX_GROUPS + 1))).all()
+        raw = next((r for r in rows if [_json_key(v) for v in r] == want), None)
+        if raw is None:
+            return q.where(false())
+        return q.where(*(c.is_(None) if v is None else c == v for c, v in zip(cols, raw)))
 
     async def _group_totals(self, q: Select, cols: list[Any], groups: list[Group]) -> None:
         """Each group's sums, per currency (one more GROUP BY over the same rows)."""

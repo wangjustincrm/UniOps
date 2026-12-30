@@ -16,7 +16,7 @@ import { useStaticTabNav } from '@/hooks/useStaticTabNav'
 import type { LinkedPoDefaults } from '@/services/pa'
 import { cents, num } from '@/pages/freight/freightUi'
 
-import { Checkbox, Select, TBody, THead, Table, TableScroll, Td, Textarea, Th, Tr, Card, LoadingState, errorText } from '@uniops/shell'
+import { PageTitle, PageDescription, Checkbox, Select, TBody, THead, Table, TableScroll, Td, Textarea, Th, Tr, Card, LoadingState, errorText } from '@uniops/shell'
 /** Payment Applications → Create Direct PA (/pa/new?source=direct[&invoice=<id>]).
  *  Pays invoices matched to no PO and no agreement (Match → Direct PA on the
  *  invoice): one or more of one vendor and currency, charged to a department
@@ -34,8 +34,8 @@ export function DirectPaCreate({ preselectInvoiceId }: { preselectInvoiceId: str
           <ArrowLeft className="h-5 w-5" />
         </BackLink>
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Create Direct PA</h1>
-          <p className="text-sm text-fg-muted mt-0.5">Pay vendor invoices that have no purchase order or agreement behind them</p>
+          <PageTitle>Create Direct PA</PageTitle>
+          <PageDescription>Pay vendor invoices that have no purchase order or agreement behind them</PageDescription>
         </div>
       </div>
       {perms.isLoading ? (

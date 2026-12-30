@@ -419,7 +419,8 @@ async def po_action(
     if body.action.lower() == "submit" and po.vendor_id is not None:
         _refuse_inactive_vendor(await vendor_crud.get_by_id(db, po.vendor_id))
     try:
-        await delegate_action("po", str(po_id), body.action, body.comment, token)
+        await delegate_action("po", str(po_id), body.action, body.comment, token,
+                              expected_step=body.expected_step)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except ValueError as exc:

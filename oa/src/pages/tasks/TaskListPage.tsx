@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Segmented, Select, Badge, type BadgeTone, EmptyState } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, IconButton, Segmented, Select, Badge, type BadgeTone, EmptyState, labelOf } from '@uniops/shell'
 import {
   CheckCircle2, Clock, AlertTriangle, ArrowRight,
   Inbox, Receipt, RotateCcw, Banknote, RefreshCw, ChevronDown, ChevronRight,
@@ -168,7 +168,7 @@ function TaskCard({ task }: { task: OaTaskItem }) {
               {formatAmount(task.amount, task.currency)}
             </span>
             <Badge size="sm" variant={task.status === STATUS.RETURNED ? 'warning' : task.status === STATUS.APPROVED ? 'success' : 'neutral'}>
-              {STATUS_LABELS[task.status] ?? task.status}
+              {labelOf(STATUS_LABELS, task.status)}
             </Badge>
             {task.submitted_at && (
               <span className="flex items-center gap-1">
@@ -179,13 +179,12 @@ function TaskCard({ task }: { task: OaTaskItem }) {
           </div>
         </div>
 
-        <Button variant="subtle" size="icon-sm"
+        <IconButton variant="subtle" size="icon-sm"
           className="shrink-0"
-          aria-label="Open document"
+          label="Open document"
           onClick={(e) => { e.stopPropagation(); navigate(href) }}
-        >
-          <ArrowRight className="h-4 w-4" />
-        </Button>
+          icon={<ArrowRight className="h-4 w-4" />}
+        />
       </div>
     </div>
   )
@@ -268,8 +267,8 @@ export default function TaskListPage() {
       {/* Header */}
       <div className="mb-6 flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Task Inbox</h1>
-          <p className="mt-1 text-sm text-fg-muted">All pending OA actions</p>
+          <PageTitle>Task Inbox</PageTitle>
+          <PageDescription>All pending OA actions</PageDescription>
         </div>
         <Button
           variant="ghost"

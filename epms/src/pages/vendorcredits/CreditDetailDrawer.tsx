@@ -6,7 +6,7 @@ import {
   useCreditAttachments, useUploadCreditAttachment, useVendorCreditApplications,
 } from '@/hooks/useVendorCredits'
 import { formatAmount, formatDate } from '@/lib/utils'
-import { Button, Drawer, FileInput } from '@uniops/shell'
+import { Button, IconButton, Drawer, FileInput } from '@uniops/shell'
 import {
   CREDIT_EVIDENCE_ACCEPT, creditAttachmentService, type CreditAttachment, type VendorCredit,
 } from '@/services/vendorCredits'
@@ -245,15 +245,11 @@ export function CreditDetailDrawer({
                     <span className="truncate" title={a.file_name}>{a.file_name}</span>
                     <span className="flex shrink-0 gap-2">
                       {opensInBrowser(a.content_type) && (
-                        <Button variant="subtle" size="icon-xs" onClick={() => void openFile(a, false)} aria-label={`Open ${a.file_name}`}
-                               >
-                          <ExternalLink className="h-3.5 w-3.5" />
-                        </Button>
+                        <IconButton variant="subtle" size="icon-xs" onClick={() => void openFile(a, false)} label={`Open ${a.file_name}`} icon={<ExternalLink className="h-3.5 w-3.5" />}
+                               />
                       )}
-                      <Button variant="subtle" size="icon-xs" onClick={() => void openFile(a, true)} aria-label={`Download ${a.file_name}`}
-                             >
-                        <Download className="h-3.5 w-3.5" />
-                      </Button>
+                      <IconButton variant="subtle" size="icon-xs" onClick={() => void openFile(a, true)} label={`Download ${a.file_name}`} icon={<Download className="h-3.5 w-3.5" />}
+                             />
                     </span>
                   </li>
                 ))}

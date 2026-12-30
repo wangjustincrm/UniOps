@@ -1,5 +1,6 @@
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '../lib/cn'
+import { humanizeCode, warnMissingLabel } from '../lib/labels'
 
 /**
  * Status / category label. Tone carries the meaning; pages never pass colour
@@ -91,22 +92,32 @@ export interface StatusDef { label: string; tone: BadgeTone }
  *   })
  */
 export function createStatusBadge<S extends string>(table: Record<S, StatusDef>) {
-  const lookup = (status: string): StatusDef | undefined => (table as Record<string, StatusDef>)[status]
+  const lookup = (status: string): StatusDef | undefined =>
+    Object.prototype.hasOwnProperty.call(table, status) ? (table as Record<string, StatusDef>)[status] : undefined
+  // A status the table does not know reads as words ("partially_received" →
+  // "Partially Received"), never as the raw code; development warns once so
+  // the table gets its real label (ISS-0452).
   function statusLabel(status: string): string {
-    return lookup(status)?.label ?? String(status)
+    const hit = lookup(status)?.label
+    if (hit != null) return hit
+    if (status == null || status === '') return ''
+    warnMissingLabel('status label', String(status))
+    return humanizeCode(String(status))
   }
   function statusTone(status: string): BadgeTone {
     return lookup(status)?.tone ?? 'neutral'
   }
-  function StatusBadge({ status, label, className, size, dot = true }: {
+  function StatusBadge({ status, label, className, size, dot = true, title }: {
     status: S | string; label?: string; className?: string
+    /** Hover text. */
+    title?: string
     /** sm for dense rows / timelines. */
     size?: 'sm' | 'md'
     /** Status dot before the text (default on). */
     dot?: boolean
   }) {
     return (
-      <Badge variant={statusTone(status)} size={size} dot={dot} className={className}>
+      <Badge variant={statusTone(status)} size={size} dot={dot} className={className} title={title}>
         {label ?? statusLabel(status)}
       </Badge>
     )

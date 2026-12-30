@@ -11,7 +11,7 @@ import { PartThumbnail } from '@/pages/parts/PartsListPage'
 import { useQuery } from '@tanstack/react-query'
 import { mdmApi } from '@/lib/api'
 
-import { DropdownPortal, Input, MenuItem, PickerTrigger, useAnchorRect, Select, TBody, THead, Table, Td, Th, Tr, Badge, Card, currencyPrefix } from '@uniops/shell'
+import { IconButton, DropdownPortal, Input, MenuItem, PickerTrigger, useAnchorRect, Select, TBody, THead, Table, Td, Th, Tr, Badge, Card, currencyPrefix } from '@uniops/shell'
 function newLine(): PrLineItem {
   return {
     id: crypto.randomUUID(),
@@ -138,13 +138,12 @@ function PartsPicker({ value, onSelect, onClear, hasError }: PartsPickerProps) {
             {value || 'Search parts catalog…'}
           </span>
           {value && (
-            <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"
+            <IconButton variant="danger-ghost" size="icon-xs" label="Remove"
               type="button"
               onClick={(e) => { e.stopPropagation(); onClear() }}
+              icon={<X className="h-3 w-3" />}
              
-            >
-              <X className="h-3 w-3" />
-            </Button>
+            />
           )}
         </div>
       </div>
@@ -170,9 +169,7 @@ function PartsPicker({ value, onSelect, onClear, hasError }: PartsPickerProps) {
                 bare className="flex-1"
               />
               {query && (
-                <Button variant="subtle" size="icon-xs" aria-label="Clear" type="button" onClick={() => setQuery('')}>
-                  <X className="h-3 w-3 text-fg-muted hover:text-fg-secondary" />
-                </Button>
+                <IconButton variant="subtle" size="icon-xs" label="Clear" type="button" onClick={() => setQuery('')} icon={<X className="h-3 w-3 text-fg-muted hover:text-fg-secondary" />} />
               )}
             </div>
           </div>
@@ -266,9 +263,7 @@ function MaterialsPicker({ value, onSelect, onClear, hasError }: MaterialsPicker
           {value}
         </PickerTrigger>
         {value && (
-          <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" type="button" onClick={onClear}>
-            <X className="h-3.5 w-3.5" />
-          </Button>
+          <IconButton variant="danger-ghost" size="icon-xs" label="Remove" type="button" onClick={onClear} icon={<X className="h-3.5 w-3.5" />} />
         )}
       </div>
       {open && (
@@ -400,7 +395,7 @@ export function PrLineItems({ procurementType, items, onChange, errors = {}, cur
 
       {/* Desktop table */}
       <div className="hidden md:block overflow-x-auto rounded-lg border border-line">
-        <Table density="compact" className={cn('w-full text-sm', isType3 ? 'min-w-[740px]' : 'min-w-[860px]')}>
+        <Table density="compact" className="text-sm">
           <THead>
             <Tr>
               <Th className="w-8">#</Th>
@@ -541,6 +536,7 @@ export function PrLineItems({ procurementType, items, onChange, errors = {}, cur
                     <Select selectSize="sm"
                       value={item.unit}
                       onChange={(e) => update(i, { unit: e.target.value })}
+                      narrow
                       className="w-full min-w-[5rem]"
                     >
                       {unitOptions(item.unit).map((u) => (
@@ -589,15 +585,14 @@ export function PrLineItems({ procurementType, items, onChange, errors = {}, cur
 
                   {/* Remove */}
                   <Td>
-                    <Button variant="danger-ghost" size="icon-xs"
+                    <IconButton variant="danger-ghost" size="icon-xs"
                       type="button"
                       onClick={() => removeLine(i)}
                       disabled={items.length === 1}
                      
-                      aria-label={`Remove line ${i + 1}`}
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </Button>
+                      label={`Remove line ${i + 1}`}
+                      icon={<X className="h-3.5 w-3.5" />}
+                    />
                   </Td>
                 </Tr>
               )
@@ -631,15 +626,14 @@ export function PrLineItems({ procurementType, items, onChange, errors = {}, cur
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-fg-muted">Line {i + 1}</span>
-                <Button variant="danger-ghost" size="icon-xs"
+                <IconButton variant="danger-ghost" size="icon-xs"
                   type="button"
                   onClick={() => removeLine(i)}
                   disabled={items.length === 1}
                  
-                  aria-label={`Remove line ${i + 1}`}
-                >
-                  <X className="h-4 w-4" />
-                </Button>
+                  label={`Remove line ${i + 1}`}
+                  icon={<X className="h-4 w-4" />}
+                />
               </div>
 
               <div className="flex flex-col gap-1">

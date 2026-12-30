@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import {
-  Search, Plus, Pencil, Ban, X, Check, Filter, FolderKanban,
+  Search, Plus, X, Check, Filter, FolderKanban,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -10,7 +10,7 @@ import { useProjects, useCreateProject, useUpdateProject } from '@/hooks/useProj
 import type { ApiProject, CreateProjectBody, UpdateProjectBody, ProjectStatus } from '@/services/projects'
 import { useAuthStore } from '@/stores/auth.store'
 import type { UserRole } from '@/types'
-import { Alert, errorText, Segmented, useConfirmDialog, Select, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, ClampText, type BadgeTone, currencyPrefix } from '@uniops/shell'
+import { RowAction, IconButton, PageTitle, PageDescription, Alert, errorText, Segmented, useConfirmDialog, Select, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, ClampText, type BadgeTone, currencyPrefix } from '@uniops/shell'
 
 const PROJECT_TH = 'py-3 text-left text-xs font-semibold text-fg-muted whitespace-nowrap'
 
@@ -147,9 +147,7 @@ function ProjectForm({ form, onChange, onSave, onCancel, title, errors, saveErro
     <div className="rounded-xl border border-primary-200 bg-primary-50/60 p-5 mb-4">
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-sm font-semibold text-fg">{title}</h3>
-        <Button type="button" aria-label="Close" variant="subtle" size="icon-xs" onClick={onCancel}>
-          <X className="h-4 w-4" />
-        </Button>
+        <IconButton type="button" label="Close" variant="subtle" size="icon-xs" onClick={onCancel} icon={<X className="h-4 w-4" />} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -164,9 +162,17 @@ function ProjectForm({ form, onChange, onSave, onCancel, title, errors, saveErro
             disabled={editing}
             title={editing ? 'The Project Code cannot be changed after the project is created.' : undefined}
             onChange={(e) => set('code', e.target.value)}
-            placeholder="PROJ-2026-001"
+            // The next free code is filled in as a suggestion: clicking in
+            // selects it, so typing replaces it instead of adding to its end
+            // (a project was saved as "PROJ-2026-001TEST-0385-A"), and the
+            // placeholder is an example, not the same text (ISS-0452 D).
+            selectOnFocus={!editing}
+            placeholder="e.g. PROJ-2026-014"
           />
           {errors.code && <p className="text-xs text-danger-fg">{errors.code}</p>}
+          {!editing && !errors.code && (
+            <p className="text-xs text-fg-muted">Suggested next code. Type to replace it; it cannot be changed later.</p>
+          )}
         </div>
 
         {/* Name */}
@@ -459,10 +465,10 @@ export default function ProjectsPage() {
       {/* Page header */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Projects</h1>
-          <p className="mt-0.5 text-sm text-fg-muted">
+          <PageTitle>Projects</PageTitle>
+          <PageDescription>
             Track and manage procurement projects and budgets
-          </p>
+          </PageDescription>
         </div>
         {canWrite && (
           <Button onClick={openAdd} disabled={mode !== 'none'}>
@@ -594,7 +600,7 @@ export default function ProjectsPage() {
                   <Td className="text-fg font-medium">
                     <ClampText className="min-w-40 max-w-56">{project.name}</ClampText>
                     {project.description && (
-                      <p className="max-w-56 text-xs text-fg-muted truncate" title={project.description ?? undefined}>{project.description}</p>
+                      <ClampText className="max-w-56 text-xs text-fg-muted">{project.description}</ClampText>
                     )}
                   </Td>
 
@@ -604,7 +610,7 @@ export default function ProjectsPage() {
                   </Td>
 
                   {/* Manager */}
-                  <Td className="text-fg-secondary whitespace-nowrap">
+                  <Td className="text-fg-secondary">
                     {project.manager_name}
                   </Td>
 
@@ -634,14 +640,9 @@ export default function ProjectsPage() {
                   {canWrite && (
                     <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle', 'group-hover:bg-primary-50')}>
                       <div className="flex items-center justify-end gap-1">
-                        <Button aria-label="Edit project" variant="subtle" size="icon-xs"
-                          onClick={() => openEdit(project)}
-                          title="Edit project"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </Button>
+                        <RowAction action="edit" onClick={() => openEdit(project)}>Edit</RowAction>
                         {canCancel && project.status !== 'cancelled' && (
-                          <Button variant="danger-ghost" size="icon-xs" aria-label="Cancel project"
+                          <RowAction action="cancel"
                             onClick={() => {
                               setMode('none')
                               confirmDlg.ask({
@@ -654,11 +655,9 @@ export default function ProjectsPage() {
                                 onConfirm: () => updateProject.mutateAsync({ id: project.id, body: { status: 'cancelled' } }),
                                 failureFallback: 'The project could not be cancelled.',
                               })
-                            }}
-                            title="Cancel project"
-                          >
-                            <Ban className="h-3.5 w-3.5" />
-                          </Button>
+                            }}>
+                            Cancel
+                          </RowAction>
                         )}
                       </div>
                     </Td>

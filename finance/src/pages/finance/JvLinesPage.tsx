@@ -12,7 +12,7 @@ import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Download, Search, X } from 'lucide-react'
-import { SortTh, sortParams, useSort, Input, Select, TBody, THead, Table, Td, Tr, Button, ClampText, TableScroll, LoadingState, Pagination } from '@uniops/shell'
+import { SortTh, sortParams, useSort, Input, Select, TBody, THead, Table, Td, Tr, Button, IconButton, ClampText, TableScroll, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, financeDownload } from '@/lib/api'
 import { cn, currentMonthISO, formatAmount, formatDate } from '@/lib/utils'
@@ -142,11 +142,11 @@ export default function JvLinesPage() {
           <div className="flex items-center gap-1">
             <Input type="month" value={periodFrom} aria-label="Period from"
                    onChange={(e) => { setPeriodFrom(e.target.value); reset() }}
-                   className="w-36" />
+                   className="w-44" />
             <span className="text-sm text-fg-muted">–</span>
             <Input type="month" value={periodTo} aria-label="Period to"
                    onChange={(e) => { setPeriodTo(e.target.value); reset() }}
-                   className="w-36" />
+                   className="w-44" />
           </div>
           <Select value={subsystem} onChange={(e) => { setSubsystem(e.target.value); reset() }}>
             <option value="">All systems</option>
@@ -174,7 +174,7 @@ export default function JvLinesPage() {
           <form role="search" className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); setQ(qInput.trim()); reset() }}>
             <Input value={qInput} onChange={(e) => setQInput(e.target.value)}
                    placeholder="Voucher no. / line summary…" className="w-60" />
-            <Button variant="secondary" size="md" type="submit"><Search className="h-4 w-4" /></Button>
+            <IconButton variant="secondary" size="md" type="submit" label="Search" icon={<Search className="h-4 w-4" />} />
           </form>
           {(subsystem || account || currency || auxCode || q) && (
             <Button variant="subtle" size="xs" type="button"

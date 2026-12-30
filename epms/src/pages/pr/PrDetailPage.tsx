@@ -1,5 +1,5 @@
 import { ApprovalButtonIcon } from '@/components/shared/ApprovalButtonIcon'
-import { actionRecordedText, recordedAction, rememberActionRecorded } from '@/lib/actionRecorded'
+import { actionRecordedText, recordedAction, recordedNumber, rememberActionRecorded } from '@/lib/actionRecorded'
 import { NotFoundState } from '@/components/shared/NotFoundState'
 import { useState, useRef, useEffect } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
@@ -30,7 +30,7 @@ import { AttachmentsEditor } from '@/components/shared/AttachmentsEditor'
 import { DocumentChainTree } from '@/components/shared/DocumentChainTree'
 import { generatePrHtml } from '@/lib/pr-document'
 import { downloadPdf } from '@/lib/pdf-utils'
-import { useConfirmDialog } from '@uniops/shell'
+import { useConfirmDialog, docTabTitle, stepOnScreen } from '@uniops/shell'
 
 import { Alert, FormField, Modal, Tabs, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, MenuItem, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 const TYPE_LABELS: Record<number, string> = {
@@ -206,7 +206,10 @@ export default function PrDetailPage() {
   const [actedMsg, setActedMsg] = useState<string | null>(null)
   // Sent here by an Edit page the PR can no longer use (PRD §3.2.2 Guard).
   const cameFromRefusedEdit = useNotEditableNotice()
-  useDocTabTitle(pr?.number)
+  // After a delegate's action the PR may no longer be readable: the tab keeps
+  // its number, not the id (ISS-0452).
+  const keptNumber = pr ? null : recordedNumber(id)
+  useDocTabTitle(docTabTitle('PR', { loading: isLoading, found: !!pr || !!keptNumber, number: pr?.number ?? keptNumber }))
   const { data: events } = usePrEvents(id ?? '')
   const prAction = usePrAction(id ?? '')
   const { reminder, sendReminder } = useApprovalReminder(() => prService.remind(id ?? ''))
@@ -271,13 +274,13 @@ export default function PrDetailPage() {
     prAction.mutate(
       // expected_step: a decision is for the step on screen; once the PR has
       // moved on the server refuses it rather than applying it to the next one.
-      { action: apiAction, comment: comment || undefined, expected_step: pr.approval_step_idx ?? 0 },
+      { action: apiAction, comment: comment || undefined, expected_step: stepOnScreen(pr) },
       {
         onSuccess: () => {
           setPendingAction(null)
           const msg = actionRecordedText(action, pr.number)
           setActedMsg(msg)
-          rememberActionRecorded(pr.id, msg)
+          rememberActionRecorded(pr.id, msg, pr.number)
         },
       }
     )

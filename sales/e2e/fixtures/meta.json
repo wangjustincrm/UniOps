@@ -127,7 +127,8 @@
      "SHOPIFY",
      "EDI_850",
      "MANUAL",
-     "FROM_945"
+     "FROM_945",
+     "AMAZON"
     ],
     "filterable": true,
     "sortable": true,
@@ -582,6 +583,18 @@
     "enum_values": [],
     "filterable": false,
     "sortable": true,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "mine",
+    "label": "Mine",
+    "type": "text",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
     "groupable": false,
     "operators": [],
     "in_row": true,
@@ -1541,6 +1554,13 @@
         "Completed",
         "Cancelled"
        ]
+      },
+      {
+       "field": "source_type",
+       "op": "not_in",
+       "value": [
+        "AMAZON"
+       ]
       }
      ],
      "hidden": [
@@ -1590,6 +1610,53 @@
       "partner_name",
       "source_order_number",
       "order_date",
+      "total_refunded",
+      "net_amount",
+      "returned_ea",
+      "review_reason"
+     ]
+    }
+   },
+   {
+    "key": "open_amazon",
+    "name": "Open Amazon",
+    "state": {
+     "version": 1,
+     "filters": [
+      {
+       "field": "order_status",
+       "op": "not_in",
+       "value": [
+        "Draft",
+        "Completed",
+        "Cancelled"
+       ]
+      },
+      {
+       "field": "source_type",
+       "op": "eq",
+       "value": "AMAZON"
+      }
+     ],
+     "sort": [
+      {
+       "field": "order_date",
+       "desc": false
+      }
+     ],
+     "columns": [
+      "source_reference",
+      "order_date",
+      "order_status",
+      "status_detail",
+      "ship_to_place",
+      "total_amount"
+     ],
+     "hidden": [
+      "order_number",
+      "partner_name",
+      "source_order_number",
+      "shopify",
       "total_refunded",
       "net_amount",
       "returned_ea",
@@ -2110,7 +2177,8 @@
      "Authorize.Net",
      "PayPal",
      "AlphaPay",
-     "Manual"
+     "Manual",
+     "Amazon"
     ],
     "filterable": true,
     "sortable": true,
@@ -2479,7 +2547,7 @@
      "Failed on an open order",
      "Paid, no payment",
      "Not settled in the gateway",
-     "In the gateway, not in Shopify",
+     "In the gateway, not in Sales",
      "Details not available from the gateway",
      "Waiting for the gateway"
     ],
@@ -4664,6 +4732,23 @@
      "not_null"
     ],
     "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "second_945",
+    "label": "Second 945 (not applied)",
+    "type": "bool",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": false,
+    "groupable": false,
+    "operators": [
+     "eq",
+     "ne",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": false,
     "group": "Other"
    }
   ],
@@ -7412,6 +7497,29 @@
     }
    },
    {
+    "name": "unit",
+    "label": "Unit",
+    "type": "text",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "contains",
+     "not_contains",
+     "starts_with",
+     "ends_with",
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
     "name": "version",
     "label": "Version",
     "type": "number",
@@ -8203,6 +8311,1515 @@
   ],
   "refs": {}
  },
+ "connections": {
+  "version": 1,
+  "fields": [
+   {
+    "name": "id",
+    "label": "ID",
+    "type": "number",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "name",
+    "label": "Name",
+    "type": "text",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "contains",
+     "not_contains",
+     "starts_with",
+     "ends_with",
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "kind",
+    "label": "Kind",
+    "type": "enum",
+    "enum_values": [
+     "SFTP",
+     "SHOPIFY",
+     "AUTHORIZE_NET",
+     "PAYPAL",
+     "AMAZON",
+     "AMAZON_SETTLEMENT"
+    ],
+    "filterable": true,
+    "sortable": true,
+    "groupable": true,
+    "operators": [
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "host",
+    "label": "Host",
+    "type": "text",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "contains",
+     "not_contains",
+     "starts_with",
+     "ends_with",
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "port",
+    "label": "Port",
+    "type": "number",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "eq",
+     "ne",
+     "gt",
+     "gte",
+     "lt",
+     "lte",
+     "between",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "username",
+    "label": "Username",
+    "type": "text",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "contains",
+     "not_contains",
+     "starts_with",
+     "ends_with",
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "inbound_folder",
+    "label": "Read folder",
+    "type": "text",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "outbound_folder",
+    "label": "Write folder",
+    "type": "text",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "processed_folder",
+    "label": "Archive folder",
+    "type": "text",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "error_folder",
+    "label": "Error folder",
+    "type": "text",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "after_read",
+    "label": "After read",
+    "type": "enum",
+    "enum_values": [
+     "LEAVE",
+     "MOVE",
+     "DELETE"
+    ],
+    "filterable": true,
+    "sortable": true,
+    "groupable": true,
+    "operators": [
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "stable_seconds",
+    "label": "Stable (seconds)",
+    "type": "number",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "eq",
+     "ne",
+     "gt",
+     "gte",
+     "lt",
+     "lte",
+     "between",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "can_read",
+    "label": "Read",
+    "type": "bool",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": true,
+    "operators": [
+     "eq",
+     "ne",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "can_write",
+    "label": "Write",
+    "type": "bool",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": true,
+    "operators": [
+     "eq",
+     "ne",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "secret_present",
+    "label": "Secret present",
+    "type": "text",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "auth_failed_at",
+    "label": "Login refused at",
+    "type": "datetime",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "eq",
+     "ne",
+     "gt",
+     "gte",
+     "lt",
+     "lte",
+     "between",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "auth_failed_reason",
+    "label": "Auth failed reason",
+    "type": "text",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "api_version",
+    "label": "API version",
+    "type": "text",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "contains",
+     "not_contains",
+     "starts_with",
+     "ends_with",
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "cursor_updated_at",
+    "label": "Cursor (updated at)",
+    "type": "datetime",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "eq",
+     "ne",
+     "gt",
+     "gte",
+     "lt",
+     "lte",
+     "between",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "page_size",
+    "label": "Page size",
+    "type": "number",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "eq",
+     "ne",
+     "gt",
+     "gte",
+     "lt",
+     "lte",
+     "between",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "order_number_cutoff",
+    "label": "Order number cutoff",
+    "type": "number",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "eq",
+     "ne",
+     "gt",
+     "gte",
+     "lt",
+     "lte",
+     "between",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "partner_code",
+    "label": "Partner code",
+    "type": "text",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": true,
+    "operators": [
+     "contains",
+     "not_contains",
+     "starts_with",
+     "ends_with",
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "schedule_minutes",
+    "label": "Every (minutes)",
+    "type": "number",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "eq",
+     "ne",
+     "gt",
+     "gte",
+     "lt",
+     "lte",
+     "between",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "schedule_paused",
+    "label": "Paused",
+    "type": "bool",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": true,
+    "operators": [
+     "eq",
+     "ne",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "active_days",
+    "label": "Active days",
+    "type": "text",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "last_run_at",
+    "label": "Last run",
+    "type": "datetime",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "eq",
+     "ne",
+     "gt",
+     "gte",
+     "lt",
+     "lte",
+     "between",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "last_run_status",
+    "label": "Last run status",
+    "type": "text",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": true,
+    "operators": [
+     "contains",
+     "not_contains",
+     "starts_with",
+     "ends_with",
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "last_run_summary",
+    "label": "Last run summary",
+    "type": "text",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "last_error",
+    "label": "Last error",
+    "type": "text",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "next_run_at",
+    "label": "Next run",
+    "type": "datetime",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "eq",
+     "ne",
+     "gt",
+     "gte",
+     "lt",
+     "lte",
+     "between",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "overdue",
+    "label": "Overdue",
+    "type": "text",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "active",
+    "label": "Active",
+    "type": "bool",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": true,
+    "operators": [
+     "eq",
+     "ne",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "version",
+    "label": "Version",
+    "type": "number",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "created_at",
+    "label": "Created at",
+    "type": "datetime",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "eq",
+     "ne",
+     "gt",
+     "gte",
+     "lt",
+     "lte",
+     "between",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "created_by_name",
+    "label": "Created by name",
+    "type": "text",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "updated_at",
+    "label": "Updated at",
+    "type": "datetime",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "eq",
+     "ne",
+     "gt",
+     "gte",
+     "lt",
+     "lte",
+     "between",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "updated_by_name",
+    "label": "Updated by name",
+    "type": "text",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "needs_attention",
+    "label": "Needs attention",
+    "type": "bool",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": false,
+    "groupable": false,
+    "operators": [
+     "eq",
+     "ne",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": false,
+    "group": "Other"
+   }
+  ],
+  "searchable": true,
+  "default_sort": [
+   "name"
+  ],
+  "client_columns": [],
+  "views": [
+   {
+    "key": "all",
+    "name": "All",
+    "state": {
+     "version": 1
+    }
+   },
+   {
+    "key": "paused_or_failing",
+    "name": "Paused or failing",
+    "state": {
+     "version": 1,
+     "filters": [
+      {
+       "field": "needs_attention",
+       "op": "eq",
+       "value": "true"
+      }
+     ]
+    }
+   },
+   {
+    "key": "inactive",
+    "name": "Inactive",
+    "state": {
+     "version": 1,
+     "filters": [
+      {
+       "field": "active",
+       "op": "eq",
+       "value": "false"
+      }
+     ]
+    }
+   },
+   {
+    "key": "login_refused",
+    "name": "Login refused",
+    "state": {
+     "version": 1,
+     "filters": [
+      {
+       "field": "auth_failed_at",
+       "op": "not_null",
+       "value": null
+      }
+     ]
+    }
+   }
+  ],
+  "groups": [
+   "Other"
+  ],
+  "relative_dates": [
+   {
+    "value": "today",
+    "label": "Today",
+    "help": "The business day (Toronto)."
+   },
+   {
+    "value": "last_7_days",
+    "label": "Last 7 days",
+    "help": "Today and the 6 days before."
+   },
+   {
+    "value": "last_30_days",
+    "label": "Last 30 days",
+    "help": "Today and the 29 days before."
+   },
+   {
+    "value": "this_month",
+    "label": "This month",
+    "help": "From the 1st of this month up to today."
+   },
+   {
+    "value": "last_month",
+    "label": "Last month",
+    "help": "The whole month before this one."
+   }
+  ],
+  "refs": {}
+ },
+ "documents": {
+  "version": 1,
+  "fields": [
+   {
+    "name": "id",
+    "label": "ID",
+    "type": "number",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "eq",
+     "ne",
+     "gt",
+     "gte",
+     "lt",
+     "lte",
+     "between",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "direction",
+    "label": "Direction",
+    "type": "enum",
+    "enum_values": [
+     "IN",
+     "OUT"
+    ],
+    "filterable": true,
+    "sortable": true,
+    "groupable": true,
+    "operators": [
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "origin",
+    "label": "Origin",
+    "type": "enum",
+    "enum_values": [
+     "PARTNER",
+     "UNIOPS",
+     "ZOHO_REFERENCE",
+     "ZOHO_MIGRATION",
+     "USER"
+    ],
+    "filterable": true,
+    "sortable": true,
+    "groupable": true,
+    "operators": [
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "system",
+    "label": "System",
+    "type": "enum",
+    "enum_values": [
+     "RADIANT",
+     "TRUECOMMERCE",
+     "SHOPIFY",
+     "EMAIL",
+     "AUTHORIZE_NET",
+     "PAYPAL",
+     "AMAZON"
+    ],
+    "filterable": true,
+    "sortable": true,
+    "groupable": true,
+    "operators": [
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "connection_id",
+    "label": "Connection ID",
+    "type": "number",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": true,
+    "operators": [
+     "eq",
+     "ne",
+     "gt",
+     "gte",
+     "lt",
+     "lte",
+     "between",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "kind",
+    "label": "Kind",
+    "type": "enum",
+    "enum_values": [
+     "850_JSON",
+     "940_EDI",
+     "943_EDI",
+     "944_EDI",
+     "945_EDI",
+     "997_EDI",
+     "810_JSON",
+     "INVOICE_EMAIL",
+     "SHOPIFY_ORDER_JSON",
+     "OTHER",
+     "ATTACHMENT",
+     "GATEWAY_JSON",
+     "AMAZON_ORDER_JSON",
+     "GATEWAY_REPORT"
+    ],
+    "filterable": true,
+    "sortable": true,
+    "groupable": true,
+    "operators": [
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "remote_name",
+    "label": "File",
+    "type": "text",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "contains",
+     "not_contains",
+     "starts_with",
+     "ends_with",
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "size",
+    "label": "Size",
+    "type": "number",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "eq",
+     "ne",
+     "gt",
+     "gte",
+     "lt",
+     "lte",
+     "between",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "remote_mtime",
+    "label": "Modified on the server",
+    "type": "datetime",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "eq",
+     "ne",
+     "gt",
+     "gte",
+     "lt",
+     "lte",
+     "between",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "sha256",
+    "label": "SHA-256",
+    "type": "text",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "contains",
+     "not_contains",
+     "starts_with",
+     "ends_with",
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "has_content",
+    "label": "Has content",
+    "type": "bool",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "content_readable",
+    "label": "Content readable",
+    "type": "text",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "processing_status",
+    "label": "Processing status",
+    "type": "enum",
+    "enum_values": [
+     "Pending",
+     "Processing",
+     "Processed",
+     "Failed",
+     "Skipped",
+     "Duplicate"
+    ],
+    "filterable": true,
+    "sortable": true,
+    "groupable": true,
+    "operators": [
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "file_status",
+    "label": "File status",
+    "type": "enum",
+    "enum_values": [
+     "Ready To Send",
+     "Sending",
+     "Sent",
+     "Failed",
+     "Suppressed",
+     "Replaced",
+     "Cancelled"
+    ],
+    "filterable": true,
+    "sortable": true,
+    "groupable": true,
+    "operators": [
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "ack_status",
+    "label": "Ack status",
+    "type": "enum",
+    "enum_values": [
+     "Not Required",
+     "Waiting",
+     "Accepted",
+     "Accepted by 945",
+     "Rejected",
+     "Timeout"
+    ],
+    "filterable": true,
+    "sortable": true,
+    "groupable": true,
+    "operators": [
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "sent_at",
+    "label": "Sent at",
+    "type": "datetime",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "eq",
+     "ne",
+     "gt",
+     "gte",
+     "lt",
+     "lte",
+     "between",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "ack_detail",
+    "label": "Ack detail",
+    "type": "text",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "replaced_by_id",
+    "label": "Replaced by ID",
+    "type": "number",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "isa13",
+    "label": "ISA13",
+    "type": "text",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "contains",
+     "not_contains",
+     "starts_with",
+     "ends_with",
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "gs06",
+    "label": "GS06",
+    "type": "text",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "contains",
+     "not_contains",
+     "starts_with",
+     "ends_with",
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "st02",
+    "label": "ST02",
+    "type": "text",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "contains",
+     "not_contains",
+     "starts_with",
+     "ends_with",
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "partner_code",
+    "label": "Partner code",
+    "type": "text",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": true,
+    "operators": [
+     "contains",
+     "not_contains",
+     "starts_with",
+     "ends_with",
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "error",
+    "label": "Error",
+    "type": "text",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "contains",
+     "not_contains",
+     "starts_with",
+     "ends_with",
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "created_at",
+    "label": "Created at",
+    "type": "datetime",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": true,
+    "groupable": false,
+    "operators": [
+     "eq",
+     "ne",
+     "gt",
+     "gte",
+     "lt",
+     "lte",
+     "between",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "created_by_name",
+    "label": "Created by name",
+    "type": "text",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "orders_total",
+    "label": "Orders total",
+    "type": "text",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "no_order_reason",
+    "label": "No order reason",
+    "type": "text",
+    "enum_values": [],
+    "filterable": false,
+    "sortable": false,
+    "groupable": false,
+    "operators": [],
+    "in_row": true,
+    "group": "Other"
+   },
+   {
+    "name": "order_refs",
+    "label": "Order",
+    "type": "text",
+    "enum_values": [],
+    "filterable": true,
+    "sortable": false,
+    "groupable": false,
+    "operators": [
+     "contains",
+     "not_contains",
+     "starts_with",
+     "ends_with",
+     "eq",
+     "ne",
+     "in",
+     "not_in",
+     "is_null",
+     "not_null"
+    ],
+    "in_row": false,
+    "group": "Other"
+   }
+  ],
+  "searchable": true,
+  "default_sort": [
+   "-created_at"
+  ],
+  "client_columns": [],
+  "views": [
+   {
+    "key": "all",
+    "name": "All",
+    "state": {
+     "version": 1
+    }
+   },
+   {
+    "key": "inbound_failed",
+    "name": "Inbound failed",
+    "state": {
+     "version": 1,
+     "filters": [
+      {
+       "field": "direction",
+       "op": "eq",
+       "value": "IN"
+      },
+      {
+       "field": "processing_status",
+       "op": "eq",
+       "value": "Failed"
+      }
+     ]
+    }
+   },
+   {
+    "key": "duplicates_not_ours",
+    "name": "Duplicates / not ours",
+    "state": {
+     "version": 1,
+     "filters": [
+      {
+       "field": "processing_status",
+       "op": "in",
+       "value": [
+        "Duplicate",
+        "Skipped"
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "key": "outbound",
+    "name": "Outbound",
+    "state": {
+     "version": 1,
+     "filters": [
+      {
+       "field": "direction",
+       "op": "eq",
+       "value": "OUT"
+      }
+     ]
+    }
+   },
+   {
+    "key": "no_order",
+    "name": "945 with no order",
+    "state": {
+     "version": 1,
+     "filters": [
+      {
+       "field": "shipments_without_order",
+       "op": "gt",
+       "value": "0"
+      }
+     ]
+    }
+   }
+  ],
+  "groups": [
+   "Other"
+  ],
+  "relative_dates": [
+   {
+    "value": "today",
+    "label": "Today",
+    "help": "The business day (Toronto)."
+   },
+   {
+    "value": "last_7_days",
+    "label": "Last 7 days",
+    "help": "Today and the 6 days before."
+   },
+   {
+    "value": "last_30_days",
+    "label": "Last 30 days",
+    "help": "Today and the 29 days before."
+   },
+   {
+    "value": "this_month",
+    "label": "This month",
+    "help": "From the 1st of this month up to today."
+   },
+   {
+    "value": "last_month",
+    "label": "Last month",
+    "help": "The whole month before this one."
+   }
+  ],
+  "refs": {}
+ },
  "help/texts": {
   "statuses": {
    "Draft": {
@@ -8215,7 +9832,7 @@
     "body": "The 940 is with the warehouse; waiting for its 997 to accept it. To stop it now, ask the warehouse to cancel the 940: Cancel order opens once no 997 comes in time (997 Timeout). Don't Send 940 now meanwhile."
    },
    "Fulfilling": {
-    "body": "The warehouse accepted it and is picking; waiting for the 945. A Shopify order is already fulfilled and archived in Shopify; the 945 adds the tracking and tells the customer. \"Writing the tracking to Shopify\": the 945 arrived and the tracking is being written."
+    "body": "The warehouse is picking; waiting for its 945, which adds the tracking (a Shopify order is already fulfilled in Shopify). \"Writing the tracking to Shopify\": the 945 came and it is being written. \"Amazon ships it\": an Amazon order; it moves on by itself when Amazon reports it shipped."
    },
    "Shipped": {
     "body": "Invoiced partners only: the 945 arrived. Confirm delivery when it is due; that makes the invoice."
@@ -8224,18 +9841,18 @@
     "body": "Delivery confirmed; the invoice is ready to send or queued."
    },
    "Completed": {
-    "body": "Nothing left to do. A partner without invoicing comes here straight after the 945."
+    "body": "Nothing left to do. A partner without invoicing comes here straight after the 945; an Amazon order when Amazon reports it shipped (\"Shipped by Amazon\")."
    },
    "On Hold": {
     "body": "Stopped until someone acts; the reason says why."
    },
    "Cancelled": {
-    "body": "Cancelled; nothing more is sent."
+    "body": "Cancelled; nothing more is sent. A retailer's PO cancelled before any 940 was made: Reopen order puts it back in Review."
    }
   },
   "holds": {
    "Needs Review": {
-    "body": "Something doesn't match the Item Master (an item, a unit, a partner code, a DC route). Fix it there, then Re-check."
+    "body": "Something doesn't match the Item Master (an item, a unit, a partner code, a DC route), or the 850 left out the address, the delivery date or a price. Fix it there (Partner locations, Fill in PO details), then Re-check."
    },
    "Payment Required": {
     "body": "Shopify hasn't reported it paid. It goes on by itself once paid; nothing to do unless the payment never comes."
@@ -8287,7 +9904,7 @@
   },
   "payments": {
    "Not settled": {
-    "body": "Finance hasn't marked the money received yet. A finance user uses Mark settled with the date it came and a reference (bank, cheque or remittance no.)."
+    "body": "Finance hasn't marked the money received yet. A finance user uses Mark settled with the date it came and a reference (bank, cheque or remittance no.). An Amazon order settles by itself once an Amazon settlement holds it (about every 14 days)."
    },
    "Due": {
     "body": "Invoiced; the terms (Net N days from the invoice date) are not up yet. Mark settled when the money comes."
@@ -8296,7 +9913,7 @@
     "body": "Invoiced and past its terms (the invoice date + Net N days). Follow up with the partner; Mark settled when the money comes."
    },
    "Settled": {
-    "body": "The money came. Settled (auto): a Shopify order whose payments are in a gateway settlement (named on the order). Otherwise Finance marked it, with the date and reference; Undo settled (with a reason) undoes only that mark."
+    "body": "The money came. Settled (auto): a Shopify order whose payments are in a gateway settlement, or an Amazon order in an Amazon settlement (named on the order). Otherwise Finance marked it, with the date and reference; Undo settled (with a reason) undoes only that mark."
    },
    "Waiting for the gateway": {
     "body": "Shopify order: its payments are with the gateway (Authorize.Net, or in the PayPal balance) but in no settlement yet. It becomes Settled (auto) by itself; nothing to do."

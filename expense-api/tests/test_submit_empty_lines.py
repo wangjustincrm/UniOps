@@ -15,7 +15,7 @@ ACCOUNT = {"budget_account_id": str(uuid.uuid4()), "budget_account_code": "GA001
 def engine_called(monkeypatch):
     calls = []
 
-    async def _delegate(key, claim_id, action, comment, token):
+    async def _delegate(key, claim_id, action, comment, token, expected_step=None):
         calls.append((key, action))
         return {}
 

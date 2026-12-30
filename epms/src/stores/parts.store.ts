@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { todayISO } from '@/lib/utils'   // the plant's date, not UTC (ISS-0448)
 
 export interface Part {
   id: string
@@ -226,7 +227,7 @@ export const usePartsStore = create<PartsStoreState>()(
         const newPart: Part = {
           ...data,
           id: crypto.randomUUID(),
-          createdAt: new Date().toISOString().slice(0, 10),
+          createdAt: todayISO(),
         }
         set((s) => ({ parts: [...s.parts, newPart] }))
         return newPart
@@ -243,7 +244,7 @@ export const usePartsStore = create<PartsStoreState>()(
       },
 
       importParts: (incoming) => {
-        const now = new Date().toISOString().slice(0, 10)
+        const now = todayISO()
         const newParts: Part[] = incoming.map((data) => ({
           ...data,
           id: crypto.randomUUID(),

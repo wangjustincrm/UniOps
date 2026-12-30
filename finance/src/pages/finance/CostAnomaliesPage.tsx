@@ -11,7 +11,7 @@
 import { Fragment, useMemo, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChoiceCard, ClampText, Input, SortTh, TBody, THead, Table, TableScroll, Td, Th, Tr, deriveTabMeta, useOptionalTabStoreApi, useSortableRows, LoadingState, Spinner } from '@uniops/shell'
+import { RowAction, ChoiceCard, ClampText, Input, SortTh, TBody, THead, Table, TableScroll, Td, Th, Tr, deriveTabMeta, useOptionalTabStoreApi, useSortableRows, LoadingState, Spinner } from '@uniops/shell'
 import { financeRoutes } from '@/app/routes'
 import { ChevronDown, ChevronRight, Search } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
@@ -67,7 +67,7 @@ function Why({ a }: { a: Anomaly }) {
     staleTime: 60_000,
   })
   if (!enabled) return null
-  if (isLoading) return <p className="flex items-center gap-1 text-xs text-fg-muted"><Spinner className="h-3.5 w-3.5" /> Analysing…</p>
+  if (isLoading) return <p className="flex items-center gap-1 text-xs text-fg-muted"><Spinner className="h-3.5 w-3.5" /> Analyzing…</p>
   if (error || !data) return null
   return <DiagnosisPanel d={data} compact />
 }
@@ -282,10 +282,7 @@ export default function CostAnomaliesPage() {
                             <Td className="text-xs"><ClampText className="min-w-48">{summary(a)}</ClampText></Td>
                             <Td align="right" pin="end" onClick={(e) => e.stopPropagation()}>
                               {href && (
-                                <Link to={href} onClick={() => retarget(href)}
-                                      className="whitespace-nowrap text-xs text-primary-700 underline">
-                                  Trace
-                                </Link>
+                                <RowAction as={Link} action="view" to={href} onClick={() => retarget(href)}>Trace</RowAction>
                               )}
                             </Td>
                           </Tr>

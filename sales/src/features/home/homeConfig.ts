@@ -1,8 +1,6 @@
-import { formatMoney, formatNumber } from '@/platform-ui'
-import type { Kpis, OverviewPeriod } from './overviewApi'
-import { moneyNumber, moneyText } from './overviewLinks'
+import type { OverviewPeriod, SectionBasis } from './sectionsApi'
 
-// Home's set choices: its periods and its KPI cards.
+// Home's set choices: its periods, the KPI card shape, and the words of the "what is counted" line.
 
 export const PERIODS: { value: OverviewPeriod; label: string; prev: string; prevLong: string }[] = [
   { value: 'this_week', label: 'This week', prev: 'vs LW', prevLong: 'the same days last week' },
@@ -13,27 +11,34 @@ export const PERIODS: { value: OverviewPeriod; label: string; prev: string; prev
   { value: 'custom', label: 'Custom', prev: 'vs prior', prevLong: 'the same number of days before' },
 ]
 
-/** One KPI: its text this period, and its number in each of the three (null: not comparable, e.g. several currencies). */
-export interface Kpi {
+/** One KPI card: its text this period, its number in each period (null: not comparable, e.g. several currencies),
+ *  and an optional second line. */
+export interface Kpi<M> {
   key: string
   label: string
-  text: (k: Kpis) => string
-  num: (k: Kpis) => number | null
+  text: (m: M) => string
+  num: (m: M) => number | null
+  note?: (m: M) => string | null
+  /** No change badges (e.g. a share: its last year is in the note). */
+  noDelta?: boolean
 }
 
-export const SELL_IN_KPIS: Kpi[] = [
-  { key: 'value', label: 'Sell-in value', text: (k) => moneyText(k.sell_in), num: (k) => moneyNumber(k.sell_in) },
-  { key: 'orders', label: 'Orders', text: (k) => formatNumber(k.sell_in.orders), num: (k) => k.sell_in.orders },
-  { key: 'ea', label: 'Units (EA)', text: (k) => formatNumber(k.sell_in.ea), num: (k) => k.sell_in.ea },
-  { key: 'cases', label: 'Cases', text: (k) => formatNumber(Math.round(k.sell_in.cases)), num: (k) => k.sell_in.cases },
-]
-export const ONLINE_KPIS: Kpi[] = [
-  { key: 'value', label: 'Online sales', text: (k) => moneyText(k.online), num: (k) => moneyNumber(k.online) },
-  { key: 'orders', label: 'Online orders', text: (k) => formatNumber(k.online.orders), num: (k) => k.online.orders },
-  { key: 'aov', label: 'AOV', text: (k) => (k.online.aov == null ? '—' : formatMoney(k.online.aov)),
-    num: (k) => (k.online.aov == null ? null : Number(k.online.aov)) },
-  { key: 'ea', label: 'Online units (EA)', text: (k) => formatNumber(k.online.ea), num: (k) => k.online.ea },
-  { key: 'customers', label: 'Customers', text: (k) => formatNumber(k.online.customers), num: (k) => k.online.customers },
-  { key: 'new', label: 'New customers', text: (k) => formatNumber(k.online.new_customers), num: (k) => k.online.new_customers },
-]
+// The words for the basis' codes; an unknown code is shown as it is (a new one is seen, never hidden).
+const SOURCES: Record<string, string> = { EDI_850: 'EDI purchase orders', SHOPIFY: 'Shopify', AMAZON: 'Amazon', MANUAL: 'Manual' }
+const UNITS: Record<string, string> = { ordered: 'ordered', shipped: 'shipped' }
+const DAYS: Record<string, string> = { order_date: 'the order date', received: 'the day received' }
+const KINDS: Record<string, string> = { PRODUCT: 'Product', MARKETING: 'Marketing', OTHER: 'Other' }
+const words = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
+export const sourceName = (s: string) => SOURCES[s] ?? s
 
+/** A section's "what is counted" line, from the basis the server sends with the numbers. */
+export function basisText(b: SectionBasis): string {
+  const only = Object.entries(b.sale_only_in).map(([s, st]) => `${sourceName(s)} once ${words(st)}`)
+  const units = `cans = ${b.unit} ${UNITS[b.units] ?? b.units}${b.net_of_returns ? ', net of returns' : ''}, ${KINDS[b.cans_of_kind] ?? b.cans_of_kind} items only`
+  const day = `by ${b.day.map((d) => DAYS[d] ?? d).join(', else ')}`
+  const out = b.excluded_statuses.length ? ` · ${words(b.excluded_statuses)} left out` : ''
+  return `Counted: ${words(b.sources.map(sourceName))}${only.length ? ` (${only.join('; ')})` : ''} · ${units} · ${day} · ${b.from} – ${b.to}${out}.`
+}
+
+/** A name in a table or a line that opens its orders. */
+export const LINK = 'h-auto px-0 text-left text-primary-700 underline-offset-2 hover:underline'

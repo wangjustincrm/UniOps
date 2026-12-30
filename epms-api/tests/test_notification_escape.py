@@ -110,3 +110,25 @@ def test_admin_template_body_is_used_verbatim_as_markup():
     task = _task(description=EVIL_SCRIPT)
     out = _render_task_body({"body": "<b>{vendor}</b>"}, task, {"vendor": "A&B"})
     assert out == "<b>A&amp;B</b>"
+
+
+# ── unknown variables (ISS-0452) ────────────────────────────────────────────
+
+def test_unknown_template_variable_is_reported_not_mailed(caplog):
+    with caplog.at_level("WARNING", logger="app.services.notification"):
+        out = _render("Hi {recipient_name}, {po_numbr} is ready", {"recipient_name": "Ann"}, escape=False)
+    assert out == "Hi Ann,  is ready"
+    assert "po_numbr" in caplog.text
+
+
+def test_braces_in_a_task_description_are_kept():
+    task = _task(description="Bay {3A} for {recipient_name}")
+    out = _render_task_body(None, task, {"recipient_name": "Ann"})
+    assert out == "Bay {3A} for Ann"
+
+
+def test_default_templates_use_single_braces_only():
+    from app.crud.config import _DEFAULT_EMAIL_TEMPLATES
+    for key, tpl in _DEFAULT_EMAIL_TEMPLATES.items():
+        for part in ("subject", "body"):
+            assert "{{" not in (tpl.get(part) or ""), f"{key}.{part} uses double braces"

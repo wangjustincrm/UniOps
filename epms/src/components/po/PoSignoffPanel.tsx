@@ -21,7 +21,7 @@ import {
 } from '@/hooks/usePos'
 import type { PoSignoffState, PoSignoffStatus, PoSignoffStep } from '@/services/po'
 
-import { Textarea, Badge, Card, Spinner } from '@uniops/shell'
+import { Textarea, Badge, Card, Spinner, labelOf } from '@uniops/shell'
 export const STATUS_LABELS: Record<PoSignoffStatus, { label: string; className: string }> = {
   draft:      { label: 'Not started',       className: 'bg-surface-sunken text-fg-secondary' },
   submitted:  { label: 'Awaiting signature', className: 'bg-warning-soft text-warning-fg' },
@@ -227,7 +227,7 @@ export function PoSignoffPanel({ poId, source }: { poId: string; source: string 
                     <span className="font-medium text-fg-secondary">
                       {entry.actor_name ?? 'Unknown'}
                     </span>
-                    · {THREAD_LABELS[entry.action] ?? entry.action}
+                    · {labelOf(THREAD_LABELS, entry.action)}
                     · {formatDateTime(entry.at)}
                   </p>
                   {entry.comment && (
@@ -264,7 +264,7 @@ export function PoSignoffPanel({ poId, source }: { poId: string; source: string 
             confirmLabel="Sign"
             isPending={sign.isPending}
             onCancel={() => setComposer(null)}
-            onConfirm={(text) => run(() => sign.mutateAsync(text || undefined))}
+            onConfirm={(text) => run(() => sign.mutateAsync({ expectedStep: state.step_idx, comment: text || undefined }))}
           />
         )}
         {composer === 'return' && (
@@ -275,7 +275,7 @@ export function PoSignoffPanel({ poId, source }: { poId: string; source: string 
             confirmLabel="Return"
             isPending={back.isPending}
             onCancel={() => setComposer(null)}
-            onConfirm={(text) => run(() => back.mutateAsync(text))}
+            onConfirm={(text) => run(() => back.mutateAsync({ expectedStep: state.step_idx, comment: text }))}
           />
         )}
         {composer === 'note' && (

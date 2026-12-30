@@ -20,7 +20,8 @@ def holds(keys: set[str], key: str) -> bool:
     return key in keys or any(b in keys for b in (d.included_in if d else ()))
 
 
-GRANTS = {"op": {"sales.read", "sales.order.operate"}, "cfg": {"sales.read", "sales.config"}, "reader": {"sales.read"}}
+GRANTS = {"op": {"sales.read", "sales.order.operate"}, "cfg": {"sales.read", "sales.config"}, "reader": {"sales.read"},
+          "ops": {"sales.read", "sales.operations.read"}}  # the technical pages' reader (user 2026-12-23)
 
 
 def as_(role):
@@ -28,6 +29,7 @@ def as_(role):
 
 
 OPERATOR, CONFIG, READER, NOBODY = as_("op"), as_("cfg"), as_("reader"), as_("requester")
+OPS = as_("ops")
 
 
 @pytest_asyncio.fixture

@@ -1,3 +1,4 @@
+import { DashLink } from '@/components/dashboard/DashLink'
 import { formatAmount } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/badge'
@@ -21,6 +22,8 @@ export interface ApprovalItem {
   submittedDaysAgo: number
   extraBadge?: string
   href: string
+  /** The approval step on screen, sent with a decision (ISS-0450). */
+  stepIdx: number
 }
 
 interface PendingApprovalsProps {
@@ -135,12 +138,9 @@ export function PendingApprovals({
                 <XCircle className="h-3.5 w-3.5" />
                 Reject
               </Button>
-              <Link
+              <DashLink
                 to={item.href}
-                className="ml-auto text-xs text-primary-600 hover:underline whitespace-nowrap"
-              >
-                Full review →
-              </Link>
+              >Full review</DashLink>
             </div>
           </div>
         ))}

@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
 import { epmsApi, oaApi, EPMS_URL, OA_URL, VMS_URL, FINANCE_URL, BOOKING_URL, INVENTORY_URL, SALES_URL, HR_URL, encodeSession } from '@/lib/api'
-import { cn, timeAgo } from '@/lib/utils'
+import { cn, formatAgo } from '@/lib/utils'
 import { groupTasks } from '@/lib/groupTasks'
 import { usePortalSidebarCollapsed } from '@/lib/sidebarCollapsed'
 import { MODULE, type ModuleKey } from '@/lib/modules'
@@ -16,7 +16,7 @@ import { PortalSidebar } from '@/components/layout/PortalSidebar'
 import { TopHeader } from '@/components/layout/TopHeader'
 import { FINANCE_ACCESS_PERMS, BOOKING_ACCESS_PERMS, SALES_ACCESS_PERMS, MRP_URL } from '@/components/layout/navConfig'
 
-import { Button, Badge, Card, cardClass, formatMoney } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, Badge, Card, cardClass, formatMoney, labelOf } from '@uniops/shell'
 // ── Config ────────────────────────────────────────────────────────────────────
 
 const EPMS_API = (import.meta.env.VITE_EPMS_API_URL as string | undefined) || 'http://localhost:8000'
@@ -468,7 +468,7 @@ function TaskRow({ task }: { task: UnifiedTask }) {
           <span className={cn('text-2xs font-semibold', style.badge)}>
             {style.label}
           </span>
-          <span className="text-2xs text-fg-muted">{timeAgo(task.createdAt)}</span>
+          <span className="text-2xs text-fg-muted">{formatAgo(task.createdAt)}</span>
           {task.urgent && (
             <Badge variant="danger" size="sm">Urgent</Badge>
           )}
@@ -609,7 +609,7 @@ function RecentActivity({ tasks }: { tasks: UnifiedTask[] }) {
                 </p>
                 <p className="text-2xs text-fg-muted font-mono">{t.docNumber}</p>
               </div>
-              <span className="shrink-0 text-2xs text-fg-muted">{timeAgo(t.createdAt)}</span>
+              <span className="shrink-0 text-2xs text-fg-muted">{formatAgo(t.createdAt)}</span>
             </a>
           ))}
         </div>
@@ -684,7 +684,7 @@ export default function PortalHome() {
     const oaRows = (oaTasks.data?.items ?? []).map((t): UnifiedTask => ({
       id: `oa-${t.id}`,
       module: 'EXPENSE',
-      title: `${CLAIM_TYPE_LABEL[t.claim_type] ?? t.claim_type} — ${STATUS_LABEL[t.status] ?? t.status}`,
+      title: `${labelOf(CLAIM_TYPE_LABEL, t.claim_type)} — ${labelOf(STATUS_LABEL, t.status)}`,
       docNumber: t.claim_number,
       dedupKey: t.claim_number,
       amount: t.net_amount,
@@ -933,16 +933,16 @@ export default function PortalHome() {
                 {/* Welcome + actions */}
                 <div className="flex items-start justify-between">
                   <div>
-                    <h1 className="text-2xl font-semibold text-fg">
+                    <PageTitle>
                       Welcome back, {firstName}
-                    </h1>
-                    <p className="mt-1 text-sm text-fg-muted">
+                    </PageTitle>
+                    <PageDescription>
                       {isLoading
                         ? 'Loading your tasks…'
                         : taskCount > 0
                           ? `You have ${taskCount} pending task${taskCount > 1 ? 's' : ''} across your modules.`
                           : 'All caught up — no pending tasks.'}
-                    </p>
+                    </PageDescription>
                   </div>
                 </div>
 

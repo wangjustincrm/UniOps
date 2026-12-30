@@ -15,8 +15,8 @@
 // SalesForecastPage also calls after generating an outlook.
 import { useEffect, useMemo, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Download, Eye, Search, Trash2, X } from 'lucide-react'
-import { Button, ConfirmDialog, SortTh, sortParams, useSort, Input, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, Card, Pagination, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { AlertTriangle, Search, X } from 'lucide-react'
+import { RowAction, IconButton, ConfirmDialog, SortTh, sortParams, useSort, Input, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, Card, Pagination, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
 import { isApiError } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
 import { downloadOutlook, forecastApi, type ForecastVersion, type ListVersionsOptions } from './forecastApi'
@@ -121,10 +121,9 @@ export function OutlooksPanel({
               className="w-48 text-xs"
             />
             {searchInput && (
-              <Button variant="subtle" size="icon-xs" type="button" onClick={() => setSearchInput('')} aria-label="Clear search"
-                className="shrink-0">
-                <X className="h-3.5 w-3.5" />
-              </Button>
+              <IconButton variant="subtle" size="icon-xs" type="button" onClick={() => setSearchInput('')} label="Clear search"
+                className="shrink-0"
+                icon={<X className="h-3.5 w-3.5" />} />
             )}
           </div>
           {!listQuery.isLoading && (
@@ -174,26 +173,21 @@ export function OutlooksPanel({
                     <Td className="whitespace-nowrap text-fg-muted">{formatDateTime(v.created_at)}</Td>
                     <Td pin="end">
                       <TableActions align="end" className="gap-1">
-                        <Button type="button" size="sm" variant="secondary" onClick={() => onView(v)}>
-                          <Eye className="h-3.5 w-3.5" /> View
-                        </Button>
-                        <Button type="button" size="sm" variant="secondary"
+                        <RowAction action="view" type="button" onClick={() => onView(v)}>View</RowAction>
+                        <RowAction action="download"
+                          type="button"
                           onClick={() => exportMutation.mutate(v)}
                           disabled={exportMutation.isPending}
-                          loading={exportMutation.isPending && exportMutation.variables?.id === v.id}
-                          icon={<Download className="h-3.5 w-3.5" />}>
+                          loading={exportMutation.isPending && exportMutation.variables?.id === v.id}>
                           Export
-                        </Button>
+                        </RowAction>
                         {canWrite && (
-                          <Button variant="danger-ghost" size="icon-sm"
+                          <RowAction action="delete"
                             type="button"
                             onClick={() => setDeleteTarget(v)}
-                            aria-label={`Delete outlook ${v.version_no}`}
-                            title="Delete"
-                           
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
+                            aria-label={`Delete outlook ${v.version_no}`}>
+                            Delete
+                          </RowAction>
                         )}
                       </TableActions>
                     </Td>

@@ -187,6 +187,16 @@ async def create(
         )
         pr_number = pr_result.scalar_one_or_none()
 
+    # PO-007: the delivery address defaults to the company address (Company
+    # Settings). A PO saved with the field left blank stored nothing, and its
+    # detail page and PDF — the one sent to the vendor — said "—" (ISS-0453).
+    delivery_address = (payload.delivery_address or "").strip() or None
+    if delivery_address is None:
+        company_address = (await db.execute(
+            select(CompanyConfig.delivery_address).limit(1)
+        )).scalar_one_or_none()
+        delivery_address = (company_address or "").strip() or None
+
     po = PurchaseOrder(
         number=number,
         title=payload.title,
@@ -201,7 +211,7 @@ async def create(
         total=total,
         budget_code=payload.budget_code,
         expected_delivery=payload.expected_delivery,
-        delivery_address=payload.delivery_address,
+        delivery_address=delivery_address,
         notes=payload.notes,
         pr_id=payload.pr_id,
         pr_number=pr_number,

@@ -1,18 +1,31 @@
 import { useMemo } from 'react'
 import type { ChildSchema } from '@/services/adminApi'
 
-import { Button, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, TableScroll } from '@uniops/shell'
+import { Trash2 } from 'lucide-react'
+import { fieldLabel } from '@/lib/labels'
+import { cn } from '@/lib/utils'
+import { Button, IconButton, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, TableScroll } from '@uniops/shell'
 export interface LineRow { id?: string; [k: string]: unknown }
 
 interface Props {
   child: ChildSchema
   rows: LineRow[]
   onChange: (rows: LineRow[]) => void
+  /** An enum option as words; the stored code when not given. */
+  optionLabel?: (field: string, code: string) => string
 }
 
 const dec = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
 
-export function LineItemsEditor({ child, rows, onChange }: Props) {
+/** Narrow number boxes, a wide description: every column fits the window, no
+ *  sideways scroll (ISS-0441). */
+function colWidth(f: { name: string; type: string }): string {
+  if (f.name === 'description') return 'min-w-[11rem]'
+  if (f.name === 'unit' || f.type === 'number') return 'min-w-[3.5rem]'
+  return f.type === 'decimal' ? 'min-w-[4.5rem]' : 'min-w-[5.5rem]'
+}
+
+export function LineItemsEditor({ child, rows, onChange, optionLabel = (_, code) => code }: Props) {
   const editable = child.fields.filter((f) => f.editable)
   const qtyField = child.qty_field ?? 'qty'
   const priceField = child.price_field ?? 'unit_price'
@@ -42,7 +55,7 @@ export function LineItemsEditor({ child, rows, onChange }: Props) {
         <Table fit density="compact">
           <THead>
             <Tr>
-              {editable.map((f) => <Th key={f.name}>{f.label}</Th>)}
+              {editable.map((f) => <Th key={f.name}>{fieldLabel(f)}</Th>)}
               <Th>Line Total</Th>
               <Th pin="end" />
             </Tr>
@@ -55,20 +68,21 @@ export function LineItemsEditor({ child, rows, onChange }: Props) {
                     {f.type === 'enum' && f.options ? (
                       <Select selectSize="sm" value={r[f.name] == null ? '' : String(r[f.name])}
                         onChange={(e) => set(i, f.name, e.target.value)}
-                        className="w-full min-w-[6rem]">
+                        className={cn('w-full', colWidth(f))}>
                         {r[f.name] == null && <option value="" />}
-                        {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
+                        {f.options.map((o) => <option key={o} value={o}>{optionLabel(f.name, o)}</option>)}
                       </Select>
                     ) : (
                       <Input inputSize="sm" value={r[f.name] == null ? '' : String(r[f.name])}
                         onChange={(e) => set(i, f.name, e.target.value)}
-                        className="w-full min-w-[6rem]" />
+                        className={cn('w-full', colWidth(f))} />
                     )}
                   </Td>
                 ))}
                 <Td className="tabular-nums">{lineTotal(r).toFixed(2)}</Td>
                 <Td pin="end">
-                  <Button type="button" variant="danger-ghost" size="xs" onClick={() => delRow(i)}>Delete</Button>
+                  <IconButton type="button" variant="danger-ghost" size="icon-xs" label="Remove line" onClick={() => delRow(i)}
+                    icon={<Trash2 className="h-3.5 w-3.5" />} />
                 </Td>
               </Tr>
             ))}

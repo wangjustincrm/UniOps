@@ -22,6 +22,10 @@ export const TYPES: Array<{
   { type: 6, icon: Ruler, label: 'Type 6', sublabel: 'Project-Related' },
 ]
 
+/** Why the Type 1 tile cannot be picked (PRD §2, §3.2.1). */
+const TYPE1_REASON =
+  'Raw material and packaging are ordered in the ERP (NC); their POs arrive in EPMS from NC, so no PR is raised here.'
+
 interface ProcurementTypeSelectorProps {
   value: ProcurementType | null
   onChange: (type: ProcurementType) => void
@@ -37,12 +41,19 @@ export function ProcurementTypeSelector({ value, onChange }: ProcurementTypeSele
             key={type}
             selected={selected}
             disabled={disabled}
+            // Type 1 is greyed out (PRD §2): say why on the tile, not only
+            // by its colour (ISS-0452 E). A disabled ChoiceCard keeps its
+            // pointer events, so the hover text shows too.
+            title={disabled ? TYPE1_REASON : undefined}
             onClick={() => onChange(type)}
             className="items-center gap-1.5 p-3 text-center"
           >
             <Icon aria-hidden className={cn('h-5 w-5 stroke-[1.5]', selected ? 'text-accent-fg' : 'text-fg-muted')} />
             <span className="text-xs font-semibold text-fg">{label}</span>
             <span className="text-2xs leading-tight text-fg-muted">{sublabel}</span>
+            {disabled && (
+              <span className="text-2xs leading-tight text-fg-muted">Ordered in NC, not here</span>
+            )}
             {noBudget && !disabled && (
               <Badge variant="success" size="sm" className="mt-0.5">
                 No Budget Check

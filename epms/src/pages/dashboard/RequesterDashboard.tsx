@@ -1,5 +1,6 @@
+import { ArrowRight } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
-import { cardClass } from '@uniops/shell'
+import { PageTitle, cardClass } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { TaskInbox } from '@/components/dashboard/TaskInbox'
@@ -79,7 +80,7 @@ export default function RequesterDashboard() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold text-fg">Dashboard</h1>
+      <PageTitle>Dashboard</PageTitle>
 
       {/* Stats bar */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -106,10 +107,10 @@ export default function RequesterDashboard() {
             <h2 className="mb-4 text-base font-semibold text-fg">Quick Actions</h2>
             <div className="flex flex-col gap-3">
               <Link to="/pr/new" className="flex items-center justify-between rounded-lg bg-accent-fill px-4 py-3 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
-                <span>New PR</span><span>→</span>
+                <span>New PR</span><ArrowRight aria-hidden className="h-4 w-4 shrink-0" />
               </Link>
               <Link to="/pr" className={cn(cardClass({ inset: true }), 'flex items-center justify-between px-4 py-3 text-sm font-medium text-fg-secondary hover:bg-surface-subtle transition-colors')}>
-                <span>View My PRs</span><span className="text-fg-muted">→</span>
+                <span>View My PRs</span><ArrowRight aria-hidden className="h-4 w-4 shrink-0 text-fg-muted" />
               </Link>
             </div>
           </div>

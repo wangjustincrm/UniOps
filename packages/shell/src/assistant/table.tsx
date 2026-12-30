@@ -15,12 +15,13 @@
  */
 import React from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { renderInline } from './markdown'
+import { renderInline, unescapeMarkup } from './markdown'
 import { SortTh, sortRows, useSort, type SortGetters, type SortValue } from '../ui/sortable'
 
-/** A cell's text without the inline markup it may carry. */
+/** A cell's text without the inline markup it may carry; "\*" (data) is "*". */
 function plain(cell: string): string {
-  return (cell ?? '').replace(/\*\*|`/g, '').replace(/^\*(.*)\*$/, '$1').trim()
+  const s = (cell ?? '').replace(/(?<!\\)\*\*|(?<!\\)`/g, '').replace(/^\*(.*)(?<!\\)\*$/, '$1').trim()
+  return unescapeMarkup(s)
 }
 
 const EMPTY = /^(|-|—|–|n\/a|none)$/i

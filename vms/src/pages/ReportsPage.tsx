@@ -12,7 +12,7 @@ import { FileDown, AlertCircle, CheckCircle2 } from 'lucide-react'
 import { downloadReport, type ReportKind } from '@/services/api'
 import { localToday } from '@/lib/utils'
 
-import { Input, Button, Card } from '@uniops/shell'
+import { PageTitle, PageDescription, Input, Button, Card } from '@uniops/shell'
 interface ReportDef {
   kind: ReportKind
   label: string
@@ -63,11 +63,11 @@ export default function ReportsPage() {
 
   return (
     <div className="max-w-3xl">
-      <h1 className="text-2xl font-semibold text-fg">Reports</h1>
-      <p className="mt-1 text-sm text-fg-muted">
+      <PageTitle>Reports</PageTitle>
+      <PageDescription>
         Export CSV reports for regulator inspections (CFIA) and internal
         compliance review. Every export is recorded in the audit log.
-      </p>
+      </PageDescription>
 
       {/* Date range */}
       <Card inset className="mt-5 p-4">

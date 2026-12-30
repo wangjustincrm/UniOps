@@ -21,6 +21,8 @@ export interface ApprovalItem {
   href: string
   requester_name: string
   dept_name: string
+  /** The step the document waits at; a decision sends it as expected_step (ISS-0450). */
+  approval_step_idx?: number
 }
 
 export interface BudgetGroupRow {

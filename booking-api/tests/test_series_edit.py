@@ -600,7 +600,7 @@ class TestSeriesFullyStarted:
             json={"title": "No Future"},
         )
         assert resp.status_code == 400, resp.text
-        assert "series_fully_started" in resp.json().get("detail", ""), resp.text
+        assert "already started" in resp.json().get("detail", ""), resp.text
 
     async def test_unknown_series_id_returns_404(self, requester, admin):
         """Unknown series_id → 404 (anti-probing)."""
@@ -937,4 +937,4 @@ class TestSeriesEditWithCancelledOccurrence:
         )
 
         assert resp.status_code == 400
-        assert resp.json()["detail"] == "series_fully_started"
+        assert resp.json()["detail"] == "Every meeting in this series has already started, so the series can no longer be changed."

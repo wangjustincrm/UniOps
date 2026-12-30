@@ -19,7 +19,7 @@ import {
 } from '@/services/api'
 import { BadgePreview } from '@/components/BadgePreview'
 
-import { Button, Spinner } from '@uniops/shell'
+import { Button, Spinner, docTabTitle } from '@uniops/shell'
 /** Printed badge size as a fraction of the designed size (140mm wide).
  *  0.7 is what operators were setting by hand in the print dialog. */
 const BADGE_PRINT_SCALE = 0.7
@@ -30,8 +30,8 @@ export default function BadgePrintPage() {
   const reprintReason = searchParams.get('reason') || null
 
   const { data: visit, isLoading: vLoading, error } = useVisit(visitId)
-  const { data: visitor }                            = useVisitor(visit?.visitor_id)
-  useDocTabTitle(visitor ? `Badge ${visitor.first_name} ${visitor.last_name}` : undefined)
+  const { data: visitor, isLoading: visitorLoading } = useVisitor(visit?.visitor_id)
+  useDocTabTitle(docTabTitle('Visit', { loading: vLoading || visitorLoading, found: !!visitor, number: visitor && `${visitor.first_name} ${visitor.last_name}`, prefix: 'Badge ' }))
   const { data: host }                               = useUserBrief(visit?.host_id)
   const print                                        = usePrintBadge(visitId)
   const { data: badgeConfig } = useBadgeConfig()
@@ -47,6 +47,14 @@ export default function BadgePrintPage() {
     if (visit.status === 'cancelled' || visit.status === 'checked_out' || visit.status === 'no_show') {
       const label = visit.status === 'checked_out' ? 'checked out' : visit.status === 'no_show' ? 'a no-show' : 'cancelled'
       return `This visit is ${label}, so no badge can be printed for it.`
+    }
+    // VMS-CI-005 (ISS-0449): the same ID check as the visit page and the
+    // server — the URL alone must not print a badge for an unverified visitor.
+    // (Still loading the visitor: no verdict yet — nothing prints without it.)
+    if (!visitor) return null
+    const people = [visitor, ...(visit.additional_visitors ?? [])]
+    if (people.some((v) => !v?.id_verified)) {
+      return 'Tick “ID Verified” for every visitor on the visit page before printing the badge.'
     }
     const rule = areaRules?.[visit.access_area]
     if (rule?.requires_health_declaration && visit.health_decl_status !== 'passed') {

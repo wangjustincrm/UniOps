@@ -1,8 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import {
-  ActionButton, Badge, Button, DateTimeCell, LocalTable, NoticeScope, RowActions, Section, StatusCell, businessErrorOf, useOpenRecord, useNotices, type ColumnDef, Hint, Cluster, Stack, Text, Icon,
+  ActionButton, Badge, Button, DateTimeCell, LocalTable, NoticeScope, RowActions, Section, StatusCell, businessErrorOf, useCan, useOpenRecord, useNotices, type ColumnDef, Hint, Cluster, Stack, Text, Icon,
 } from '@/platform-ui'
+import { CONFIG } from '@/hooks/usePermissions'
 import { RefreshCw } from 'lucide-react'
 import { runConnectionNow } from '@/features/configuration/connections/connectionsApi'
 import { useRunFollower } from '@/features/operations/useRunFollower'
@@ -23,6 +24,7 @@ function Scheduler({ health: h }: { health: HealthRead }) {
   const openRecord = useOpenRecord()
   const { notify } = useNotices()
   const follower = useRunFollower()
+  const canConfig = useCan(CONFIG)  // Connections is System Admin's page (user 2026-12-23): its links only for them
   const state = !h.scheduler_enabled ? 'unavailable' : h.scheduler_paused ? 'off' : 'on'
   const refresh = () => qc.invalidateQueries({ queryKey: ['sales', 'health'] })
   // A job's Run now: followed to its end, in the section's status row.
@@ -37,7 +39,7 @@ function Scheduler({ health: h }: { health: HealthRead }) {
     await refresh()
   }
   const columns: ColumnDef<JobRead, unknown>[] = [
-    { accessorKey: 'label', header: 'Job', cell: ({ row: { original: j } }) => j.connection_id === null ? j.label : (
+    { accessorKey: 'label', header: 'Job', cell: ({ row: { original: j } }) => j.connection_id === null || !canConfig ? j.label : (
       <Button size="sm" variant="ghost" onClick={() => { openRecord('/config/connections', j.connection_id!) }}>
         {j.label}
       </Button>
@@ -76,7 +78,7 @@ function Scheduler({ health: h }: { health: HealthRead }) {
             await refresh()
             return started
           }}>Run the system job now</ActionButton>
-        <Button size="sm" variant="secondary" onClick={() => navigate('/config/connections')}>Open Connections</Button>
+        {canConfig && <Button size="sm" variant="secondary" onClick={() => navigate('/config/connections')}>Open Connections</Button>}
       </Cluster>
     </Section>
   )

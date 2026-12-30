@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { Badge, CrudPage, type ColumnDef, type FieldSpec , columnsOf } from '@/platform-ui'
+import { Mark, CrudPage, type ColumnDef, type FieldSpec, columnsOf } from '@/platform-ui'
 import {
   WAREHOUSE_ROLES, warehousesClient,
   type WarehouseCreate, type WarehouseRead, type WarehouseUpdate,
@@ -36,7 +36,7 @@ const columns: ColumnDef<WarehouseRead, unknown>[] = [
   colWarehouseRead.text('edi_id', 'EDI id'),
   colWarehouseRead.text('city', 'City'),
   { accessorKey: 'active', header: 'Status', meta: { card: 'badge' },
-    cell: ({ row }) => <Badge variant={row.original.active ? 'success' : 'neutral'}>{row.original.active ? 'Active' : 'Inactive'}</Badge> },
+    cell: ({ row }) => <Mark of="column" tone={row.original.active ? 'success' : 'neutral'}>{row.original.active ? 'Active' : 'Inactive'}</Mark> },
 ]
 const empty = { code: '', name: '', role: 'WAREHOUSE', edi_id_qualifier: '94', edi_id: '', address1: '', city: '', province: '',
   zip: '', country: '', address_lines: '', active: true }

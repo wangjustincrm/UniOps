@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Search, Plus, ExternalLink, RefreshCw, Package } from 'lucide-react'
-import { ActionMessage, SortTh, sortParams, useSort, Select, TBody, THead, Table, Td, Th, Tr, Badge } from '@uniops/shell'
+import { RowAction, PageTitle, ActionMessage, SortTh, sortParams, useSort, Select, TBody, THead, Table, Td, Th, Tr, Badge } from '@uniops/shell'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -122,7 +122,7 @@ export default function PoListPage() {
     <div className="flex flex-col gap-6">
       {/* Page header */}
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold text-fg">Purchase Orders</h1>
+        <PageTitle>Purchase Orders</PageTitle>
         <div className="flex items-center gap-2">
           {canSyncNc && (
             <Button variant="secondary" onClick={handleSyncNc} loading={ncSyncing} icon={<RefreshCw className="h-4 w-4" />}>
@@ -298,9 +298,7 @@ export default function PoListPage() {
                   </Td>
                   <Td className="text-xs text-fg-muted whitespace-nowrap">{formatDate(po.expected_delivery ?? '')}</Td>
                   <Td pin="end" className="group-hover:bg-primary-50">
-                    <Link to={`/po/${po.id}`}>
-                      <Button variant="ghost" size="sm">View</Button>
-                    </Link>
+                    <RowAction as={Link} action="view" to={`/po/${po.id}`}>View</RowAction>
                   </Td>
                 </Tr>
               ))}

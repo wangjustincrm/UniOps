@@ -126,6 +126,36 @@ async def _sod_enabled(db: AsyncSession, rule_code: str) -> bool:
     return bool(rule and rule.enabled)
 
 
+MSG_OWN_PA = "You created this PA — another payment officer must pay it."
+MSG_OWN_CLAIM = "This is your own expense claim — another payment officer must pay it."
+
+
+async def self_payment_reason(db: AsyncSession, payer_id: uuid.UUID,
+                              doc_kind: str, doc_id: uuid.UUID) -> str | None:
+    """Why `payer_id` may not pay this document under self_payment, or None.
+
+    The same check execute_payment runs, asked before the click: pages and
+    task lists use it so a button or a task is offered only when the payment
+    would be accepted (ISS-0451)."""
+    if doc_kind in ("pa", "pa_dir"):
+        owner = (await db.execute(
+            select(PaymentApplication.created_by).where(PaymentApplication.id == doc_id)
+        )).scalar_one_or_none()
+        message = MSG_OWN_PA
+    elif doc_kind == "expense":
+        owner = (await db.execute(
+            select(ExpenseClaim.employee_id).where(ExpenseClaim.id == doc_id)
+        )).scalar_one_or_none()
+        message = MSG_OWN_CLAIM
+    else:
+        return None
+    try:
+        await _check_self_payment(db, payer_id, owner, message)
+    except PaymentPermissionError as exc:
+        return str(exc)
+    return None
+
+
 async def _check_self_payment(db: AsyncSession, payer_id: uuid.UUID,
                               counterparty_id: uuid.UUID | None, message: str) -> None:
     """FIN-AUD-003 self_payment: the document creator / claimant cannot execute
@@ -552,8 +582,7 @@ async def execute(db: AsyncSession, req: PaymentExecuteRequest, user: dict,
         )).scalar_one_or_none()
         if pa is None:
             raise LookupError("Payment application not found")
-        await _check_self_payment(db, recorded_by, pa.created_by,
-                                  "You created this PA — another payment officer must pay it.")
+        await _check_self_payment(db, recorded_by, pa.created_by, MSG_OWN_PA)
         if pa.status != "approved":
             raise ValueError(f"Cannot pay PA in status '{pa.status}'")
         await _refuse_second_payment(db, "pa_id", pa.id, pa.pa_number)
@@ -687,8 +716,7 @@ async def execute(db: AsyncSession, req: PaymentExecuteRequest, user: dict,
     )).scalar_one_or_none()
     if claim is None:
         raise LookupError("Expense claim not found")
-    await _check_self_payment(db, recorded_by, claim.employee_id,
-                              "This is your own expense claim — another payment officer must pay it.")
+    await _check_self_payment(db, recorded_by, claim.employee_id, MSG_OWN_CLAIM)
     if claim.claim_type in NON_PAYABLE_CLAIM_TYPES:
         raise ValueError("Travel Applications are not payable")
     if claim.status != "approved":

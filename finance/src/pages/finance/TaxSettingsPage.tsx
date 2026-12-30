@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, Pencil, Ban } from 'lucide-react'
-import { Button, Input, Modal as ShellModal, Select, SortTh, Switch, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card, ClampText, TableActions, TableScroll, useConfirmDialog } from '@uniops/shell'
+import { Plus } from 'lucide-react'
+import { RowAction, Button, Input, Modal as ShellModal, Select, SortTh, Switch, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card, ClampText, TableActions, TableScroll, useConfirmDialog } from '@uniops/shell'
 import { mdmApi } from '@/lib/api'
 import { cn, formatDate, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
@@ -192,9 +192,9 @@ export default function TaxSettingsPage() {
                   </Td>
                   <Td pin="end">
                     {isAdmin && <TableActions align="end" className="gap-1">
-                      <Button aria-label="Edit" variant="subtle" size="icon-sm" onClick={() => openEdit(r)} title="Edit"><Pencil className="h-3.5 w-3.5" /></Button>
+                      <RowAction action="edit" onClick={() => openEdit(r)}>Edit</RowAction>
                       {r.active && (
-                        <Button aria-label="Deactivate" variant="subtle" size="icon-sm" onClick={() => handleDeactivate(r)} title="Deactivate"><Ban className="h-3.5 w-3.5" /></Button>
+                        <RowAction action="deactivate" onClick={() => handleDeactivate(r)}>Deactivate</RowAction>
                       )}
                     </TableActions>}
                   </Td>

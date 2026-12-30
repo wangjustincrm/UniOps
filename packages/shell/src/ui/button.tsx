@@ -49,6 +49,8 @@ export const buttonVariants = cva(
         // fg-muted, not fg-faint: faint is for icons/placeholders only and made a
         // text label look disabled (THEMING §2.2, ISS-0307).
         'danger-ghost': 'text-fg-muted hover:bg-danger-soft hover:text-danger-fg',
+        // Reject in a table row: always red, no border (ISS-0441).
+        'danger-text': 'text-danger-fg hover:bg-danger-soft',
         'warning-outline': 'border border-warning-line bg-surface text-warning-fg hover:bg-warning-soft',
         // On dark surfaces (PDF viewer).
         inverse: 'bg-inverse-raised text-fg-on-inverse hover:bg-inverse-hover',
@@ -76,22 +78,50 @@ export interface ButtonProps
   loading?: boolean
   /** Leading icon (lucide element). While `loading`, the spinner replaces it. */
   icon?: React.ReactNode
+  /**
+   * Why the button cannot be used right now (ISS-0452 E). Shown, while
+   * `disabled`, as text under the button and as hover text on a wrapper — a
+   * disabled button takes no pointer events, so a `title` on the button itself
+   * never shows (rules-guard UI-BTN-006). Give every reason that applies.
+   * Not shown while `loading` or when the button is enabled.
+   */
+  disabledReason?: React.ReactNode
+  /** Where the reason sits: under the button (default) or beside it. */
+  reasonPlacement?: 'below' | 'beside'
+  /** Colour of the reason on a dark surface (e.g. 'text-fg-on-inverse-muted'). */
+  reasonClassName?: string
 }
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   // `type` is NOT defaulted: existing forms rely on the HTML default (submit).
-  ({ className, variant, size, children, loading, icon, disabled, asChild: _asChild, ...props }, ref) => (
-    <button
-      className={cn(buttonVariants({ variant, size }), className)}
-      ref={ref}
-      disabled={disabled || loading}
-      aria-busy={loading || undefined}
-      {...props}
-    >
-      {loading ? <Loader2 aria-hidden className="h-4 w-4 animate-spin" /> : icon}
-      {children}
-    </button>
-  )
+  ({ className, variant, size, children, loading, icon, disabled, disabledReason, reasonPlacement = 'below', reasonClassName, asChild: _asChild, ...props }, ref) => {
+    const reasonId = React.useId()
+    const button = (
+      <button
+        className={cn(buttonVariants({ variant, size }), className)}
+        ref={ref}
+        disabled={disabled || loading}
+        aria-busy={loading || undefined}
+        {...props}
+      >
+        {loading ? <Loader2 aria-hidden className="h-4 w-4 animate-spin" /> : icon}
+        {children}
+      </button>
+    )
+    const showReason = !!disabled && !loading && disabledReason != null && disabledReason !== false && disabledReason !== ''
+    if (!showReason) return button
+    return (
+      <span
+        data-disabled-reason=""
+        title={typeof disabledReason === 'string' ? disabledReason : undefined}
+        className={cn('inline-flex max-w-full gap-1',
+          reasonPlacement === 'beside' ? 'flex-row items-center gap-2' : 'flex-col items-start')}
+      >
+        {React.cloneElement(button, { 'aria-describedby': reasonId } as React.HTMLAttributes<HTMLButtonElement>)}
+        <span id={reasonId} className={cn('max-w-xs whitespace-normal text-xs text-fg-muted', reasonClassName)}>{disabledReason}</span>
+      </span>
+    )
+  }
 )
 Button.displayName = 'Button'
 

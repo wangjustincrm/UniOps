@@ -241,7 +241,7 @@ function AssistantPanel({
               type="button"
               onClick={() => setOpen(false)}
               disabled={busy}
-              aria-label="Close"
+              aria-label="Close" title="Close"
               className="rounded p-1 text-fg-muted hover:bg-surface-sunken hover:text-fg-secondary disabled:opacity-40"
             >
               <X className="h-4 w-4" aria-hidden />
@@ -340,7 +340,7 @@ function AssistantPanel({
             <button
               type="submit"
               disabled={busy || !draft.trim()}
-              aria-label="Send"
+              aria-label="Send" title="Send"
               className="mb-0.5 rounded-lg bg-accent-fill p-2 text-fg-on-accent-fill transition-colors hover:bg-accent-fill-hover disabled:pointer-events-none disabled:opacity-40"
             >
               <Send className="h-4 w-4" aria-hidden />
@@ -361,7 +361,7 @@ function AssistantPanel({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-label="Open assistant"
+        aria-label="Open assistant" title="Open assistant"
         className={cn(
           'fixed bottom-6 right-6 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-accent-fill text-fg-on-accent-fill shadow-lg transition-colors hover:bg-accent-fill-hover focus-visible:outline-none focus-visible:shadow-[0_0_0_3px_rgba(10,124,124,0.25)]',
           open && 'hidden',
@@ -739,6 +739,14 @@ function Evidence({ reply }: { reply: AssistantReply }) {
                       : `${plural(s?.row_count ?? 0, 'row')}${s?.truncated ? ' (first page)' : ''}`
                   }`
 
+  // A toggle that opens to nothing read as broken: "Show evidence" became "Hide
+  // evidence" over an empty space under a chain answer (ISS-0454). With nothing
+  // more to show, the line is just the summary.
+  const items = s?.items ?? []
+  if (!reply.query && !reply.preflight && items.length === 0) {
+    return <p className="text-xs text-fg-muted">Evidence · {summary}</p>
+  }
+
   return (
     <div className="text-xs">
       <button
@@ -770,6 +778,25 @@ function Evidence({ reply }: { reply: AssistantReply }) {
                   )}
                   <span className="font-mono text-2xs">{c.id}</span>
                   <span className="text-fg-muted">{c.layer}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {items.length > 0 && (
+            <ul className="space-y-0.5" aria-label="Documents in this answer">
+              {items.map((it, i) => (
+                <li key={i} className="text-fg-secondary">
+                  <span className="text-fg-muted">{it.kind}</span>{' '}
+                  {it.not_visible ? (
+                    <span className="text-fg-muted">— not visible to you</span>
+                  ) : it.more ? (
+                    <span className="text-fg-muted">— {it.more} more not listed</span>
+                  ) : (
+                    <>
+                      <span className="font-mono text-2xs">{it.number}</span>
+                      {it.status && <span className="text-fg-muted"> · {it.status}</span>}
+                    </>
+                  )}
                 </li>
               ))}
             </ul>

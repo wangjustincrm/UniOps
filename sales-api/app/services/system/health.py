@@ -33,7 +33,7 @@ from app.models.records import OutboxRecord
 from app.models.shipments import Shipment, ShipmentRow
 from app.models.transfers import Receipt
 from app.platform.data_filter import MISSING
-from app.platform.authorization import requires
+from app.platform.authorization import may, requires
 from app.platform.clock import clock
 from app.platform.services import Service
 from app.platform.query import Filter, QuerySpec
@@ -55,6 +55,9 @@ from app.services.config.settings import (
 from app.services.inventory.transfer_views import TransferRepository
 
 READ = "sales.read"
+# The Health page, and on Home the files and the runs (user 2026-12-23): the technical pages' key. Home's order cards
+# stay on sales.read.
+OPERATIONS_READ = "sales.operations.read"
 PASSED, WARNING, FAILED = "PASSED", "WARNING", "FAILED"
 _RANK = {PASSED: 0, WARNING: 1, FAILED: 2}
 TASKS = shared_tasks_table()
@@ -285,9 +288,13 @@ class Health:
         return out
 
     # ── FR-OB-52b ────────────────────────────────────────────────────────────
-    async def dashboard(self) -> DashboardRead:
+    async def dashboard(self, *, operations: bool = True) -> DashboardRead:
+        """`operations`: whether the person may see the technical pages — without it, no Failed files card and no runs
+        (both open pages they do not have)."""
         cards = []
         for k, label, link in DASHBOARD_CARDS:
+            if k == "failed_files" and not operations:
+                continue
             if k == "failed_files":
                 n = await self.count(FAILED_INBOUND) + await self.count(FAILED_OUTBOUND)
                 cards.append(CardRead(key=k, label=label, count=n, link=FAILED_INBOUND.as_dict() if n else link.as_dict(),
@@ -302,7 +309,7 @@ class Health:
             .order_by(func.count().desc()))).all()
         review = await self.count(_orders(("on_hold_reason", "eq", NEEDS_REVIEW)))
         delivery = await self.count(_orders(("order_status", "eq", WAITING_DELIVERY)))
-        runs = list((await self.s.execute(select(Run).order_by(Run.started_at.desc()).limit(5))).scalars())
+        runs = list((await self.s.execute(select(Run).order_by(Run.started_at.desc()).limit(5))).scalars()) if operations else []
         return DashboardRead(
             cards=cards, open_tasks=[TaskCount(type=t, count=n) for t, n in tasks],
             needs_review=review, waiting_delivery=delivery,
@@ -314,10 +321,10 @@ class HealthService(Service):
     def __init__(self, uow) -> None:
         super().__init__(uow)
 
-    @requires(READ)
+    @requires(OPERATIONS_READ)
     async def health(self, settings) -> HealthRead:
         return await Health(self.uow, settings).checks()
 
     @requires(READ)
     async def dashboard(self) -> DashboardRead:
-        return await Health(self.uow, None).dashboard()
+        return await Health(self.uow, None).dashboard(operations=await may(self.uow, OPERATIONS_READ))

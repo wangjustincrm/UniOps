@@ -221,3 +221,55 @@ async def test_the_list_meta_describes_the_fields_and_needs_read(http):
     assert r.status_code == 200
     r = await http.get(f"{ITEMS}?filter=gross_weight_lb_per_ea:gt:heavy", headers=READER)
     assert r.status_code == 422 and r.json()["error"]["code"] == "query.bad_value"
+
+
+async def test_an_item_has_a_kind_product_by_default_and_a_brand_in_the_api_and_the_csv(http):
+    """sales41 (user 2026-12-29): Kind decides what the reports count as units; Brand splits the sales by brand."""
+    r = await http.post(ITEMS, json=item(), headers=OP)
+    assert r.status_code == 201 and (r.json()["kind"], r.json()["brand"]) == ("PRODUCT", None)
+    bib = (await http.post(ITEMS, json=item("CRMMARK002", sku="SKU-BIB", upc=None, gtin=None, kind="MARKETING",
+                                            brand="  NIURISS "), headers=OP)).json()
+    assert (bib["kind"], bib["brand"]) == ("MARKETING", "NIURISS")
+    assert (await http.post(ITEMS, json=item("X1", sku="SKU-X1", kind="GIFT"), headers=OP)).status_code == 422
+    assert (await http.post(ITEMS, json=item("X2", sku="SKU-X2", brand="B" * 61), headers=OP)).status_code == 422
+    r = await http.put(f"{ITEMS}/{bib['id']}?version={bib['version']}", json={"kind": "OTHER", "brand": ""}, headers=OP)
+    assert r.status_code == 200, r.text
+    assert (r.json()["kind"], r.json()["brand"]) == ("OTHER", None)  # a cleared box clears the brand
+    rows = list(csv.DictReader(io.StringIO((await http.get(f"{ITEMS}/export.csv", headers=READER)).content.decode("utf-8-sig"))))
+    assert [(x["item_code"], x["kind"], x["brand"]) for x in rows] == [("CF0092", "PRODUCT", ""), ("CRMMARK002", "OTHER", "")]
+    rows[0]["brand"] = "NIURISS"
+    rep = await _import(http, ITEMS, rows)
+    assert rep["ok"] and rep["counts"] == {"create": 0, "update": 1, "unchanged": 1}
+    listed = (await http.get(ITEMS, params={"filter": "kind:eq:PRODUCT"}, headers=READER)).json()["items"]
+    assert [(i["item_code"], i["brand"]) for i in listed] == [("CF0092", "NIURISS")]
+
+
+def test_the_item_kind_dto_matches_the_domain():
+    from typing import get_args
+
+    import app.domain.config as domain
+    import app.schemas.items as dto
+    assert get_args(dto.ItemKind) == domain.ITEM_KINDS
+
+
+async def test_a_blank_kind_cell_is_product_on_a_new_row_and_leaves_an_old_row_alone(http):
+    """CSV: a new item with no kind is a PRODUCT; an existing item with a blank kind keeps its kind."""
+    bib = (await http.post(ITEMS, json=item("CRMMARK002", sku="SKU-BIB", upc=None, gtin=None, kind="MARKETING"), headers=OP)).json()
+    rows = list(csv.DictReader(io.StringIO((await http.get(f"{ITEMS}/export.csv", headers=READER)).content.decode("utf-8-sig"))))
+    rows[0].update(kind="", brand="NIURISS")
+    rows.append({**rows[0], "item_code": "CF0100", "sku": "SKU-100", "version": "", "kind": "", "units": "EA=1"})
+    rep = await _import(http, ITEMS, rows)
+    assert rep["ok"] and rep["counts"] == {"create": 1, "update": 1, "unchanged": 0}, rep
+    got = {i["item_code"]: (i["kind"], i["brand"]) for i in (await http.get(ITEMS, headers=OP)).json()["items"]}
+    assert got == {"CRMMARK002": ("MARKETING", "NIURISS"), "CF0100": ("PRODUCT", "NIURISS")}
+    r = await http.put(f"{ITEMS}/{bib['id']}?version={bib['version'] + 1}", json={"kind": ""}, headers=OP)
+    assert r.status_code == 200 and r.json()["kind"] == "MARKETING", r.text
+
+
+async def test_kind_is_a_choice_filter_of_the_three_kinds(http):
+    f = {x["name"]: x for x in (await http.get(f"{ITEMS}/meta", headers=READER)).json()["fields"]}
+    assert f["kind"]["type"] == "enum" and f["kind"]["enum_values"] == ["PRODUCT", "MARKETING", "OTHER"]
+    await http.post(ITEMS, json=item(), headers=OP)
+    await http.post(ITEMS, json=item("CRMMARK002", sku="SKU-BIB", upc=None, gtin=None, kind="MARKETING"), headers=OP)
+    r = await http.get(ITEMS, params={"filter": "kind:in:PRODUCT|OTHER"}, headers=READER)
+    assert r.status_code == 200 and [i["item_code"] for i in r.json()["items"]] == ["CF0092"]

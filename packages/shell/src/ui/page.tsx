@@ -2,6 +2,18 @@
 import React from 'react'
 import { cn } from '../lib/cn'
 
+/** The title of a page: one size in every module (ISS-0443). `className` is for
+ *  layout only (a margin, flex), never the text size. `toolbar` is the smaller
+ *  title of a page that has it inside its toolbar row, next to the controls. */
+export function PageTitle({ toolbar, className, children, ...props }: React.HTMLAttributes<HTMLHeadingElement> & { toolbar?: boolean }) {
+  return <h1 className={cn(toolbar ? 'text-xl' : 'text-2xl', 'font-semibold text-fg', className)} {...props}>{children}</h1>
+}
+
+/** The line of context under a PageTitle. */
+export function PageDescription({ className, children, ...props }: React.HTMLAttributes<HTMLParagraphElement>) {
+  return <p className={cn('mt-1 text-sm text-fg-muted', className)} {...props}>{children}</p>
+}
+
 export interface PageHeaderProps {
   title: React.ReactNode
   /** One line of context under the title. */
@@ -22,10 +34,10 @@ export function PageHeader({ title, description, meta, back, actions, className 
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-semibold text-fg">{title}</h1>
+            <PageTitle>{title}</PageTitle>
             {meta}
           </div>
-          {description && <p className="mt-1 text-sm text-fg-muted">{description}</p>}
+          {description && <PageDescription>{description}</PageDescription>}
         </div>
         {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
       </div>

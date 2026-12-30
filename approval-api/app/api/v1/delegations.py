@@ -36,7 +36,7 @@ _Delegate = aliased(User)
 
 def _require_admin(user: dict) -> None:
     if user.get("role") != "system_admin":
-        raise HTTPException(status_code=403, detail="system_admin only")
+        raise HTTPException(status_code=403, detail="Only a System Admin can do this.")
 
 
 def _raise_for_integrity_error(exc: IntegrityError) -> NoReturn:

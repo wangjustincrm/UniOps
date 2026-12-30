@@ -1,6 +1,6 @@
 /** Typed React Query hooks for vms-api + epms-api directory. */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { detailText } from '@uniops/shell'
+import { httpError } from '@uniops/shell'
 import { api, epmsApi } from '@/lib/api'
 
 // ── Types (mirror vms-api Pydantic schemas) ─────────────────────────────────-
@@ -167,11 +167,18 @@ export function useVisitors(search?: string) {
   })
 }
 
+// A visit / visitor id is a UUID. Any other path segment ("/visits" typed in
+// the address bar) is not a record: it is not sent to the server, whose
+// validator text ("Input should be a valid UUID …") then showed on the page,
+// and the page says "Visit not found" (ISS-0452).
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+export const isRecordId = (id: string | undefined): id is string => !!id && UUID.test(id)
+
 export function useVisitor(visitorId: string | undefined) {
   return useQuery<Visitor>({
     queryKey: ['vms-visitor', visitorId],
     queryFn: () => api.get<Visitor>(`/api/v1/visitors/${visitorId}`),
-    enabled: !!visitorId,
+    enabled: isRecordId(visitorId),
   })
 }
 
@@ -255,7 +262,7 @@ export function useVisit(visitId: string | undefined) {
   return useQuery<Visit>({
     queryKey: ['vms-visit', visitId],
     queryFn: () => api.get<Visit>(`/api/v1/visits/${visitId}`),
-    enabled: !!visitId,
+    enabled: isRecordId(visitId),
   })
 }
 
@@ -404,7 +411,8 @@ export type VisitApprovalAction = 'approve' | 'reject' | 'return'
 
 export function useVisitAction(visitId: string) {
   const qc = useQueryClient()
-  return useMutation<Visit, Error, { action: VisitApprovalAction; comment?: string }>({
+  // expected_step: the approval step on screen (ISS-0450).
+  return useMutation<Visit, Error, { action: VisitApprovalAction; comment?: string; expected_step: number }>({
     mutationFn: (body) => api.post<Visit>(`/api/v1/visits/${visitId}/action`, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['vms-visit', visitId] })
@@ -538,7 +546,7 @@ export function useUploadVisitAttachment(visitId: string) {
       })
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({ detail: resp.statusText }))
-        throw new Error(detailText(err.detail, `HTTP ${resp.status}`))
+        throw httpError(resp.status, err.detail, `HTTP ${resp.status}`)
       }
       return resp.json() as Promise<VisitAttachment>
     },
@@ -568,7 +576,7 @@ export async function openAttachment(att: VisitAttachment): Promise<void> {
     })
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({ detail: resp.statusText }))
-      throw new Error(detailText(err.detail, `HTTP ${resp.status}`))
+      throw httpError(resp.status, err.detail, `HTTP ${resp.status}`)
     }
     const url = URL.createObjectURL(await resp.blob())
     if (win) win.location.href = url
@@ -607,7 +615,7 @@ export async function downloadReport(
   })
   if (!resp.ok) {
     const err = await resp.json().catch(() => ({ detail: resp.statusText }))
-    throw new Error(detailText(err.detail, `HTTP ${resp.status}`))
+    throw httpError(resp.status, err.detail, `HTTP ${resp.status}`)
   }
   const blob = await resp.blob()
   const filename = `vms-${kind}-${dateFrom}-${dateTo}.csv`

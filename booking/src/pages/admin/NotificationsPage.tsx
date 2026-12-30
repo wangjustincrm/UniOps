@@ -9,12 +9,11 @@
  * Banner warns that resend duplicates emails for already-sent logs.
  */
 import { useState } from 'react'
-import { SortTh, useSort, sortParams, Input, LoadingState, Pagination, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
+import { RowAction, PageTitle, SortTh, useSort, sortParams, Input, LoadingState, Pagination, Select, TBody, THead, Table, Td, Th, Tr, IconButton, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
 import {
   AlertCircle,
   X as XIcon,
   Info,
-  RefreshCw,
 } from 'lucide-react'
 import { cn, formatDateTime } from '@/lib/utils'
 import {
@@ -84,15 +83,13 @@ function NotifRow({ log, resendingId, onResend }: RowProps) {
         {log.sent_at ? formatDateTime(log.sent_at) : '—'}
       </Td>
       <Td pin="end" className={cn(tdCls, 'group-hover:bg-surface-subtle')}>
-        <Button variant="secondary" size="xs"
+        <RowAction action="refresh"
           type="button"
           disabled={isResending}
           onClick={() => onResend(log.id)}
-         
-          loading={isResending} icon={<RefreshCw className="h-3 w-3" />}
-        >
+          loading={isResending}>
           Resend
-        </Button>
+        </RowAction>
       </Td>
     </Tr>
   )
@@ -150,7 +147,7 @@ export default function NotificationsPage() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-4">
         {/* Header */}
-        <h1 className="text-2xl font-semibold text-fg">Notification Log</h1>
+        <PageTitle>Notification Log</PageTitle>
 
         {/* Resend warning banner */}
         {showWarning && (
@@ -160,9 +157,7 @@ export default function NotificationsPage() {
               Resending a notification will send a new email to the original recipients, even if the
               previous attempt succeeded. Use this to recover from delivery failures, not to correct content.
             </span>
-            <Button aria-label="Dismiss" variant="subtle" size="icon-xs" type="button" onClick={() => setShowWarning(false)}>
-              <XIcon className="h-4 w-4" />
-            </Button>
+            <IconButton label="Dismiss" variant="subtle" size="icon-xs" type="button" onClick={() => setShowWarning(false)} icon={<XIcon className="h-4 w-4" />} />
           </div>
         )}
 
@@ -170,14 +165,14 @@ export default function NotificationsPage() {
         {resendSuccess && (
           <div className="flex items-center justify-between rounded-md border border-success-line bg-success-soft px-4 py-2.5 text-sm text-success-fg">
             <span>{resendSuccess}</span>
-            <Button variant="subtle" size="icon-xs" aria-label="Clear" type="button" onClick={() => setResendSuccess(null)}><XIcon className="h-4 w-4 text-success-fg" /></Button>
+            <IconButton variant="subtle" size="icon-xs" label="Clear" type="button" onClick={() => setResendSuccess(null)} icon={<XIcon className="h-4 w-4 text-success-fg" />} />
           </div>
         )}
         {resendError && (
           <div className="flex items-center gap-2 rounded-md border border-danger-line bg-danger-soft px-4 py-2.5 text-sm text-danger-fg">
             <AlertCircle className="h-4 w-4 shrink-0" />
             {resendError}
-            <Button aria-label="Dismiss" variant="subtle" size="icon-xs" type="button" onClick={() => setResendError(null)} className="ml-auto"><XIcon className="h-4 w-4" /></Button>
+            <IconButton label="Dismiss" variant="subtle" size="icon-xs" type="button" onClick={() => setResendError(null)} className="ml-auto" icon={<XIcon className="h-4 w-4" />} />
           </div>
         )}
 

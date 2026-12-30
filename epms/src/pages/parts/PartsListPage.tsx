@@ -16,7 +16,7 @@ import { importSummary, type ImportSummary } from '@/lib/partsImport'
 import { useUomCodes } from '@/hooks/useUoms'
 import { useAuthStore } from '@/stores/auth.store'
 import { useRolePermissions } from '@/hooks/useConfig'
-import { ActionMessage, Alert, errorText, FileInput, Radio, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Badge, ClampText, Pagination } from '@uniops/shell'
+import { useConfirmDialog, IconButton, PageTitle, PageDescription, ActionMessage, Alert, errorText, FileInput, Radio, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Badge, ClampText, Pagination } from '@uniops/shell'
 
 type PartSortKey =
   | 'code' | 'category' | 'name' | 'supplier' | 'supplier_part_no'
@@ -187,9 +187,7 @@ function PartForm({ form, categories, onChanges, onSave, onCancel, title, errors
     <div className="rounded-xl border border-primary-200 bg-primary-50/60 p-5 mb-4">
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-sm font-semibold text-fg">{title}</h3>
-        <Button type="button" size="icon-xs" variant="subtle" onClick={onCancel} aria-label="Close">
-          <X className="h-4 w-4" />
-        </Button>
+        <IconButton type="button" size="icon-xs" variant="subtle" onClick={onCancel} label="Close" icon={<X className="h-4 w-4" />} />
       </div>
 
       <div className="flex gap-5">
@@ -376,7 +374,6 @@ export default function PartsListPage() {
   const [mode, setMode] = useState<'none' | 'add' | { edit: string }>('none')
   const [formData, setFormData] = useState<PartFormData>(BLANK_FORM(''))
   const [formErrors, setFormErrors] = useState<Partial<Record<keyof PartFormData, string>>>({})
-  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
   const [importResult, setImportResult] = useState<ImportSummary | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [importError, setImportError] = useState<string | null>(null)
@@ -411,6 +408,15 @@ export default function PartsListPage() {
   const createPart = useCreatePart()
   const updatePart = useUpdatePart()
   const deletePart = useDeletePart()
+  const confirmDlg = useConfirmDialog()
+  const askDelete = (part: { id: string; code: string; name: string }) => confirmDlg.ask({
+    title: 'Delete Part',
+    subtitle: part.code,
+    message: `Delete part ${part.code} — ${part.name}?`,
+    confirmLabel: 'Delete',
+    failureFallback: 'Failed to delete the part',
+    onConfirm: () => deletePart.mutateAsync(part.id),
+  })
   const exportParts = useExportParts()
   const importParts = useImportParts()
 
@@ -435,7 +441,6 @@ export default function PartsListPage() {
     setFormErrors({})
     setSaveError(null)
     setMode('add')
-    setDeleteConfirm(null)
   }
 
   const openEdit = (part: ApiPart) => {
@@ -443,7 +448,6 @@ export default function PartsListPage() {
     setFormErrors({})
     setSaveError(null)
     setMode({ edit: part.id })
-    setDeleteConfirm(null)
   }
 
   // Closes only once the server saved it; a refusal such as a duplicate Part
@@ -517,10 +521,10 @@ export default function PartsListPage() {
       {/* Page header */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Parts Catalog</h1>
-          <p className="mt-0.5 text-sm text-fg-muted">
+          <PageTitle>Parts Catalog</PageTitle>
+          <PageDescription>
             {totalAll} total parts
-          </p>
+          </PageDescription>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <Button variant="secondary" size="sm" onClick={handleExport}>
@@ -665,7 +669,7 @@ export default function PartsListPage() {
                   <Td className="text-fg font-medium">
                     <ClampText className="min-w-40 max-w-56">{part.name}</ClampText>
                     {part.description && (
-                      <p className="max-w-56 text-xs text-fg-muted truncate" title={part.description ?? undefined}>{part.description}</p>
+                      <ClampText className="max-w-56 text-xs text-fg-muted">{part.description}</ClampText>
                     )}
                   </Td>
                   <Td className="text-fg-secondary"><ClampText className="min-w-28 max-w-48">{part.supplier}</ClampText></Td>
@@ -682,33 +686,12 @@ export default function PartsListPage() {
                   {canWrite && (
                   <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle', 'group-hover:bg-primary-50')}>
                     <div className="flex items-center justify-end gap-1">
-                      {deleteConfirm === part.id ? (
-                        <>
-                          <Button aria-label="Confirm delete" variant="subtle" size="icon-xs" onClick={() => { deletePart.mutate(part.id); setDeleteConfirm(null) }}
-                            className="text-danger-fg hover:bg-danger-soft"
-                            title="Confirm delete">
-                            <Check className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button aria-label="Cancel" variant="subtle" size="icon-xs" onClick={() => setDeleteConfirm(null)}
-                           
-                            title="Cancel">
-                            <X className="h-3.5 w-3.5" />
-                          </Button>
-                        </>
-                      ) : (
-                        <>
-                          <Button aria-label="Edit part" variant="subtle" size="icon-xs" onClick={() => { openEdit(part); setDeleteConfirm(null) }}
-                           
-                            title="Edit part">
-                            <Pencil className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" onClick={() => { setDeleteConfirm(part.id); setMode('none') }}
-                           
-                            title="Delete part">
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        </>
-                      )}
+                      
+                          <IconButton label="Edit part" variant="subtle" size="icon-xs" onClick={() => { openEdit(part) }}
+                            icon={<Pencil className="h-3.5 w-3.5" />} />
+                          <IconButton variant="danger-ghost" size="icon-xs" label="Delete part" onClick={() => { setMode('none'); askDelete(part) }}
+                            icon={<Trash2 className="h-3.5 w-3.5" />} />
+                        
                     </div>
                   </Td>
                   )}
@@ -720,6 +703,7 @@ export default function PartsListPage() {
         <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} onPageSizeChange={setPageSize}
           className="border-t border-line bg-surface-subtle px-4 py-2.5" />
       </div>
+      {confirmDlg.dialog}
     </div>
   )
 }

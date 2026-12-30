@@ -227,14 +227,15 @@ export function useSubmitPoSignoff(id: string) {
     poService.submitSignoff(id, justification))
 }
 
+// expectedStep: the sign-off step shown on the page (ISS-0450).
 export function useSignPoSignoff(id: string) {
-  return useSignoffMutation<string | undefined>(id, (comment) =>
-    poService.signSignoff(id, comment))
+  return useSignoffMutation<{ expectedStep: number; comment?: string }>(id, ({ expectedStep, comment }) =>
+    poService.signSignoff(id, expectedStep, comment))
 }
 
 export function useReturnPoSignoff(id: string) {
-  return useSignoffMutation<string>(id, (comment) =>
-    poService.returnSignoff(id, comment))
+  return useSignoffMutation<{ expectedStep: number; comment: string }>(id, ({ expectedStep, comment }) =>
+    poService.returnSignoff(id, expectedStep, comment))
 }
 
 export function useAddPoSignoffNote(id: string) {

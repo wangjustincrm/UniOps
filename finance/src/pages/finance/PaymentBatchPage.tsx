@@ -21,7 +21,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, Play, Undo2, Wallet } from 'lucide-react'
-import { ActionMessage, Button, Checkbox, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useOptionalTabStoreApi, useSort, useSortableRows, Badge, type BadgeTone, createStatusBadge, Alert, ClampText, TableScroll, Textarea, useConfirmDialog, LoadingState, Pagination } from '@uniops/shell'
+import { RowAction, ActionMessage, Button, Checkbox, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useOptionalTabStoreApi, useSort, useSortableRows, Badge, type BadgeTone, createStatusBadge, Alert, ClampText, TableScroll, Textarea, useConfirmDialog, LoadingState, Pagination, docRef } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, EPMS_URL, OA_URL, encodeSession, isForbidden } from '@/lib/api'
 import { paymentMethodLabel } from '@/lib/codeLabels'
@@ -153,7 +153,7 @@ const { StatusBadge: StatusPill } = createStatusBadge({
   draft: { label: 'Draft', tone: 'neutral' },
   executed: { label: 'Executed', tone: 'success' },
   // Some lines paid, some failed (ISS-0415). An all-failed batch is `failed` below.
-  partly_paid: { label: 'Partly paid', tone: 'warning' },
+  partly_paid: { label: 'Partially Paid', tone: 'warning' },
   cancelled: { label: 'Cancelled', tone: 'outline' },
   reversed: { label: 'Reversed', tone: 'warning' },
   paid: { label: 'Paid', tone: 'dark' },
@@ -368,7 +368,7 @@ export default function PaymentBatchPage() {
         {pageTab === 'due' && (<>
         <div className="mb-3 flex flex-wrap items-center gap-3">
           <Select value={currency} onChange={(e) => setFilter('currency', e.target.value)}
-                  className="w-28">
+                  className="w-40">
             {DUE_CURRENCIES.map((c) => <option key={c}>{c}</option>)}
           </Select>
           <div className="flex flex-wrap gap-1.5">
@@ -457,9 +457,9 @@ export default function PaymentBatchPage() {
                   <Td className="whitespace-nowrap font-mono text-xs">
                     {d.doc_kind === 'expense_claim' ? (
                       <Button variant="link" onClick={() => openClaim(d)}>
-                        {d.doc_number || d.doc_id.slice(0, 8)}
+                        {docRef(d.doc_number)}
                       </Button>
-                    ) : (d.doc_number || d.doc_id.slice(0, 8))}
+                    ) : (docRef(d.doc_number))}
                     {d.in_draft_batches && d.in_draft_batches.length > 0 && (
                       <div className="mt-0.5 whitespace-normal font-sans text-2xs text-warning-fg"
                            title="Already in a draft batch — it can still be selected, but is paid only once">
@@ -564,7 +564,7 @@ export default function PaymentBatchPage() {
                     </>) : fmtMoney(b.total, b.currency)}
                   </Td>
                   <Td align="right" pin="end" className={cn(i % 2 && 'bg-surface-subtle')}>
-                    <Button variant="secondary" size="md" onClick={() => setOpenBatch(b.id)}>Open</Button>
+                    <RowAction action="view" onClick={() => setOpenBatch(b.id)}>View</RowAction>
                   </Td>
                 </Tr>
               ))}
@@ -782,7 +782,7 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
             </span>
           ) : (
             <span className="flex items-center gap-1.5 text-sm text-warning-fg">
-              <AlertTriangle className="h-4 w-4" /> Partly paid — failed lines were not paid
+              <AlertTriangle className="h-4 w-4" /> Partially paid — failed lines were not paid
             </span>
           )}
         </>
@@ -818,7 +818,13 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
             </Select>
           </label>
           <Button type="button" size="md" onClick={() => execute.mutate()} disabled={execute.isPending || !bankId || planPending}
-                  title={!bankId ? 'Select a funding bank first' : undefined} loading={execute.isPending} icon={<Play className="h-4 w-4" />}>
+                  // Every reason as text (a disabled button shows no title), incl.
+                  // the credit preview still loading (ISS-0452 E).
+                  disabledReason={[
+                    !bankId && 'Select a funding bank first.',
+                    planPending && (planError ? 'The vendor-credit preview did not load.' : 'Waiting for the vendor-credit preview of your selection.'),
+                  ].filter(Boolean).join(' ') || undefined}
+                  loading={execute.isPending} icon={<Play className="h-4 w-4" />}>
             Execute Batch
           </Button>
         </>
@@ -857,7 +863,7 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
                 {lines.map((ln) => (
                   <Tr key={ln.id}>
                     <Td>
-                      <span className="font-mono text-xs">{ln.doc_number || ln.doc_id.slice(0, 8)}</span>
+                      <span className="font-mono text-xs">{docRef(ln.doc_number)}</span>
                       {ln.invoice_ids && <Badge variant="warning" size="sm" className="ml-2">Part of PA</Badge>}
                       {ln.error && <div className="text-xs text-danger-fg">{ln.error}</div>}
                     </Td>
@@ -880,7 +886,7 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
                 {creditLines.map((ln) => (
                   <div key={ln.doc_id} className="border-b border-line-subtle pb-3 last:border-0 last:pb-0 last:pt-0">
                     <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
-                      <span className="font-mono text-fg-secondary">{ln.doc_number || ln.doc_id.slice(0, 8)}</span>
+                      <span className="font-mono text-fg-secondary">{docRef(ln.doc_number)}</span>
                       <span className="text-fg-secondary">
                         Gross <span className="font-mono">{fmtMoney(ln.gross, batch?.currency)}</span>
                         {'  ·  '}Credits <span className="font-mono">{fmtMoney(ln.credit_applied, batch?.currency)}</span>

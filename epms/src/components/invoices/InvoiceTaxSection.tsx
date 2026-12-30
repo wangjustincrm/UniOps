@@ -10,7 +10,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, Percent, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn, formatAmount } from '@/lib/utils'
-import { Checkbox, Input, Select, Card, LoadingState } from '@uniops/shell'
+import { IconButton, Checkbox, Input, Select, Card, LoadingState } from '@uniops/shell'
 import {
   getTaxCodes, getTaxLines, saveTaxLines, type TaxLine,
 } from '@/services/invoiceTax'
@@ -132,8 +132,8 @@ export function InvoiceTaxSection({ invoiceId, currency, pretaxAmount, headerTax
                 ISS-0178: the row was ~640 px wide and pushed a 360 px page sideways). */}
             <div className="hidden sm:flex items-center gap-2 text-xs text-fg-muted">
               <span className="w-64">Tax code</span>
-              <span className="w-32 text-right">Taxable base</span>
-              <span className="w-28 text-right">Tax</span>
+              <span className="w-40 text-right">Taxable base</span>
+              <span className="w-40 text-right">Tax</span>
             </div>
             {rows.map((row, i) => (
               <div key={row.id ?? `new-${i}`} className="flex flex-wrap sm:flex-nowrap items-end sm:items-center gap-2 text-sm border-b border-line-subtle pb-2 sm:border-0 sm:pb-0">
@@ -154,7 +154,7 @@ export function InvoiceTaxSection({ invoiceId, currency, pretaxAmount, headerTax
                   <Input type="number" step="0.01" min="0"
                          value={row.taxable_amount ?? ''} disabled={!editable}
                          onChange={(e) => setBase(i, e.target.value)}
-                         className="w-full sm:w-32 text-right" />
+                         className="w-full sm:w-40 text-right" />
                 </label>
                 <label className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-none">
                   <span className="text-2xs text-fg-muted sm:hidden">Tax</span>
@@ -162,7 +162,7 @@ export function InvoiceTaxSection({ invoiceId, currency, pretaxAmount, headerTax
                          value={row.tax_amount} disabled={!editable}
                          title="Computed from base × rate — editable for rounding"
                          onChange={(e) => update(i, { tax_amount: e.target.value })}
-                         className="w-full sm:w-28 text-right" />
+                         className="w-full sm:w-40 text-right" />
                 </label>
                 <label className={cn('flex items-center gap-1.5 py-1.5 text-xs sm:py-0',
                                      row.recoverable ? 'text-success-fg' : 'text-fg-muted')}>
@@ -171,10 +171,8 @@ export function InvoiceTaxSection({ invoiceId, currency, pretaxAmount, headerTax
                   ITC recoverable
                 </label>
                 {editable && (
-                  <Button variant="danger-ghost" size="icon-xs" onClick={() => removeRow(i)} aria-label="Remove tax line"
-                         >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+                  <IconButton variant="danger-ghost" size="icon-xs" onClick={() => removeRow(i)} label="Remove tax line" icon={<Trash2 className="h-4 w-4" />}
+                         />
                 )}
               </div>
             ))}

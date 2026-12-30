@@ -685,7 +685,7 @@ _GR_SCHEMA = EntitySchema(
         FieldSpec("number", "string", False),
         FieldSpec("title", "string", True),
         FieldSpec("status", "enum", True, options=["pending_ack", "collection_pending", "collected", "confirmed", "discrepancy", "cancelled"]),
-        FieldSpec("gr_type", "string", True),
+        FieldSpec("gr_type", "enum", True, label="GR Type", options=["physical", "service"]),
         FieldSpec("vendor_name", "string", True),
         FieldSpec("notes", "string", True),
         FieldSpec("created_at", "datetime", False),

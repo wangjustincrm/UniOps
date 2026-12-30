@@ -46,8 +46,18 @@
  *               `err instanceof …Error ? err.message : fallback`. (ISS-0350)
  *   UI-ERR-002  A server `detail` becomes text through detailText from
  *               @uniops/shell: no module copy that turns a FastAPI 422 list
- *               into text, and no `new Error(x.detail ?? …)` that shows a list
- *               as "[object Object]". (ISS-0407, ISS-0420 B4)
+ *               into text, no `new Error(x.detail ?? …)` that shows a list
+ *               as "[object Object]", and no JSON.stringify of a detail (raw
+ *               JSON on screen). (ISS-0407, ISS-0420 B4, ISS-0452)
+ *   UI-TAB-001  A route title never contains a route parameter (an id: "PR
+ *               d5e31cef", "Visit visits"): an id-keyed tab is titled
+ *               loadingTitle('<kind>') and the page names it with
+ *               docTabTitle() once the number is known. Only the readable
+ *               business keys in READABLE_TITLE_PARAMS may appear. (EPMS.md
+ *               UI-TAB-001, UI-USER-001, ISS-0452)
+ *   TASK-001    A backend task's document_number is a readable reference,
+ *               never (a part of) an id: no `document_number=str(x.id)[:8]`.
+ *               (ISS-0452)
  *   UI-BTN-004  A button or one-line field takes its height from the Shell
  *               size (xs / sm / md …): no h-[…px] / min-h-[…px] on a Button,
  *               IconButton, Select, Input or SearchInput. (ISS-0350; MRP's
@@ -74,11 +84,41 @@
  *   UI-HDR-001  A detail page (…Detail.tsx / …DetailPage.tsx) draws its header
  *               with DetailHeader / DocAction from @uniops/shell, not its own
  *               <h1>. (ISS-0340)
+ *   UI-BTN-005  An icon-only button is the Shell <IconButton label="…">, which
+ *               shows its label as hover text; no <Button> with only an icon in
+ *               it. (ISS-0441, Cassie 18/12)
+ *   UI-BTN-006  A disabled Shell <Button> / <DocAction> says why with
+ *               disabledReason (text under the button), not with a title that
+ *               depends on the state: a disabled Shell button takes no pointer
+ *               events, so its title never shows. (ISS-0452 E)
+ *   UI-TXT-001  Text users read is in American spelling (Cassie, ISS-0455 B5):
+ *               color, center, finalize, authorize, analyze, behavior, license,
+ *               gray … — not colour, centre, finalise, authorise. Checks JSX text
+ *               and one-line strings with a space in them (labels, sentences);
+ *               a one-word string is a key (cost_centre, 'centre') and is left.
+ *               "Acknowledgement" is accepted (both are US spellings).
+ *   UI-ROW-001  A button in the pinned actions cell of a list (<Td pin="end">)
+ *               is <RowAction> (icon + text) or <IconButton>, never a <Button>
+ *               or a text link of the page's own. (ISS-0441, Cassie 18/12)
+ *   UI-TTL-001  A page title is <PageTitle> from @uniops/shell, so it has one
+ *               size in every module: no own <h1>, and no text size put on a
+ *               <PageTitle>. (ISS-0443, Cassie 21/12)
  *   UI-TAB-002  A create / edit form tab asks before it is closed with
  *               unsaved changes: every route in a module's src/app/routes.tsx
  *               whose path has a new / edit / create / book segment (or
  *               edit-…) sets `guardUnsaved: true` in its tab spec. (PORTAL.md
  *               UI-TAB-002, ISS-0392)
+ *   UI-DATE-004 Dates and times on screen come from the Shell date helpers
+ *               (packages/shell/src/lib/date.ts: formatDate / formatDateTime /
+ *               formatWhen / formatTimeRange / formatDuration / formatAgo /
+ *               formatWeekday / plantDaysSince / addDaysISO / todayISO), and
+ *               a time field is the Shell <TimeInput> (24-hour, ISS-0448,
+ *               Cassie 23/12). In a module: no toLocaleDateString /
+ *               toLocaleTimeString / Intl.DateTimeFormat, no toLocaleString
+ *               with date options, no toISOString().slice(…) used as a date,
+ *               no <input type="time">, and no own timeAgo / relativeAge /
+ *               daysSince / hoursAgo. The PRD-allowed exceptions (month-only
+ *               labels, UI-DATE-002) are listed in DATE_ALLOWED.
  *   NUM-001     A backend service issues document numbers only through
  *               uniops_numbering.next_number (packages/numbering): no own
  *               numbering module, every next-number function calls it, and
@@ -113,9 +153,23 @@ export const EXCEPTIONS = {
   'finance-api/app/services/nc_sync.py:jv_number=JV-': 'NC import keeps the voucher number NC gave',
   'finance-api/app/crud/gl.py:source_doc_number=OPEN-': 'label of the opening entry (one per date), not a counter',
   'finance-api/app/crud/gl.py:source_doc_number=CLOSE-': 'label of the year-end close (one per year), not a counter',
+  // Page titles (21/12):
+  'portal/src/pages/ForcePasswordChangePage.tsx:<h1': 'heading of the small sign-in card, not a page title',
   // Table headers (08/12):
   'finance/src/pages/finance/BudgetActualBreakdown.tsx:Tr=border-b-2 bg-white/95 text-sm font-semibold text-fg backdrop-blur':
     'the totals row, kept in the sticky header on purpose (white, bold)',
+}
+
+/** UI-DATE-004 (ISS-0448): the short allow-list, `file:what`, with the reason.
+ *  An entry that no longer matches anything fails (remove it). */
+export const DATE_ALLOWED = {
+  // Month-only labels are not affected by UI-DATE-002 ("December 2026").
+  'epms/src/pages/dashboard/ApClerkDashboard.tsx:toLocaleString': 'month-only dashboard label (UI-DATE-002)',
+  'epms/src/pages/dashboard/FinanceBpDashboard.tsx:toLocaleString': 'month-only dashboard label (UI-DATE-002)',
+  'epms/src/pages/dashboard/PaymentOfficerDashboard.tsx:toLocaleString': 'month-only dashboard label (UI-DATE-002)',
+  'epms/src/pages/dashboard/WarehouseDashboard.tsx:toLocaleString': 'month-only dashboard label (UI-DATE-002)',
+  // Not a date: the UTC offset next to each zone in the Time Zone picker.
+  'portal/src/pages/admin/AdminPanel.tsx:Intl.DateTimeFormat': 'zone offset label ("GMT-5") in Company Settings, not a date',
 }
 
 /** UI-DLG-002 (09/12, Cassie): a dialog or drawer closes on Escape, as the
@@ -331,8 +385,12 @@ export function errorHelperHits(src) {
 /** UI-ERR-002 hits in one source: a server detail turned into text by hand. */
 const RAW_DETAIL = /new[ \t]+Error\(\s*[\w$.]*\bdetail[ \t]*\?\?/g
 const OWN_DETAIL = /Array\.isArray\(\s*(?:[\w$]+\.)*detail\s*\)[\s\S]{0,400}?\.msg\b/g
+const JSON_DETAIL = /JSON\.stringify\(\s*(?:[\w$]+\??\.)*detail\b/g
 export function detailHits(src) {
   const out = []
+  for (const m of src.matchAll(JSON_DETAIL)) {
+    out.push({ line: lineOf(src, m.index), text: 'server detail shown as JSON: use detailText from @uniops/shell' })
+  }
   for (const m of src.matchAll(RAW_DETAIL)) {
     out.push({ line: lineOf(src, m.index), text: 'server detail put straight into an Error (a 422 list shows "[object Object]"): use detailText from @uniops/shell' })
   }
@@ -353,6 +411,63 @@ export function messageHits(src) {
   }
   for (const m of src.matchAll(AUTO_CLEAR)) {
     out.push({ line: lineOf(src, m.index), fn: m[1], text: `result cleared by a timer (${m[1]}): it stays until the user closes it` })
+  }
+  return out
+}
+
+/** UI-ROW-001 hits in one source: a page's own button in a pinned actions cell. */
+export function rowActionHits(src) {
+  const out = []
+  for (const cell of src.matchAll(new RegExp(String.raw`<Td\b(?=${TAG}\bpin="end")${TAG}(?<!/)>[\s\S]*?</Td>`, 'g'))) {
+    for (const b of cell[0].matchAll(/<(Button|Link)\b/g)) {
+      out.push({ line: lineOf(src, cell.index + b.index), text: `<${b[1]}> in an actions cell: use <RowAction action="…">` })
+    }
+  }
+  return out
+}
+
+/** UI-BTN-005 hits in one source: a <Button> that shows nothing but an icon. */
+export function iconOnlyHits(src) {
+  const out = []
+  const icon = String.raw`<(?!CompactAmount\b)[A-Z]\w*\b${TAG}/>`
+  const re = new RegExp(String.raw`<Button\b(${TAG})(?:/>|(?<!/)>\s*(?:${icon}|\{[^{}<>]*\?\s*${icon}\s*:\s*${icon}\s*\})\s*</Button>)`, 'g')
+  for (const m of src.matchAll(re)) {
+    if (/\bchildren=/.test(m[1])) continue
+    out.push({ line: lineOf(src, m.index), text: 'icon-only <Button>: use <IconButton label="…" icon={…}>' })
+  }
+  for (const m of src.matchAll(new RegExp(String.raw`<Button\b${TAG}>`, 'g'))) {
+    if (/\bsize="icon/.test(m[0])) out.push({ line: lineOf(src, m.index), text: '<Button size="icon…">: use <IconButton label="…" icon={…}>' })
+  }
+  return out
+}
+
+/** UI-BTN-006 hits in one source: a disabled Shell button whose reason is a
+ *  conditional title (`disabled={x} title={x ? 'why' : …}`), which never shows. */
+export function disabledTitleHits(src) {
+  const out = []
+  for (const m of src.matchAll(new RegExp(String.raw`<(?:Button|DocAction)\b(${TAG})>`, 'g'))) {
+    const attrs = m[1]
+    if (!/(?:^|\s)disabled(?=[\s=]|$)/.test(attrs)) continue
+    if (/\btitle=\{[^{}]*\?/.test(attrs)) {
+      out.push({ line: lineOf(src, m.index), text: 'reason in a title on a disabled button (never shown): use disabledReason="…"' })
+    }
+  }
+  return out
+}
+
+/** UI-TXT-001: British spellings and their American form, in text users read. */
+const BRITISH = new RegExp(String.raw`(?<![\w-])(?:colour(?:s|ed|ing)?|centres?|centred|(?:un)?finalis(?:e|ed|es|ing|ation)|(?:un)?authoris(?:e|ed|es|ing|ation)|organis(?:e|ed|es|ing|ation|ations|er|ers)|(?:un)?recognis(?:e|ed|es|ing)|customis(?:e|ed|es|ing|able|ation)|initialis(?:e|ed|es|ing|ation)|behaviours?|favour(?:s|ed|ite|ites)?|labour|licences?|catalogues?|analys(?:e|ed|ing)|prioritis(?:e|ed|es|ing|ation)|summaris(?:e|ed|es|ing)|normalis(?:e|ed|es|ing|ation)|utilis(?:e|ed|es|ing|ation)|apologis(?:e|es)|travell(?:ed|ing|er|ers)|modell(?:ed|ing)|programmes?|honour(?:s|ed|ing)?|neighbour(?:s|ing|hood)?|grey(?:s|ed|ing)?|judgements?|aluminium|defence)(?![\w-])`, 'gi')
+// Strings are read in order (so a closing quote never opens the next one);
+// JSX text between tags too. Only text with a space counts: a one-word string
+// is a key.
+const USER_TEXT = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`|(?<=>)[^<>{}=;'"`]+(?=[<{])/g
+export function spellingHits(src) {
+  const out = []
+  for (const m of src.matchAll(USER_TEXT)) {
+    if (!/\s/.test(m[0].trim())) continue
+    for (const b of m[0].matchAll(BRITISH)) {
+      out.push({ line: lineOf(src, m.index), text: `British spelling "${b[0]}" in text users read: use the American spelling` })
+    }
   }
   return out
 }
@@ -440,7 +555,8 @@ export const RULES = {
   // prose such as "a Teams alert (for …)".
   'UI-DLG-001': /(?<![\w.$])(?:window\.)?(?:confirm|alert|prompt)\(/g,
   'UI-BTN-002': new RegExp(String.raw`<(?:Button|button)\b${TAG}>`, 'g'),
-  'UI-HDR-001': /<h1\b/g,
+  'UI-HDR-001': /<(?:h1|PageTitle)\b/g,
+  'UI-TTL-001': /<h1\b|<PageTitle\b[^>]*\btext-(?:xs|sm|base|lg|\d?xl)\b/g,
   // def _next_number / next_jv_number / _next_batch_number / _next_run_no …
   'NUM-001': /^([ \t]*)(?:async[ \t]+)?def[ \t]+(_?(?:next|new|gen|generate|make|alloc|allocate)_\w*?(?:number|_no))[ \t]*\(/gm,
 }
@@ -448,6 +564,8 @@ export const RULES = {
 /** A number field given an f-string that starts with a code: jv_number=f"JV-…",
  *  "po_number": f"PO-…". Group 1 = field, group 2 = the code. */
 const HAND_NUMBER = /\b([a-z_]*(?:number|_no))["']?\s*[=:]\s*f["']([A-Z]{2,}[-_]?)/g
+/** document_number=str(visit.id)[:8] (ISS-0452: "Open bdfc7b5e" in task emails). */
+const TASK_ID_NUMBER = /\bdocument_number\s*=\s*str\(\s*[\w.]*\bid\s*\)\s*\[/g
 
 // Component definitions: function Name( / const Name = forwardRef(( …
 const COMPONENT = /^(?:export[ \t]+)?(?:default[ \t]+)?(?:function[ \t]+([A-Z]\w*)[ \t]*[(<]|const[ \t]+([A-Z]\w*)[ \t]*(?::[^=\n]+)?=)/gm
@@ -646,7 +764,12 @@ export function frontendHits(src, file, components = new Map()) {
   for (const h of headHits(src)) out.push({ rule: 'UI-TBL-003', ...h })
   if (/Detail(?:Page)?\.tsx$/.test(name)) {
     for (const m of src.matchAll(RULES['UI-HDR-001'])) {
-      out.push({ rule: 'UI-HDR-001', line: lineOf(src, m.index), text: '<h1>' })
+      out.push({ rule: 'UI-HDR-001', line: lineOf(src, m.index), text: m[0] })
+    }
+  } else if (!/packages[\\/]shell[\\/]/.test(file)) {
+    for (const m of src.matchAll(RULES['UI-TTL-001'])) {
+      const text = m[0].replace(/\s+/g, ' ')
+      out.push({ rule: 'UI-TTL-001', line: lineOf(src, m.index), text, fn: text })
     }
   }
   return out
@@ -673,9 +796,31 @@ export function backendHits(src, file) {
       out.push({ rule: 'NUM-001', line: start, text: `def ${m[2]} does not call uniops_numbering.next_number`, fn: m[2] })
     }
   }
+  for (const m of src.matchAll(TASK_ID_NUMBER)) {
+    out.push({ rule: 'TASK-001', line: lineOf(src, m.index), text: 'task document_number made from an id: use a readable reference (the number, or a name and date)' })
+  }
   for (const m of src.matchAll(HAND_NUMBER)) {
     const fn = `${m[1]}=${m[2]}`
     out.push({ rule: 'NUM-001', line: lineOf(src, m.index), text: `${m[1]} put together by hand (f"${m[2]}…"): use uniops_numbering.next_number`, fn })
+  }
+  return out
+}
+
+// UI-TAB-001 (ISS-0452): a route title is put together before the document is
+// read, so a parameter in it is an id. A material code is the business key the
+// user picked (Finance cost analysis, Inventory trace), not an id.
+export const READABLE_TITLE_PARAMS = {
+  material: 'a material code (the key users type and see), not an id',
+}
+const TITLE_FN = /\btitle:\s*\(\s*([A-Za-z_$][\w$]*)\s*\)\s*=>\s*(`[^`]*`|[^,}\n]+)/g
+export function routeTitleHits(src) {
+  const out = []
+  for (const m of src.matchAll(TITLE_FN)) {
+    const used = [...m[2].matchAll(new RegExp(String.raw`\b${m[1]}\.([A-Za-z_$][\w$]*)`, 'g'))].map((u) => u[1])
+    for (const p of used) {
+      if (READABLE_TITLE_PARAMS[p]) continue
+      out.push({ rule: 'UI-TAB-001', line: lineOf(src, m.index), text: `route title uses the parameter "${p}": use loadingTitle('<kind>') and docTabTitle() in the page` })
+    }
   }
   return out
 }
@@ -695,6 +840,27 @@ export function routeGuardHits(src) {
   return out
 }
 
+// UI-DATE-004 (ISS-0448): dates and times through the Shell date helpers.
+const DATE_RULES = [
+  [/\.toLocaleDateString\s*\(/g, 'toLocaleDateString', 'use formatDate / formatWeekday from @uniops/shell'],
+  [/\.toLocaleTimeString\s*\(/g, 'toLocaleTimeString', 'use formatTime / formatWhen from @uniops/shell'],
+  [/\bIntl\.DateTimeFormat\b/g, 'Intl.DateTimeFormat', 'use the Shell date helpers (plant time zone)'],
+  // toLocaleString with date options (numbers keep theirs)
+  [/\.toLocaleString\s*\([^)]*\{[^}]*\b(?:month|weekday|year|day|hour|minute|timeZone)\s*:/g, 'toLocaleString', 'use the Shell date helpers (plant time zone)'],
+  [/\.toISOString\s*\(\s*\)\s*\.(?:slice|substring|substr|split)\s*\(/g, 'toISOString', 'the UTC date: use todayISO / isoDateInZone / addDaysISO from @uniops/shell'],
+  [/<(?:Input|input)\b[^>]*\btype\s*=\s*(?:\{\s*)?['"]time['"]/g, 'type=time', "the browser's time field can be 12-hour: use <TimeInput> from @uniops/shell"],
+  [/(?:\bfunction\s+|\b(?:const|let)\s+)(timeAgo|relativeAge|daysSince|hoursAgo)\b/g, 'helper', 'use formatAgo / plantDaysSince / elapsedMs from @uniops/shell'],
+]
+export function dateHits(src) {
+  const out = []
+  for (const [re, what, fix] of DATE_RULES) {
+    for (const m of src.matchAll(re)) {
+      out.push({ rule: 'UI-DATE-004', line: lineOf(src, m.index), text: `${what === 'helper' ? m[1] : what}: ${fix}`, fn: what === 'helper' ? m[1] : what })
+    }
+  }
+  return out
+}
+
 export function check() {
   const hits = []
   const front = [...apps().map((a) => join(ROOT, a, 'src')), join(ROOT, 'packages/shell/src')]
@@ -708,6 +874,7 @@ export function check() {
   const shellNames = shellExportNames()
   const used = new Set()
   const usedSame = new Set()
+  const usedDate = new Set()
   for (const [f, src] of sources) {
     for (const h of frontendHits(src, f, components)) {
       const key = h.fn ? `${rel(f)}:${h.fn}` : null
@@ -715,18 +882,32 @@ export function check() {
       hits.push({ file: rel(f), ...h })
     }
     if (!rel(f).startsWith('packages/shell/')) {
+      for (const h of dateHits(src)) {
+        const key = `${rel(f)}:${h.fn}`
+        if (DATE_ALLOWED[key]) { usedDate.add(key); continue }
+        hits.push({ file: rel(f), ...h })
+      }
       for (const h of escapeHits(src, ESCAPE_OFF[rel(f)] ?? 0)) hits.push({ file: rel(f), ...h })
       for (const h of backdropHits(src)) hits.push({ file: rel(f), ...h })
       if (f.endsWith('.tsx')) {
         for (const h of spinnerHits(src)) hits.push({ rule: 'UI-BTN-003', file: rel(f), ...h })
         for (const h of footerHits(src)) hits.push({ rule: 'UI-DLG-004', file: rel(f), ...h })
         for (const h of loaderHits(src)) hits.push({ rule: 'UI-LDG-001', file: rel(f), ...h })
+        if (rel(f) !== 'epms/src/pages/admin/AdminPanel.tsx') { // no longer shown: its sections moved to Portal
+          for (const h of iconOnlyHits(src)) hits.push({ rule: 'UI-BTN-005', file: rel(f), ...h })
+          for (const h of disabledTitleHits(src)) hits.push({ rule: 'UI-BTN-006', file: rel(f), ...h })
+          for (const h of rowActionHits(src)) hits.push({ rule: 'UI-ROW-001', file: rel(f), ...h })
+        }
         for (const h of heightHits(src)) hits.push({ rule: 'UI-BTN-004', file: rel(f), ...h })
       }
       for (const h of pagerHits(src)) hits.push({ rule: 'UI-PAG-001', file: rel(f), ...h })
       for (const h of errorHelperHits(src)) hits.push({ rule: 'UI-ERR-001', file: rel(f), ...h })
       for (const h of detailHits(src)) hits.push({ rule: 'UI-ERR-002', file: rel(f), ...h })
       for (const h of messageHits(src)) hits.push({ rule: 'UI-MSG-001', file: rel(f), ...h })
+      // verify.ts files are developer self-checks, not screens.
+      if (!f.endsWith('verify.ts')) {
+        for (const h of spellingHits(src)) hits.push({ rule: 'UI-TXT-001', file: rel(f), ...h })
+      }
       for (const h of shellCopyHits(src, shellNames)) {
         const key = h.fn ? `${rel(f)}:${h.fn}` : null
         if (key && SAME_NAME[key]) { usedSame.add(key); continue }
@@ -738,6 +919,7 @@ export function check() {
     const f = join(ROOT, app, 'src/app/routes.tsx')
     if (!existsSync(f)) continue
     for (const h of routeGuardHits(readFileSync(f, 'utf8'))) hits.push({ file: rel(f), ...h })
+    for (const h of routeTitleHits(readFileSync(f, 'utf8'))) hits.push({ file: rel(f), ...h })
   }
   for (const file of Object.keys(ESCAPE_OFF)) {
     if (![...sources.keys()].some((f) => rel(f) === file)) hits.push({ rule: 'UI-DLG-002', file, line: 0, text: 'file is gone: remove it from ESCAPE_OFF' })
@@ -753,6 +935,9 @@ export function check() {
       }
     }
   }
+  for (const key of Object.keys(DATE_ALLOWED)) {
+    if (!usedDate.has(key)) hits.push({ rule: 'UI-DATE-004', file: key.split(':')[0], line: 0, text: `DATE_ALLOWED "${key}" no longer needed: remove it` })
+  }
   for (const key of Object.keys(SAME_NAME)) {
     if (!usedSame.has(key)) hits.push({ rule: 'UI-SHL-001', file: key.split(':')[0], line: 0, text: `SAME_NAME "${key}" no longer needed: remove it` })
   }
@@ -766,7 +951,7 @@ export function check() {
 function main() {
   const hits = check()
   if (!hits.length) {
-    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-DLG-004, UI-SHL-001, UI-BTN-002, UI-BTN-003, UI-BTN-004, UI-LDG-001, UI-PAG-001, UI-ERR-001, UI-ERR-002, UI-MSG-001, UI-TBL-003, UI-HDR-001, UI-TAB-002, NUM-001)')
+    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-DLG-004, UI-SHL-001, UI-BTN-002, UI-BTN-003, UI-BTN-004, UI-BTN-005, UI-ROW-001, UI-LDG-001, UI-PAG-001, UI-ERR-001, UI-ERR-002, UI-MSG-001, UI-TBL-003, UI-HDR-001, UI-TTL-001, UI-TAB-001, UI-TAB-002, UI-DATE-004, NUM-001, TASK-001, UI-BTN-006, UI-TXT-001)')
     return 0
   }
   console.error('rules-guard: shared rules broken (see the header of scripts/rules-guard.mjs):\n')

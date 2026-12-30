@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import { CheckCircle2, ChevronDown, RotateCcw, XCircle, MessageSquare, X, FileText, AlertTriangle, ExternalLink, Upload, Paperclip, Info, Plus, SearchX } from 'lucide-react'
-import { Alert, FileInput, FormField, MenuItem, Modal, SortTh, TBody, THead, Table, Td, Textarea, Tr, useSortableRows, DetailHeader, DetailBackButton, DocAction, errorText } from '@uniops/shell'
+import { IconButton, Alert, FileInput, FormField, MenuItem, Modal, SortTh, TBody, THead, Table, Td, Textarea, Tr, useSortableRows, DetailHeader, DetailBackButton, DocAction, errorText, docTabTitle } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Badge, StatusBadge } from '@/components/ui/badge'
 import { ApprovalTimeline } from '@/components/pr/ApprovalTimeline'
@@ -34,7 +34,7 @@ import { isAgreementAdmissible } from '@/lib/agreements'
 import { invoiceStatusCfg } from '@/lib/invoiceStatus'
 import { canRecallDocument, canSubmitDocument, canWithdrawDocument } from '@/lib/documentActions'
 import { clearSubmitFailure, peekSubmitFailure } from '@/lib/submitFailure'
-import { useConfirmDialog } from '@uniops/shell'
+import { useConfirmDialog, stepOnScreen } from '@uniops/shell'
 import { ATTACHMENT_RULE, uploadProblem } from '@/lib/uploadLimits'
 
 const TYPE_LABELS: Record<AgreementType, string> = {
@@ -231,7 +231,7 @@ function ApprovalModal({ action, agreementNumber, onConfirm, onClose, isPending,
 export default function AgreementDetailPage() {
   const { id } = useParams()
   const { data: agreement, isLoading } = useAgreement(id ?? '')
-  useDocTabTitle(agreement?.number)
+  useDocTabTitle(docTabTitle('Agreement', { loading: isLoading, found: !!agreement, number: agreement?.number }))
   const { data: config } = useConfig()
   const { data: deptData } = useDepartments()
   const departments = deptData?.items ?? []
@@ -459,7 +459,8 @@ export default function AgreementDetailPage() {
 
   const handleConfirm = (action: ApprovalAction, comment: string) => {
     agreementDecision.mutate(
-      { action, comment: comment || undefined },
+      // The step on screen (ISS-0450).
+      { action, comment: comment || undefined, expected_step: stepOnScreen(agreement) },
       { onSuccess: () => setPendingAction(null) }
     )
   }
@@ -536,9 +537,6 @@ export default function AgreementDetailPage() {
                   action="submit"
                   onClick={() => { agreementAction.reset(); agreementAction.mutate({ action: 'submit' }) }}
                   disabled={agreementAction.isPending || missingOwner || missingDepositAttachment}
-                  title={missingOwner ? 'Set an Owner on this agreement before submitting it'
-                    : missingDepositAttachment ? 'Upload the signed agreement or deposit request under Attachments first'
-                    : undefined}
                 >
                   Submit for Approval
                 </DocAction>
@@ -547,7 +545,9 @@ export default function AgreementDetailPage() {
                     Set an Owner (Edit) before submitting — the owner confirms each period.
                   </span>
                 )}
-                {!missingOwner && missingDepositAttachment && (
+                {/* The reasons are the text beside the button (a disabled
+                    button shows no title), every one that applies (ISS-0452 E). */}
+                {missingDepositAttachment && (
                   <span className="text-xs text-danger-fg">
                     Upload the signed agreement or deposit request under Attachments before submitting — it is the deposit’s only evidence.
                   </span>
@@ -593,14 +593,12 @@ export default function AgreementDetailPage() {
               </Link>
             )}
             {/* Shown disabled rather than hidden when something is matched but
-                not yet payable — the tooltip is the only place that says what
-                is missing. */}
+                not yet payable; the reason is written under it, not only in a
+                hover text that touch screens never show (ISS-0452 E). */}
             {!isDeposit && !canCreatePa && canCreatePaPerm && blockedReason && (
-              <span title={blockedReason}>
-                <DocAction action="create" variant="primary" disabled>
-                  Create PA
-                </DocAction>
-              </span>
+              <DocAction action="create" variant="primary" disabled disabledReason={blockedReason}>
+                Create PA
+              </DocAction>
             )}
           </>
         }
@@ -902,7 +900,7 @@ export default function AgreementDetailPage() {
                       Download
                     </Button>
                     {canWrite && !lockLastDepositAttachment && (
-                      <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"
+                      <IconButton variant="danger-ghost" size="icon-xs" label="Remove"
                         type="button"
                         // A deposit agreement's attachments are the deposit's
                         // only evidence (AGR-090): Remove asks first there
@@ -923,10 +921,9 @@ export default function AgreementDetailPage() {
                           })
                         }}
                         disabled={deleteAttachment.isPending}
+                        icon={<X className="h-3.5 w-3.5" />}
                        
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </Button>
+                      />
                     )}
                   </div>
                 ))}

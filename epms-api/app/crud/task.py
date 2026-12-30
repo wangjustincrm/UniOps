@@ -703,6 +703,88 @@ async def _all_roles_for_user(db: AsyncSession, base_role: str, user_id: uuid.UU
 _PERSONAL_APPROVAL_ROLES = frozenset({"director", "supervisor"})
 
 
+# OA claim document types in the shared tasks table (custom forms are cfm_<code>).
+_OA_CLAIM_TYPES = frozenset({"exp", "mil", "trv", "tra", "cfm"})
+
+
+def _is_oa_claim(document_type: str | None) -> bool:
+    dt = (document_type or "").lower()
+    return dt in _OA_CLAIM_TYPES or dt.startswith("cfm_")
+
+
+async def _self_payment_rule_on(db: AsyncSession) -> bool:
+    """identity's sod_rules `self_payment`, read as finance-api's executor reads
+    it (no row = off). Unreadable table = on: then a task is hidden from its
+    creator rather than offered for a payment the executor may refuse."""
+    try:
+        async with db.begin_nested():
+            enabled = (await db.execute(text(
+                "SELECT enabled FROM sod_rules WHERE rule_code = 'self_payment'"
+            ))).scalar_one_or_none()
+    except Exception:
+        return True
+    return bool(enabled)
+
+
+async def _own_claim_ids(db: AsyncSession, user_id: uuid.UUID,
+                         claim_ids: set[uuid.UUID]) -> set[uuid.UUID]:
+    """Which of these OA claims this user is the claimant of (expense_claims
+    belongs to expense-api; same database, read in a savepoint)."""
+    if not claim_ids:
+        return set()
+    try:
+        async with db.begin_nested():
+            rows = (await db.execute(
+                text("SELECT id FROM expense_claims WHERE employee_id = :u "
+                     "AND id = ANY(:ids)"),
+                {"u": user_id, "ids": list(claim_ids)},
+            )).scalars().all()
+    except Exception:
+        return set()
+    return {uuid.UUID(str(r)) for r in rows}
+
+
+async def drop_tasks_user_cannot_act_on(
+    db: AsyncSession, user_id: uuid.UUID, tasks: list[Task],
+) -> list[Task]:
+    """Leave out open tasks on the user's OWN documents that the server would
+    refuse them (ISS-0451): the list must not offer work its button refuses.
+
+      * approve_* on an OA claim they are the claimant of — the claimant never
+        decides their own claim (OA.md §10.2; engine MSG_CLAIMANT_CANNOT_DECIDE,
+        expense-api 403);
+      * process_expense on their own claim, and process_pa on a PA they
+        created, while the self_payment rule is on — finance-api's executor
+        refuses those (PAY-003, FIN-AUD-003).
+    Same rules as the buttons, read from the same data."""
+    claim_ids = {t.document_id for t in tasks
+                 if _is_oa_claim(t.document_type)
+                 and ((t.type or "").startswith("approve") or t.type == "process_expense")}
+    pa_ids = {t.document_id for t in tasks if t.type == "process_pa"}
+    if not claim_ids and not pa_ids:
+        return tasks
+    own_claims = await _own_claim_ids(db, user_id, claim_ids)
+    own_pas: set[uuid.UUID] = set()
+    if pa_ids:
+        own_pas = set((await db.execute(
+            select(PaymentApplication.id).where(
+                PaymentApplication.id.in_(pa_ids),
+                PaymentApplication.created_by == user_id)
+        )).scalars().all())
+    if not own_claims and not own_pas:
+        return tasks
+    self_pay = await _self_payment_rule_on(db)
+
+    def refused(t: Task) -> bool:
+        if t.document_id in own_claims:
+            if (t.type or "").startswith("approve"):
+                return True
+            return t.type == "process_expense" and self_pay
+        return t.type == "process_pa" and t.document_id in own_pas and self_pay
+
+    return [t for t in tasks if not refused(t)]
+
+
 async def get_for_role(
     db: AsyncSession,
     role: str,
@@ -783,7 +865,10 @@ async def get_for_role(
     completed = is_completed if is_completed is not None else False
     q = q.where(Task.is_completed.is_(completed))
     result = await db.execute(q.order_by(Task.created_at.desc()))
-    return list(result.scalars().all())
+    items = list(result.scalars().all())
+    if not completed:
+        items = await drop_tasks_user_cannot_act_on(db, user_id, items)
+    return items
 
 
 async def get_by_id(db: AsyncSession, task_id: uuid.UUID) -> Task | None:

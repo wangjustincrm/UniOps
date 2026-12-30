@@ -9,7 +9,7 @@ import { ShipmentAttachmentsPanel } from './ShipmentAttachments'
 import { ShipmentInvoiceLinks } from './ShipmentInvoiceLinks'
 import { shipmentInvoices } from './shipmentInvoices'
 import { ShipmentDialog } from './ShipmentsTab'
-import { Card, DetailHeader, DetailBackButton, DocAction, LoadingState, DescriptionList } from '@uniops/shell'
+import { Card, DetailHeader, DetailBackButton, DocAction, LoadingState, DescriptionList, docTabTitle } from '@uniops/shell'
 
 /** Freight → Shipments → View. Who may open it is who may see the shipment in
  *  the list (own shipments for a registrar, all for a freight manager). */
@@ -17,7 +17,7 @@ export default function ShipmentDetailPage() {
   const { id } = useParams<{ id: string }>()
   const { data: s, isPending, isError } = useFreightShipment(id)
   const [editing, setEditing] = useState(false)
-  useDocTabTitle(s ? `Shipment ${s.tracking_no}` : undefined)
+  useDocTabTitle(docTabTitle('Shipment', { loading: isPending, found: !!s, number: s?.tracking_no, prefix: 'Shipment ' }))
 
   if (isPending) {
     return (

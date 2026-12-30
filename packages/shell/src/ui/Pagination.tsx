@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react'
 import { cn } from '../lib/cn'
+import { Select } from './controls'
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100]
 
@@ -52,15 +53,18 @@ export function Pagination({ page, pageSize, total, onPageChange, onPageSizeChan
         {onPageSizeChange && (
           <div className="flex items-center gap-1.5">
             <span className="text-xs text-fg-muted">Per page:</span>
-            <select
+            {/* The Shell Select, so it opens the themed list like every other (ISS-0432). */}
+            <Select
+              selectSize="sm"
+              narrow
+              aria-label="Per page"
               value={pageSize}
               onChange={(e) => { onPageSizeChange(Number(e.target.value)); onPageChange(1) }}
-              className="h-7 rounded border border-line bg-surface px-1.5 text-xs text-fg-secondary focus:outline-none focus:ring-1 focus:ring-accent"
             >
               {PAGE_SIZE_OPTIONS.map((s) => (
                 <option key={s} value={s}>{s}</option>
               ))}
-            </select>
+            </Select>
           </div>
         )}
       </div>

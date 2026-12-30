@@ -7,7 +7,7 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { formProblems, isBlankForm, type FormProblem, type StoredForm } from '@/lib/customForms'
 import { useJumpToFirstInvalid } from '@/lib/lineValidation'
 
-import { ActionMessage, Button, DisclosureButton, Input, Select, Switch, Textarea, Card, LoadingState } from '@uniops/shell'
+import { PageTitle, PageDescription, ActionMessage, Button, IconButton, DisclosureButton, Input, Select, Switch, Textarea, Card, LoadingState } from '@uniops/shell'
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface CfmField {
@@ -83,9 +83,7 @@ function FieldEditor({ field, onChange, onRemove }: {
           className="flex-1 gap-1.5 px-3 py-2 text-xs font-semibold text-fg-secondary">
           {field.label || 'New field'}
         </DisclosureButton>
-        <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" type="button" onClick={onRemove}>
-          <Trash2 className="h-3.5 w-3.5" />
-        </Button>
+        <IconButton variant="danger-ghost" size="icon-xs" label="Remove" type="button" onClick={onRemove} icon={<Trash2 className="h-3.5 w-3.5" />} />
       </div>
 
       {open && (
@@ -167,10 +165,8 @@ function FormEditor({ form, problem, refusedSaves, onChange, onRemove }: {
             <Switch size="sm" checked={form.is_active} onCheckedChange={(is_active) => onChange({ ...form, is_active })} />
             {form.is_active ? 'Active' : 'Inactive'}
           </label>
-          <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" type="button" onClick={onRemove}
-           >
-            <Trash2 className="h-4 w-4" />
-          </Button>
+          <IconButton variant="danger-ghost" size="icon-xs" label="Remove" type="button" onClick={onRemove} icon={<Trash2 className="h-4 w-4" />}
+           />
         </div>
       </div>
 
@@ -344,10 +340,10 @@ export default function CfmAdminPage() {
   return (
     <div className="flex flex-col gap-6 max-w-2xl">
       <div>
-        <h1 className="text-2xl font-semibold text-fg">Custom Forms (CFM)</h1>
-        <p className="mt-0.5 text-sm text-fg-muted">
+        <PageTitle>Custom Forms (CFM)</PageTitle>
+        <PageDescription>
           Define custom expense form types. Each form gets its own action key for approval workflow binding.
-        </p>
+        </PageDescription>
       </div>
 
       <div className="flex flex-col gap-3">
