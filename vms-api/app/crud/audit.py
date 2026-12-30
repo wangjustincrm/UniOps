@@ -47,8 +47,15 @@ def snapshot(model: Any) -> dict[str, Any]:
         return {}
     out: dict[str, Any] = {}
     for col in model.__table__.columns:
+        if col.name in _NOT_AUDITED:
+            continue
         out[col.name] = _coerce(getattr(model, col.name))
     return out
+
+
+# Columns never copied into the audit log: a visit's personal check-in token
+# (its link is what the visitor's QR code page is opened with).
+_NOT_AUDITED = frozenset({"checkin_token"})
 
 
 async def log_event(

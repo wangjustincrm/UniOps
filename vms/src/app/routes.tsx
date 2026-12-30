@@ -5,6 +5,7 @@ import VisitDetailPage from '@/pages/VisitDetailPage'
 import ActiveVisitsPage from '@/pages/ActiveVisitsPage'
 import BadgePrintPage from '@/pages/BadgePrintPage'
 import CheckOutPage from '@/pages/CheckOutPage'
+import CheckInPage from '@/pages/CheckInPage'
 import DashboardPage from '@/pages/DashboardPage'
 import AuditLogPage from '@/pages/AuditLogPage'
 import ReportsPage from '@/pages/ReportsPage'
@@ -27,6 +28,8 @@ export const vmsRoutes: RouteDef[] = [
   { path: '/invitations/new', element: <InvitationCreatePage />, tab: { title: 'Invite Visitors', icon: 'Send', keyStrategy: 'static', guardUnsaved: true } },
   { path: '/invitations/:invitationId', element: <InvitationDetailPage />, tab: { title: loadingTitle('Invitation'), icon: 'Mail', keyStrategy: 'param', paramName: 'invitationId' } },
   { path: '/check-out', element: <CheckOutPage />, tab: { title: 'Check Out', icon: 'ScanLine', keyStrategy: 'static' } },
+  // Opened by the phone camera from a visitor's personal QR code (invitation visits).
+  { path: '/check-in/:token', element: <CheckInPage />, tab: { title: loadingTitle('Check-in'), icon: 'UserCheck', keyStrategy: 'param', paramName: 'token' } },
   { path: '/audit-log', element: <AuditLogPage />, tab: { title: 'Audit Log', icon: 'FileSearch', keyStrategy: 'static' } },
   { path: '/reports', element: <ReportsPage />, tab: { title: 'Reports', icon: 'FileDown', keyStrategy: 'static' } },
   { path: '/health-declarations', element: <HealthDeclarationsPage />, tab: { title: 'Health Declarations', icon: 'ClipboardCheck', keyStrategy: 'static' } },

@@ -143,6 +143,9 @@ class VisitResponse(BaseModel):
     # (same rule the endpoints enforce — creator, Host, Host's dept manager,
     # system_admin). Lets the page show only the buttons that will work.
     can_manage: bool | None = None
+    # Detail view only, invitation visits: the visitor's personal QR code page
+    # (/my-visit/<token>, no login), so the Host can show or resend it.
+    my_visit_url: str | None = None
 
 
 class ApprovalNote(BaseModel):

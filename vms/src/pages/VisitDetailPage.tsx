@@ -15,8 +15,9 @@ import { CheckOutConfirm } from '@/components/CheckOutConfirm'
 import { HealthDeclForm } from '@/components/HealthDeclForm'
 import { HealthDeclView } from '@/components/HealthDeclView'
 import { VisitAttachments } from '@/components/VisitAttachments'
+import { PersonalLink } from '@/components/PersonalLink'
 import { EditVisitModal } from '@/components/EditVisitModal'
-import { formatDateTime } from '@/lib/utils'
+import { formatDateTime, isoDateInZone, localToday } from '@/lib/utils'
 import { vmsRoleLabel } from '@/lib/vmsRoles'
 import { PURPOSES, healthDeclLabel } from '@/lib/visitOptions'
 
@@ -129,13 +130,22 @@ export default function VisitDetailPage() {
   // (confirmed, pre-arrival). After check-in / close, the list is view-only.
   const canDeclare = !isClosed && !isCheckedIn
 
+  // Invitation visits: answers the contact gave count only once the visitor
+  // confirmed them today on the check-in page (the server's badge gate too).
+  const needsVisitorConfirm = isGmpZone && !!visit.invitation_id && (healthDecls ?? []).some(
+    (d) => d.questionnaire_data.filled_by === 'invitation_contact'
+      && !(d.visitor_confirmed_at && isoDateInZone(new Date(d.visitor_confirmed_at)) === localToday()),
+  )
+
   const canPrint = hasVisitorId && allIdVerified && !isPendingApproval && !isClosed && !healthRequired
+    && !needsVisitorConfirm
   // Say what is actually missing — the hint used to read "Verify visitor ID
   // first" even when the blocker was a health declaration.
   const printBlockers = [
     !allIdVerified && 'tick “ID Verified” for every visitor',
     isGmpZone && visit.health_decl_status === 'failed' && 'a health declaration failed — use “Edit visit” to move the visit to a non-GMP zone (e.g. Office), or cancel it',
     isGmpZone && visit.health_decl_status !== 'failed' && !healthPassed && 'every visitor needs a passing health declaration',
+    healthPassed && needsVisitorConfirm && 'the visitor confirms today, on the check-in page (scan their QR code), the health answers their contact gave',
   ].filter(Boolean) as string[]
 
   // A failure shows under the buttons, as before.
@@ -250,6 +260,17 @@ export default function VisitDetailPage() {
             <Row label="Invitation" value={
               <Link to={`/invitations/${visit.invitation_id}`} className="text-primary-700 hover:underline">
                 Open the invitation
+              </Link>
+            } />
+          )}
+          {visit.my_visit_url && (
+            <Row label="Visitor's QR code" value={<PersonalLink url={visit.my_visit_url} />} />
+          )}
+          {visit.my_visit_url && !isClosed && (
+            // What the visitor's QR code opens, for when it cannot be scanned.
+            <Row label="Check-in" value={
+              <Link to={`/check-in/${visit.my_visit_url.split('/').pop()}`} className="text-primary-700 hover:underline">
+                Open the check-in page
               </Link>
             } />
           )}

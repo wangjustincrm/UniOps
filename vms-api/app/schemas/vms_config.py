@@ -9,6 +9,7 @@ class NotificationContacts(BaseModel):
     """Shape of vms_config.notification_contacts JSONB (PRD §2.1.2.1)."""
     training_email: EmailStr | None = None
     ppe_email: EmailStr | None = None
+    quality_email: EmailStr | None = None
 
 
 class VmsConfigResponse(BaseModel):
@@ -32,6 +33,9 @@ class NotificationContactsUpdate(BaseModel):
     """
     training_email: EmailStr | None = None
     ppe_email: EmailStr | None = None
+    # Quality: emailed (with the Host) when an invitation visitor's health
+    # declaration fails. Empty: the Host only.
+    quality_email: EmailStr | None = None
 
 
 # ── Health questionnaire template ───────────────────────────────────────────-

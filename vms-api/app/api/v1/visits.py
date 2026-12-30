@@ -37,6 +37,7 @@ from app.schemas.visitor import VisitorResponse
 from app.services import approval as approval_svc
 from app.services import area_rules
 from app.services import attachments as attachments_svc
+from app.services import invitations as invitations_svc
 from app.services import notifications as notifications_svc
 from app.services import visit_tasks as visit_tasks_svc
 
@@ -159,7 +160,10 @@ async def get_visit(
             status_code=status.HTTP_404_NOT_FOUND, detail="Visit not found"
         )
     items = await _attach_visitors(db, [row])
-    resp = items[0].model_copy(update={"can_manage": _can_manage(row, meta, host_dept)})
+    resp = items[0].model_copy(update={
+        "can_manage": _can_manage(row, meta, host_dept),
+        "my_visit_url": invitations_svc.my_visit_url(row.checkin_token) if row.checkin_token else None,
+    })
     if row.approval_status in ("returned", "rejected"):
         resp = resp.model_copy(update={"approval_note": await _latest_approval_note(db, row.id)})
     if reason := await approval_svc.why_not_submitted(db, row):
@@ -682,13 +686,25 @@ async def check_out_visit(
             status_code=status.HTTP_404_NOT_FOUND, detail="Visit not found"
         )
 
-    can_modify = (
+    return VisitResponse.model_validate(await check_out_visit_row(db, row, meta, host_dept, payload))
+
+
+def can_check_out(row: Visit, meta, host_dept) -> bool:
+    """Who may check a visitor out: creator, Host, the Host's dept manager,
+    system_admin."""
+    return (
         meta.role == "system_admin"
         or row.created_by == meta.user_id
         or row.host_id == meta.user_id
         or (meta.role == "dept_manager" and host_dept == meta.department_id)
     )
-    if not can_modify:
+
+
+async def check_out_visit_row(db, row: Visit, meta, host_dept, payload: VisitCheckOut) -> Visit:
+    """The check-out itself, for one visit the caller can see: permission,
+    the status gate (crud) and one audit row. Also used by an invitation's
+    group check-out, one visit at a time."""
+    if not can_check_out(row, meta, host_dept):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Cannot check out a visit you do not host",
@@ -709,7 +725,7 @@ async def check_out_visit(
         new_value=audit_crud.snapshot(row),
         notes=payload.notes,
     )
-    return VisitResponse.model_validate(row)
+    return row
 
 
 # ── Batch checkout (Admin sweep) ────────────────────────────────────────────-

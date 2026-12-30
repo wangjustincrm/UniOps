@@ -25,7 +25,7 @@ async def test_notification_contacts_get_initial_is_empty(admin):
     )
     resp = await client.get("/api/v1/admin/notification-contacts")
     assert resp.status_code == 200
-    assert resp.json() == {"training_email": None, "ppe_email": None}
+    assert resp.json() == {"training_email": None, "ppe_email": None, "quality_email": None}
 
 
 @pytest.mark.asyncio

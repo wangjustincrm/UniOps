@@ -725,3 +725,138 @@ async def notify_host_rows_added(db: AsyncSession, *, invitation, host: User | N
     ])
     smtp_cfg = await _load_smtp_config(db)
     return await _send_email(cfg=smtp_cfg, to=host.email, subject=ROWS_ADDED_SUBJECT, body=body)
+
+
+# ── Slice C: personal check-in QR codes, failed health declarations ─────────-
+
+MY_VISIT_SUBJECT = "VMS — Your visit and your check-in QR code"
+MY_VISIT_HOST_COPY_SUBJECT = "VMS — Copy of a visitor's check-in QR code"
+MY_VISIT_CONTACT_SUBJECT = "VMS — Check-in QR codes for your visitors"
+MY_VISIT_CONTACT_HOST_COPY_SUBJECT = "VMS — Copy of the check-in QR codes sent to the contact"
+HEALTH_FAILED_SUBJECT = "VMS — A visitor's health declaration failed"
+
+
+def _format_my_visit_email(inv, *, first_name: str, day, host_name: str, zone: str, url: str) -> str:
+    return "\n".join([
+        f"Hello {first_name},",
+        "",
+        f"{host_name} has confirmed your visit to our site.",
+        "",
+        f"Date:            {fmt_date(day)}",
+        f"Planned times:   {_fmt_time(inv.arrival_time)} to {_fmt_time(inv.departure_time)} (plant time)",
+        f"Area:            {zone}",
+        f"Host:            {host_name}",
+        "",
+        "When you arrive, show your personal QR code to your host. Open this "
+        "link on your phone to see it:",
+        "",
+        url,
+        "",
+        "Please do not share this link: it is yours only.",
+        "",
+    ])
+
+
+def _format_my_visit_contact_email(inv, *, host_name: str, zone: str, rows: list[dict]) -> str:
+    lines = [
+        f"Hello {inv.contact_name},",
+        "",
+        f"{host_name} has confirmed these visitors for {inv.company_or_event}. "
+        "They gave no email address, so here is each one's personal check-in "
+        "QR code link. Please pass each link on to that visitor only; they "
+        "show the QR code to their host when they arrive.",
+        "",
+        f"Planned times:   {_fmt_time(inv.arrival_time)} to {_fmt_time(inv.departure_time)} (plant time)",
+        f"Area:            {zone}",
+        f"Host:            {host_name}",
+        "",
+    ]
+    for r in rows:
+        lines += [f"{r['first_name']} {r['last_name']} ({fmt_date(r['visit_date'])}):", r["url"], ""]
+    return "\n".join(lines)
+
+
+async def notify_visitor_check_in_links(db: AsyncSession, *, invitation, host: User | None,
+                                        rows: list[dict]) -> tuple[int, bool]:
+    """Email each confirmed visitor their personal check-in link
+    (/my-visit/<token>), with a copy to the Host. Visitors without an email
+    address are listed, each with their link, in one email to the
+    invitation's contact (copy to the Host).
+
+    `rows`: {first_name, last_name, email, visit_date, url}. Returns (visitor
+    emails handed to SMTP, whether the contact's list was)."""
+    if not rows:
+        return 0, False
+    zone = await area_rules.zone_label(db, invitation.access_area)
+    host_name = host.full_name if host else "Your host"
+    smtp_cfg = await _load_smtp_config(db)
+    sent_visitors = 0
+    no_email = []
+    for r in rows:
+        if not r.get("email"):
+            no_email.append(r)
+            continue
+        body = _format_my_visit_email(invitation, first_name=r["first_name"], day=r["visit_date"],
+                                      host_name=host_name, zone=zone, url=r["url"])
+        if await _send_email(cfg=smtp_cfg, to=r["email"], subject=MY_VISIT_SUBJECT, body=body):
+            sent_visitors += 1
+        if host and host.email:
+            copy = (f"This is a copy of the email sent to {r['first_name']} {r['last_name']} "
+                    f"<{r['email']}>.\n\n{body}")
+            await _send_email(cfg=smtp_cfg, to=host.email, subject=MY_VISIT_HOST_COPY_SUBJECT, body=copy)
+    sent_contact = False
+    if no_email:
+        body = _format_my_visit_contact_email(invitation, host_name=host_name, zone=zone, rows=no_email)
+        sent_contact = await _send_email(cfg=smtp_cfg, to=invitation.contact_email,
+                                         subject=MY_VISIT_CONTACT_SUBJECT, body=body)
+        if host and host.email:
+            copy = (f"This is a copy of the email sent to {invitation.contact_name} "
+                    f"<{invitation.contact_email}>.\n\n{body}")
+            await _send_email(cfg=smtp_cfg, to=host.email,
+                              subject=MY_VISIT_CONTACT_HOST_COPY_SUBJECT, body=copy)
+    return sent_visitors, sent_contact
+
+
+async def quality_email(db: AsyncSession) -> str | None:
+    """VMS Admin → Notification Contacts → Quality contact email, or None."""
+    contacts = (await db.execute(
+        text("SELECT notification_contacts FROM vms_config LIMIT 1")
+    )).scalar_one_or_none() or {}
+    return contacts.get("quality_email") or None
+
+
+async def notify_health_failed(db: AsyncSession, *, visit: Visit, visitor: Visitor,
+                               host: User | None, quality: str | None, url: str) -> list[str]:
+    """Tell the Host and Quality that an invitation visitor's health
+    declaration failed: who, which day, which area. Never the answers.
+    Returns the addresses the email was handed to SMTP for."""
+    zone = await _area_text(db, visit)
+    name = f"{visitor.first_name} {visitor.last_name}".strip()
+    company = f" ({visitor.company_name})" if visitor.company_name else ""
+    body = "\n".join([
+        "Hello,",
+        "",
+        f"The health declaration of {name}{company} for their visit on "
+        f"{fmt_date(visit.visit_date)} to {zone} has failed. This visitor cannot "
+        "enter this area and their badge does not print. Other visitors of the "
+        "same invitation are not affected.",
+        "",
+        f"Host:            {host.full_name if host else '—'}",
+        "",
+        "The visit in VMS (login needed):",
+        url,
+        "",
+        "The answers are not in this email; they are on the visit in VMS.",
+        "",
+    ])
+    smtp_cfg = await _load_smtp_config(db)
+    sent: list[str] = []
+    targets = []
+    if host and host.email:
+        targets.append(host.email)
+    if quality and quality.lower() not in {t.lower() for t in targets}:
+        targets.append(quality)
+    for to in targets:
+        if await _send_email(cfg=smtp_cfg, to=to, subject=HEALTH_FAILED_SUBJECT, body=body):
+            sent.append(to)
+    return sent

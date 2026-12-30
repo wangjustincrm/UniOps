@@ -250,13 +250,14 @@ async def get_notification_contacts(
     db: SessionDep,
     _: AdminDep,
 ):
-    """Current Training + PPE contact emails. Empty fields mean no email goes
+    """Current Training, PPE and Quality contact emails. Empty fields mean no email goes
     out for that channel (visits proceed but no one upstream gets notified)."""
     cfg = await _load_config(db)
     nc = cfg.notification_contacts or {}
     return NotificationContactsUpdate(
         training_email=nc.get("training_email"),
         ppe_email=nc.get("ppe_email"),
+        quality_email=nc.get("quality_email"),
     )
 
 
@@ -267,13 +268,14 @@ async def set_notification_contacts(
     db: SessionDep,
     user: AdminDep,
 ):
-    """Replace both fields atomically. Either field can be cleared by sending
+    """Replace all three fields atomically. Any field can be cleared by sending
     null. Audit log records the diff."""
     cfg = await _load_config(db)
     before = dict(cfg.notification_contacts or {})
     new_contacts = {
         "training_email": str(payload.training_email) if payload.training_email else None,
         "ppe_email":      str(payload.ppe_email)      if payload.ppe_email      else None,
+        "quality_email":  str(payload.quality_email)  if payload.quality_email  else None,
     }
     cfg.notification_contacts = new_contacts
     await db.flush()

@@ -29,6 +29,9 @@ class HealthDeclarationResponse(BaseModel):
     questionnaire_data: dict
     result: HealthDeclStatus
     signature: str | None
+    # Invitation visits whose answers the contact gave: when the visitor
+    # confirmed them on arrival (null = not yet).
+    visitor_confirmed_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 

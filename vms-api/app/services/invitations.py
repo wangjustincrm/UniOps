@@ -303,3 +303,82 @@ def snapshot(model) -> dict:
     out.pop("token", None)
     out.pop("edit_key_hash", None)
     return out
+
+
+# ── Personal check-in token (slice C) ───────────────────────────────────────-
+#
+# Each visit made from an invitation row gets its own random token. The
+# visitor's page /my-visit/<token> needs no login and shows only their first
+# name, the day, the planned times, the Host and the area, plus a QR code of
+# the check-in link /check-in/<token>, which opens in VMS behind the login and
+# resolves to the visit only for someone who may see that visit.
+
+def issue_checkin_token(visit) -> str:
+    visit.checkin_token = secrets.token_urlsafe(24)
+    return visit.checkin_token
+
+
+def my_visit_url(token: str) -> str:
+    """The visitor's own page (no login): their QR code."""
+    return f"{settings.VMS_PUBLIC_URL.rstrip('/')}/my-visit/{token}"
+
+
+def check_in_url(token: str) -> str:
+    """What the visitor's QR code encodes: the check-in page in VMS (login)."""
+    return f"{settings.VMS_PUBLIC_URL.rstrip('/')}/check-in/{token}"
+
+
+def visit_url(visit_id) -> str:
+    return f"{settings.VMS_PUBLIC_URL.rstrip('/')}/{visit_id}"
+
+
+async def visit_by_checkin_token(db: AsyncSession, token: str):
+    """The visit a check-in token belongs to, or None (unknown or malformed)."""
+    from app.models.visit import Visit
+
+    if not token or len(token) > _MAX_TOKEN_LEN or not token.isascii():
+        return None
+    return (await db.execute(
+        select(Visit).where(Visit.checkin_token == token)
+    )).scalar_one_or_none()
+
+
+async def tell_health_failed(db: AsyncSession, *, visit, decl, actor) -> None:
+    """An invitation visitor's declaration failed: email the Host and Quality
+    (VMS Admin → Notification Contacts) once per declaration, without the
+    answers, and write one audit row saying who was emailed. Nothing is
+    recorded as sent when no email could be handed to SMTP, so a later
+    failing declaration tries again."""
+    from app.crud import audit as audit_crud
+    from app.models.health_declaration import HealthDeclaration
+    from app.models.visit import HealthDeclStatus
+    from app.models.visitor import Visitor
+    from app.services import notifications as notifications_svc
+
+    if visit.invitation_id is None or decl.result != HealthDeclStatus.failed:
+        return
+    # Under a row lock: two failing submits at once send one email.
+    decl = (await db.execute(
+        select(HealthDeclaration).where(HealthDeclaration.id == decl.id).with_for_update()
+        .execution_options(populate_existing=True)
+    )).scalar_one()
+    if decl.failed_notified_at is not None:
+        return
+    visitor = (await db.execute(select(Visitor).where(Visitor.id == decl.visitor_id))).scalar_one()
+    host = (await db.execute(select(User).where(User.id == visit.host_id))).scalar_one_or_none()
+    quality = await notifications_svc.quality_email(db)
+    sent = await notifications_svc.notify_health_failed(
+        db, visit=visit, visitor=visitor, host=host, quality=quality, url=visit_url(visit.id),
+    )
+    notes = [f"failed health declaration of visitor {visitor.id}"]
+    notes.append(f"emailed: {', '.join(sent)}" if sent else "no email sent (no SMTP or no address)")
+    if not quality:
+        notes.append("no Quality contact email set (VMS Admin → Notification Contacts): Host only")
+    if sent:
+        decl.failed_notified_at = datetime.now(timezone.utc)
+        await db.flush()
+    await audit_crud.log_event(
+        db, user_id=actor.user_id, user_name=actor.user_name,
+        action_type="health_decl.failed_notified", entity_type="visit", entity_id=visit.id,
+        ip_address=actor.ip_address, user_agent=actor.user_agent, notes="; ".join(notes),
+    )

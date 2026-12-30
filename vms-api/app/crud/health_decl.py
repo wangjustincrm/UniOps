@@ -28,6 +28,12 @@ from app.models.visitor import Visitor
 from app.models.zone import Zone
 
 
+# questionnaire_data["filled_by"] of a declaration whose answers an
+# invitation's contact gave on the registration form (app.api.v1.invitations).
+# The visitor confirms them on arrival before the badge prints (app.crud.badge).
+CONTACT_FILLED = "invitation_contact"
+
+
 def compute_result(template_questions: list[dict], answers: list[dict]) -> HealthDeclStatus:
     """Walk through the (question, answer) pairs and return passed/failed.
 
@@ -118,6 +124,8 @@ def declaration_record(row: HealthDeclaration, *, include_signature: bool = Fals
         "questionnaire": row.questionnaire_data,
         "signed": bool(sig),
         "signature_sha256": hashlib.sha256(sig.encode()).hexdigest() if sig else None,
+        "visitor_confirmed_at": row.visitor_confirmed_at.isoformat() if row.visitor_confirmed_at else None,
+        "visitor_confirmed_by": str(row.visitor_confirmed_by) if row.visitor_confirmed_by else None,
     }
     if include_signature and sig:
         rec["signature"] = sig
@@ -159,6 +167,9 @@ async def submit_declaration(
         existing.questionnaire_data = questionnaire_data
         existing.result = result
         existing.signature = signature
+        # New answers: a confirmation of the old ones no longer stands.
+        existing.visitor_confirmed_at = None
+        existing.visitor_confirmed_by = None
         row = existing
     else:
         row = HealthDeclaration(

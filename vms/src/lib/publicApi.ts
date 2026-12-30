@@ -115,3 +115,33 @@ export const publicApi = {
   // ignores it), so there is nothing to clean up.
   remove: (token: string, id: string) => call(token, 'DELETE', row(id)),
 }
+
+// ── The visitor's own page (/my-visit/<token>): their check-in QR code ─────
+
+/** Everything the server sends for a visitor's own page, nothing else. */
+export interface MyVisit {
+  first_name: string
+  visit_date: string
+  /** Plant wall clock, "HH:MM". */
+  planned_arrival: string | null
+  planned_departure: string | null
+  host_name: string
+  /** The area the visit is for. */
+  site: string
+  /** What the QR code encodes: the check-in page in VMS (the Host logs in). */
+  check_in_url: string
+}
+
+export async function fetchMyVisit(token: string): Promise<MyVisit> {
+  let res: Response
+  try {
+    res = await fetch(`${BASE}/api/v1/public/my-visit/${encodeURIComponent(token)}`, { credentials: 'omit' })
+  } catch {
+    throw new PublicApiError(0, 'Could not reach the server. Please check your connection and try again.')
+  }
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new PublicApiError(res.status, detailText(err?.detail, `Something went wrong (${res.status}).`))
+  }
+  return await res.json() as MyVisit
+}

@@ -321,6 +321,45 @@ modules:
         Cancelling an invitation also cancels the visits of its visitors who
         have not arrived yet; visits of visitors already on site, checked out
         or marked no-show are left as they are, and the page says how many.
+      - >-
+        Personal QR code: when the Host confirms a visitor, VMS emails that
+        visitor (if they gave an email) a link to their own page, with a copy
+        to the Host; visitors without an email are listed, each with their
+        link, in one email to the contact. The page needs no login and shows
+        only the visitor's first name, the day, the planned times, the Host and
+        the area, with their QR code. The invitation (each confirmed row) and
+        the visit show the same link, to show the QR code or send it again.
+        Visits the Host books by hand have no personal QR code.
+      - >-
+        Check-in: on arrival the Host scans the visitor's QR code with the
+        phone's own camera. It opens the visitor's check-in page in VMS
+        (company login; only someone who may see the visit sees it) with
+        what is still needed: tick ID verified, and for a GMP-grade zone the
+        health declaration. If the contact answered the questions, the page
+        shows the answers and the visitor taps "I confirm these answers are
+        true today" (VMS records who confirmed and when); if something
+        changed, the visitor answers the questions again on the same page.
+        The badge does not print until the declaration is passed and, when
+        the contact gave the answers, the visitor has confirmed them that
+        day. Then "Print badge & check in" prints the badge as before, which
+        checks the visitor in. The visit page also has "Open the check-in
+        page" for when the code cannot be scanned.
+      - >-
+        A failed health declaration of a visitor from an invitation stops only
+        that visitor (each has their own visit); the others are badged as
+        normal. The Host and Quality get one email saying who, which day and
+        which area — never the answers. Quality is the "Quality Contact email"
+        a System Admin sets in VMS Admin → Notification Contacts, next to the
+        Training and PPE contacts; if it is blank, only the Host is emailed.
+        Visits booked by hand with several visitors keep today's rule: one
+        failed declaration stops the badge for the whole group.
+      - >-
+        Check-out: a visitor from an invitation is checked out on their own
+        with Check out on the check-in page or the visit, or by scanning the
+        badge on VMS → Check Out, as any visit. On the invitation, "Check out
+        group" checks out every visitor of the chosen day who is on site,
+        each one on their own, and says how many were checked out and how
+        many of that day's visitors were not on site.
 
   - key: finance
     label: Finance

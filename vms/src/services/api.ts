@@ -105,6 +105,8 @@ export interface Visit {
   approval_submit_error?: string | null
   /** Detail only: may I edit / resubmit / cancel it (server's own rule). */
   can_manage?: boolean | null
+  /** Detail only, invitation visits: the visitor's personal QR code page (no login). */
+  my_visit_url?: string | null
 }
 
 export interface ApprovalNote {
@@ -659,9 +661,13 @@ export interface HealthDeclaration {
     template_version: number
     answers: HealthDeclarationAnswer[]
     computed_result: HealthDeclStatus
+    /** "invitation_contact": the invitation's contact gave these answers. */
+    filled_by?: string
   }
   result: HealthDeclStatus
   signature: string | null
+  /** Contact-filled answers: when the visitor confirmed them on arrival. */
+  visitor_confirmed_at?: string | null
   created_at: string
   updated_at: string
 }
@@ -943,6 +949,8 @@ export const useDeleteZone = () =>
 export interface NotificationContacts {
   training_email: string | null
   ppe_email: string | null
+  /** Emailed with the Host when an invitation visitor's health declaration fails. */
+  quality_email: string | null
 }
 
 export function useNotificationContacts() {

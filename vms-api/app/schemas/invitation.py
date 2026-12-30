@@ -98,6 +98,10 @@ class EntryResponse(BaseModel):
     # Confirmed rows: the visit the row became.
     visit_id: uuid.UUID | None = None
     removed_reason: str | None = None
+    # Confirmed rows: the visit's status, and the visitor's personal QR code
+    # page (/my-visit/<token>, no login), so the Host can show or resend it.
+    visit_status: str | None = None
+    my_visit_url: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -142,6 +146,11 @@ class InvitationResponse(BaseModel):
     # they are because the visitor already arrived (or was marked no-show).
     visits_cancelled: int | None = None
     visits_left: int | None = None
+    # Group check-out only: visits of that day checked out now, and visits of
+    # that day whose visitor was not on site (not arrived, already left, or
+    # marked no-show; cancelled visits are not counted).
+    checked_out: int | None = None
+    not_on_site: int | None = None
 
 
 class InvitationListResponse(BaseModel):
@@ -228,3 +237,13 @@ class PublicForm(BaseModel):
     entries: list[PublicEntry]
     # POST only: the new row's edit key. Shown once; the browser keeps it.
     edit_key: str | None = None
+
+
+class GroupCheckOut(BaseModel):
+    """Check out every visitor of the invitation on site on one day."""
+    model_config = ConfigDict(extra="forbid")
+
+    visit_date: date
+    badge_returned: bool = True
+    ppe_returned: bool = True
+    notes: str | None = Field(default=None, max_length=2000)

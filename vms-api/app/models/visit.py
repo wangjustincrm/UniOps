@@ -201,3 +201,8 @@ class Visit(UUIDPrimaryKey, TimestampMixin, Base):
         ForeignKey("vms_invitations.id", ondelete="SET NULL"),
         nullable=True,
     )
+    # Visits made from an invitation: the personal check-in token. The
+    # visitor's page /my-visit/<token> (no login) shows it as a QR code that
+    # opens /check-in/<token> in VMS (login needed). Kept out of audit
+    # snapshots (app.crud.audit.snapshot).
+    checkin_token: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)

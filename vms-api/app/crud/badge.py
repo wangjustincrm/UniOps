@@ -25,7 +25,10 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.plant_time import plant_today, to_plant
 from app.models.badge_print import BadgePrint
+from app.crud.health_decl import CONTACT_FILLED
+from app.models.health_declaration import HealthDeclaration
 from app.services import area_rules
 from app.models.visit import HealthDeclStatus, Visit, VisitStatus
 from app.models.visitor import Visitor
@@ -72,7 +75,31 @@ async def is_printable(db: AsyncSession, visit: Visit) -> tuple[bool, str | None
             return False, (
                 f"Health declaration required before printing a {rules.name} badge"
             )
+        if visit.invitation_id is not None and not await _contact_answers_confirmed_today(db, visit):
+            return False, NOT_CONFIRMED_TODAY
     return True, None
+
+
+NOT_CONFIRMED_TODAY = (
+    "The visitor must confirm today, on the check-in page, the health answers "
+    "their contact gave before the badge prints."
+)
+
+
+async def _contact_answers_confirmed_today(db: AsyncSession, visit: Visit) -> bool:
+    """Invitation visits: a declaration whose answers the invitation's contact
+    gave (slice B) counts only once the visitor confirmed it on arrival, on
+    the plant's today. A declaration the visitor filed themselves (on the
+    check-in page or the visit page) needs no confirmation."""
+    decls = (await db.execute(
+        select(HealthDeclaration).where(HealthDeclaration.visit_id == visit.id)
+    )).scalars().all()
+    for d in decls:
+        if (d.questionnaire_data or {}).get("filled_by") != CONTACT_FILLED:
+            continue
+        if d.visitor_confirmed_at is None or to_plant(d.visitor_confirmed_at).date() != plant_today():
+            return False
+    return True
 
 
 async def print_badge(

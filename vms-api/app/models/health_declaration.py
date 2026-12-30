@@ -5,8 +5,9 @@ question + answer snapshot (not refs) so template changes don't retroactively
 alter the historical record (PRD-AU-013 e-signature tamper-proofing).
 """
 import uuid
+from datetime import datetime
 
-from sqlalchemy import Enum as SAEnum, ForeignKey, Text, UniqueConstraint
+from sqlalchemy import DateTime, Enum as SAEnum, ForeignKey, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -41,3 +42,19 @@ class HealthDeclaration(UUIDPrimaryKey, TimestampMixin, Base):
     )
     # base64 PNG of signature pad image; populated when visitor signs.
     signature: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Invitation visits whose answers the invitation's contact gave (see
+    # questionnaire_data["filled_by"]): when the visitor confirmed them on
+    # arrival, and the logged-in user whose phone they confirmed on. The badge
+    # prints only after a confirmation on the day (app.crud.badge).
+    visitor_confirmed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    visitor_confirmed_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    # Invitation visits: when the Host and Quality were emailed that this
+    # declaration failed. Once per declaration; re-filing keeps it.
+    failed_notified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )

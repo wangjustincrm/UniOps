@@ -1,7 +1,9 @@
 /** Notification contact editor (W11).
  *
- * Two email inputs. Visits to GMP / Lab automatically trigger emails to
- * these addresses (PRD VMS-PR-021/022). Empty = no email goes out.
+ * Three email inputs. Visits to GMP / Lab automatically trigger emails to
+ * the first two (PRD VMS-PR-021/022); Quality is emailed, with the Host,
+ * when an invitation visitor's health declaration fails. Empty = no email
+ * goes out (Quality: the Host only).
  *
  * Uses the "drafts overlay server data" pattern (no useEffect + setState)
  * to comply with React 19 strict mode.
@@ -21,23 +23,27 @@ export default function NotificationContactsPage() {
   // server value. Anything else (including '') is an explicit user edit.
   const [draftTraining, setDraftTraining] = useState<string | null>(null)
   const [draftPpe, setDraftPpe]           = useState<string | null>(null)
+  const [draftQuality, setDraftQuality]   = useState<string | null>(null)
 
   const training = draftTraining ?? data?.training_email ?? ''
   const ppe      = draftPpe ?? data?.ppe_email ?? ''
+  const quality  = draftQuality ?? data?.quality_email ?? ''
 
   const onSave = () => {
     save.mutate({
       training_email: training.trim() || null,
       ppe_email:      ppe.trim() || null,
+      quality_email:  quality.trim() || null,
     }, {
       onSuccess: () => {
         setDraftTraining(null)
         setDraftPpe(null)
+        setDraftQuality(null)
       },
     })
   }
 
-  const dirty = draftTraining !== null || draftPpe !== null
+  const dirty = draftTraining !== null || draftPpe !== null || draftQuality !== null
 
   return (
     <div className="max-w-2xl">
@@ -95,6 +101,19 @@ export default function NotificationContactsPage() {
             onChange={(e) => setDraftPpe(e.target.value)}
             disabled={isLoading}
             placeholder="e.g. ppe-issuance@royalmilk.com"
+            className="w-full"
+          />
+        </FormField>
+        <FormField
+          label="Quality Contact email"
+          hint="Emailed, with the Host, when the health declaration of a visitor from an invitation fails (name, day and area only, never the answers). Blank: the Host only."
+        >
+          <Input
+            type="email"
+            value={quality}
+            onChange={(e) => setDraftQuality(e.target.value)}
+            disabled={isLoading}
+            placeholder="e.g. quality@royalmilk.com"
             className="w-full"
           />
         </FormField>

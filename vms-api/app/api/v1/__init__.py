@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.v1 import (
-    admin, area_rules, audit, badge, dashboard, health, health_decl, invitations, public,
+    admin, area_rules, audit, badge, check_in, dashboard, health, health_decl, invitations, public,
     reports, visitors, visits,
 )
 
@@ -20,5 +20,8 @@ api_router.include_router(admin.router)
 api_router.include_router(reports.router)
 api_router.include_router(area_rules.router)
 api_router.include_router(invitations.router)
-# No login: the registration form only (app/api/v1/public.py).
+api_router.include_router(check_in.router)
+# No login: the registration form (app/api/v1/public.py) and the visitor's
+# own QR code page (app/api/v1/check_in.py) only.
 api_router.include_router(public.router)
+api_router.include_router(check_in.public_router)

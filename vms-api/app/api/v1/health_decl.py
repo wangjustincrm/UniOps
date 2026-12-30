@@ -26,6 +26,7 @@ from app.schemas.health_declaration import (
     HealthDeclarationListResponse,
     HealthDeclarationResponse,
 )
+from app.services import invitations as invitations_svc
 from app.services.health_questions import get_template
 
 # Routers: nested under /visits for submit/read, top-level for the template,
@@ -164,6 +165,9 @@ async def submit_health_declaration(
             if previous_result else f"result={result.value}"
         ),
     )
+    # Invitation visits (one visitor each): only this visitor is stopped, and
+    # the Host and Quality are emailed once. Hand-booked visits: unchanged.
+    await invitations_svc.tell_health_failed(db, visit=visit, decl=row, actor=meta)
 
     return HealthDeclarationResponse.model_validate(row)
 

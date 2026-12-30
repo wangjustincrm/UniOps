@@ -11,6 +11,7 @@
     POST   /invitations/{id}/entries/{entry_id}/confirm  confirm one row (e.g. a late one)
     POST   /invitations/{id}/entries/{entry_id}/remove   remove a row; cancels its visit if confirmed
     POST   /invitations/{id}/send-back        email the contact a note asking to fix the list
+    POST   /invitations/{id}/check-out-day    check out every visitor of one day who is on site
 
 No approval: the Host's invitation is the approval (phase 1 decision). The
 detail shows the link (and so its QR code) while the invitation is open; the
@@ -24,7 +25,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from sqlalchemy import func, select
 
-from app.api.v1.visits import CANCELLABLE_STATUSES, cancel_visit_row
+from app.api.v1.visits import CANCELLABLE_STATUSES, can_check_out, cancel_visit_row, check_out_visit_row
 from app.core.deps import BearerToken, CurrentUserPayload, SessionDep
 from app.core.list_sort import apply_sort
 from app.core.plant_time import plant_today
@@ -45,6 +46,7 @@ from app.models.visitor import Visitor
 from app.schemas.invitation import (
     EntryRemove,
     EntryResponse,
+    GroupCheckOut,
     InvitationCreate,
     InvitationListResponse,
     InvitationResponse,
@@ -52,7 +54,7 @@ from app.schemas.invitation import (
     SendBack,
     _check_range,
 )
-from app.schemas.visit import PpeRequest, VisitCreate
+from app.schemas.visit import PpeRequest, VisitCheckOut, VisitCreate
 from app.services import area_rules
 from app.services import invitations as svc
 from app.services import notifications as notifications_svc
@@ -114,10 +116,26 @@ def _require_open(inv: Invitation) -> None:
 async def _detail(db, inv: Invitation, may: bool, **extra) -> InvitationResponse:
     entries = await svc.all_entries(db, inv.id)
     names = await _host_names(db, [inv.host_id])
+    # Confirmed rows: their visit's status and the visitor's personal QR link.
+    visit_ids = [e.visit_id for e in entries if e.visit_id is not None]
+    visits = {v.id: v for v in (await db.execute(
+        select(Visit).where(Visit.id.in_(visit_ids))
+    )).scalars().all()} if visit_ids else {}
+
+    def _entry(e: InvitationEntry) -> EntryResponse:
+        out = EntryResponse.model_validate(e)
+        v = visits.get(e.visit_id) if e.visit_id else None
+        if v is None:
+            return out
+        return out.model_copy(update={
+            "visit_status": v.status.value,
+            "my_visit_url": svc.my_visit_url(v.checkin_token) if v.checkin_token else None,
+        })
+
     return InvitationResponse.model_validate(inv).model_copy(update={
         "host_name": names.get(inv.host_id),
         "entry_count": sum(e.status in LIVE_ENTRY_STATUSES for e in entries),
-        "entries": [EntryResponse.model_validate(e) for e in entries],
+        "entries": [_entry(e) for e in entries],
         "can_manage": may,
         "registration_url": svc.registration_url(inv) if svc.is_open(inv) else None,
         **extra,
@@ -390,6 +408,8 @@ async def _confirm_entry(db, meta, inv: Invitation, entry: InvitationEntry, *,
     visit.status = VisitStatus.confirmed
     visit.approval_status = None
     visit.host_notified_at = datetime.now(timezone.utc)  # no approval-result email
+    # The visitor's personal QR code (emailed after the confirm, _send_check_in_links).
+    svc.issue_checkin_token(visit)
     await db.flush()
     # The Janitor's PPE request goes once per invitation day (_ppe_for_days),
     # not once per visit.
@@ -416,7 +436,7 @@ async def _confirm_entry(db, meta, inv: Invitation, entry: InvitationEntry, *,
                 "answers": baked,
                 "computed_result": result.value,
                 # Entered by the invitation's contact on the registration form.
-                "filled_by": "invitation_contact",
+                "filled_by": health_crud.CONTACT_FILLED,
                 "invitation_entry_id": str(entry.id),
             },
             result=result, signature=None, safety_training_confirmed=False,
@@ -429,6 +449,8 @@ async def _confirm_entry(db, meta, inv: Invitation, entry: InvitationEntry, *,
             notes=(f"result={result.value}; answers entered by the contact "
                    f"{inv.contact_name} on the registration form (row {entry.id})"),
         )
+        # Only this visitor is stopped; the Host and Quality are told once.
+        await svc.tell_health_failed(db, visit=visit, decl=decl, actor=meta)
 
     before = svc.snapshot(entry)
     entry.status = EntryStatus.confirmed.value
@@ -522,15 +544,14 @@ async def confirm_list(invitation_id: uuid.UUID, request: Request, db: SessionDe
     await _require_active_zone(db, inv.access_area)
     health = await svc.health_questions_for(db, inv)
     before = svc.snapshot(inv)
-    days = set()
-    for entry in rows:
-        days.add((await _confirm_entry(db, meta, inv, entry, health=health)).visit_date)
-    await _ppe_for_days(db, meta, inv, days)
+    made = [(entry, await _confirm_entry(db, meta, inv, entry, health=health)) for entry in rows]
+    await _ppe_for_days(db, meta, inv, {v.visit_date for _, v in made})
+    links = await _send_check_in_links(db, inv, made)
     if inv.list_confirmed_at is None:
         inv.list_confirmed_at = datetime.now(timezone.utc)
     await db.flush()
     await _audit(db, meta, "invitation.confirm_list", inv, before=before,
-                 notes=f"{len(rows)} row(s) confirmed")
+                 notes=f"{len(rows)} row(s) confirmed; {links}")
     return await _detail(db, inv, may)
 
 
@@ -549,7 +570,29 @@ async def confirm_entry(invitation_id: uuid.UUID, entry_id: uuid.UUID, request: 
     await _require_active_zone(db, inv.access_area)
     visit = await _confirm_entry(db, meta, inv, entry, health=await svc.health_questions_for(db, inv))
     await _ppe_for_days(db, meta, inv, {visit.visit_date})
+    links = await _send_check_in_links(db, inv, [(entry, visit)])
+    await _audit(db, meta, "invitation.check_in_links", inv, notes=f"row {entry.id}: {links}")
     return await _detail(db, inv, may)
+
+
+async def _send_check_in_links(db, inv: Invitation, made) -> str:
+    """Email each newly confirmed visitor their personal QR code link
+    (copy to the Host); visitors without an email go to the contact in one
+    list. Returns what was sent, for the caller's audit row."""
+    rows = [{
+        "first_name": e.first_name, "last_name": e.last_name, "email": e.email,
+        "visit_date": v.visit_date, "url": svc.my_visit_url(v.checkin_token),
+    } for e, v in made]
+    host = (await db.execute(select(User).where(User.id == inv.host_id))).scalar_one_or_none()
+    sent, contact_sent = await notifications_svc.notify_visitor_check_in_links(
+        db, invitation=inv, host=host, rows=rows,
+    )
+    with_email = sum(1 for r in rows if r["email"])
+    notes = f"personal QR code links: {sent} of {with_email} visitor email(s) sent"
+    if with_email < len(rows):
+        notes += (f"; {len(rows) - with_email} visitor(s) without email listed to the contact"
+                  + ("" if contact_sent else " (email not sent)"))
+    return notes
 
 
 @router.post("/{invitation_id}/entries/{entry_id}/remove", response_model=InvitationResponse)
@@ -610,3 +653,38 @@ async def send_back(invitation_id: uuid.UUID, payload: SendBack, request: Reques
     await _audit(db, meta, "invitation.send_back", inv,
                  notes=f"note: {note}" + ("" if sent else " (email not sent: no SMTP)"))
     return await _detail(db, inv, may, email_sent=sent)
+
+
+# ── Group check-out ─────────────────────────────────────────────────────────-
+
+@router.post("/{invitation_id}/check-out-day", response_model=InvitationResponse)
+async def check_out_day(invitation_id: uuid.UUID, payload: GroupCheckOut, request: Request,
+                        db: SessionDep, user: CurrentUserPayload):
+    """Check out every visitor of this invitation who is checked in on
+    `visit_date`, each through the same check-out as POST /visits/{id}/check-out
+    (one audit row each). Says how many were checked out and how many of that
+    day's visitors were not on site. Works whatever the invitation's status:
+    a cancelled invitation keeps the visits of visitors already on site."""
+    meta = await load_request_meta(db, user, request)
+    inv, may = await _load_for(db, invitation_id, meta, manage=True)
+    await _lock_invitation(db, inv)
+    day_visits = list((await db.execute(
+        select(Visit).where(Visit.invitation_id == inv.id, Visit.visit_date == payload.visit_date)
+        .order_by(Visit.created_at, Visit.id).with_for_update().execution_options(populate_existing=True)
+    )).scalars().all())
+    on_site = [v for v in day_visits if v.status == VisitStatus.checked_in]
+    not_on_site = [v for v in day_visits if v.status not in (VisitStatus.checked_in, VisitStatus.cancelled)]
+    host_dept = await svc.host_department(db, inv.host_id)
+    # All or nothing: a visit the caller may not check out stops the group
+    # before anyone is checked out (visits of one invitation share its Host).
+    if any(not can_check_out(v, meta, host_dept) for v in on_site):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="Cannot check out a visit you do not host")
+    one = VisitCheckOut(badge_returned=payload.badge_returned, ppe_returned=payload.ppe_returned,
+                        notes=(payload.notes or "").strip() or None)
+    for v in on_site:
+        await check_out_visit_row(db, v, meta, host_dept, one)
+    await _audit(db, meta, "invitation.check_out_day", inv,
+                 notes=f"{payload.visit_date.isoformat()}: {len(on_site)} checked out; "
+                       f"{len(not_on_site)} not on site")
+    return await _detail(db, inv, may, checked_out=len(on_site), not_on_site=len(not_on_site))

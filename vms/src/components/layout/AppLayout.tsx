@@ -15,7 +15,7 @@ import { vmsRoutes } from '@/app/routes'
 // could re-seed a form from the server and wipe what was typed.
 const REFRESHABLE_ROUTES = [
   '/dashboard', '/tasks', '/', '/all', '/active', '/audit-log', '/reports', '/health-declarations',
-  '/invitations', '/invitations/:invitationId',
+  '/invitations', '/invitations/:invitationId', '/check-in/:token',
   '/visitor/:visitorId/compliance', '/:visitId',
 ]
 const tabRoutes = withTabRefresh(vmsRoutes, REFRESHABLE_ROUTES)

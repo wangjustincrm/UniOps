@@ -1,21 +1,22 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { QRCodeSVG } from 'qrcode.react'
-import { AlertCircle, ArrowLeft, Calendar, Link2, Users } from 'lucide-react'
+import { AlertCircle, ArrowLeft, Calendar, Link2, LogOut, Users } from 'lucide-react'
 import {
   Badge, Button, Card, CardContent, CardHeader, CardTitle, DetailBackButton, DetailHeader, DocAction, Input,
-  RowAction, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, docTabTitle, formatDateTime,
+  RowAction, Select, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, docTabTitle, formatDateTime,
   useConfirmDialog,
 } from '@uniops/shell'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import { NoteDialog } from '@/components/NoteDialog'
-import { AccessAreaBadge } from '@/components/StatusBadge'
+import { PersonalLink } from '@/components/PersonalLink'
+import { AccessAreaBadge, StatusBadge } from '@/components/StatusBadge'
 import { InvitationStatusBadge } from '@/components/InvitationStatusBadge'
 import { PURPOSES, visitorTypeLabel, zoneName } from '@/lib/visitOptions'
 import { formatDate } from '@/lib/utils'
 import { useAreaRules } from '@/services/api'
 import {
-  ENTRY_STATUS_LABEL, dateRange, useConfirmInvitationEntry, useConfirmInvitationList, useInvitation,
+  ENTRY_STATUS_LABEL, dateRange, useConfirmInvitationEntry, useConfirmInvitationList, useGroupCheckOut, useInvitation,
   useInvitationAction, useRemoveInvitationEntry, useSendBackInvitation, type EntryStatus, type InvitationEntry,
 } from '@/services/invitations'
 
@@ -44,6 +45,8 @@ export default function InvitationDetailPage() {
   const confirmEntry = useConfirmInvitationEntry(invitationId)
   const removeEntry = useRemoveInvitationEntry(invitationId)
   const sendBack = useSendBackInvitation(invitationId)
+  const groupCheckOut = useGroupCheckOut(invitationId)
+  const [checkOutDay, setCheckOutDay] = useState<string | null>(null)
   const dlg = useConfirmDialog()
   const [copied, setCopied] = useState(false)
   const [sendingBack, setSendingBack] = useState(false)
@@ -71,11 +74,15 @@ export default function InvitationDetailPage() {
   const entries = inv.entries ?? []
   const waiting = entries.filter((e) => e.status === 'submitted').length
   const onList = entries.filter((e) => e.status !== 'removed').length
+  // Days with visitors on site now (checked in): the group check-out works on one day.
+  const onSiteDays = [...new Set(entries.filter((e) => e.visit_status === 'checked_in').map((e) => e.visit_date))].sort()
+  const day = checkOutDay && onSiteDays.includes(checkOutDay) ? checkOutDay : onSiteDays[0]
+  const onSiteThatDay = entries.filter((e) => e.visit_status === 'checked_in' && e.visit_date === day).length
   // One request at a time on this page: a second click cannot start another.
   const busy = cancel.isPending || regenerate.isPending || resend.isPending || confirmList.isPending
-    || confirmEntry.isPending || removeEntry.isPending || sendBack.isPending
+    || confirmEntry.isPending || removeEntry.isPending || sendBack.isPending || groupCheckOut.isPending
   const actionError = cancel.error?.message ?? regenerate.error?.message ?? resend.error?.message
-    ?? confirmList.error?.message ?? confirmEntry.error?.message
+    ?? confirmList.error?.message ?? confirmEntry.error?.message ?? groupCheckOut.error?.message
 
   const onCancel = () => dlg.ask({
     title: 'Cancel invitation', tone: 'danger',
@@ -100,6 +107,12 @@ export default function InvitationDetailPage() {
     message: `Confirm ${waiting} visitor${waiting === 1 ? '' : 's'}? Each one gets a confirmed visit on their day, with no further approval. Visitors added later are marked Late and are confirmed one by one.`,
     confirmLabel: 'Confirm list', cancelLabel: 'Not yet',
     onConfirm: () => confirmList.mutate(),
+  })
+  const onGroupCheckOut = () => day && dlg.ask({
+    title: 'Check out group',
+    message: `Check out the ${onSiteThatDay} visitor${onSiteThatDay === 1 ? '' : 's'} of ${formatDate(day)} who ${onSiteThatDay === 1 ? 'is' : 'are'} on site? Each is checked out on their own (badge and PPE recorded as returned), as with Check out on the visit.`,
+    confirmLabel: 'Check out group', cancelLabel: 'Not yet',
+    onConfirm: () => groupCheckOut.mutate({ visit_date: day, badge_returned: true, ppe_returned: true }),
   })
   const copy = async () => {
     if (!url) return
@@ -150,6 +163,12 @@ export default function InvitationDetailPage() {
               {!!inv.visits_left && ` ${inv.visits_left} visit${inv.visits_left === 1 ? ' was' : 's were'} left as ${inv.visits_left === 1 ? 'it was' : 'they were'}: the visitor had already arrived or was marked no-show.`}
             </p>
           )}
+          {inv.checked_out != null && (
+            <p className="rounded-md border border-line bg-surface-subtle px-3 py-2 text-sm text-fg-secondary">
+              {inv.checked_out} visitor{inv.checked_out === 1 ? '' : 's'} checked out.
+              {` ${inv.not_on_site ?? 0} of that day's visitor${inv.not_on_site === 1 ? ' was' : 's were'} not on site.`}
+            </p>
+          )}
           {inv.email_sent === false && (
             <p className="rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-sm text-warning-fg">
               The email could not be sent (no mail server set up). Copy the link below and send it yourself.
@@ -196,6 +215,24 @@ export default function InvitationDetailPage() {
           </Card>
         </div>
 
+        {inv.can_manage && day && (
+          <Card inset className="mt-4">
+            <CardHeader><CardTitle icon={<LogOut className="h-4 w-4" />}>Check out group</CardTitle></CardHeader>
+            <CardContent className="flex flex-wrap items-center gap-3 py-3 text-sm">
+              {onSiteDays.length > 1 ? (
+                <Select value={day} onChange={(e) => setCheckOutDay(e.target.value)} aria-label="Day">
+                  {onSiteDays.map((d) => <option key={d} value={d}>{formatDate(d)}</option>)}
+                </Select>
+              ) : <span className="font-medium text-fg">{formatDate(day)}</span>}
+              <span className="text-fg-secondary">{onSiteThatDay} on site</span>
+              <Button size="sm" type="button" onClick={onGroupCheckOut} disabled={busy}
+                loading={groupCheckOut.isPending} icon={<LogOut className="h-4 w-4" />}>
+                Check out group
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+
         <Card inset className="mt-4 overflow-hidden">
           <CardHeader><CardTitle icon={<Users className="h-4 w-4" />}>Visitors entered ({onList})</CardTitle></CardHeader>
           <TableScroll scroll="x" bare>
@@ -222,6 +259,12 @@ export default function InvitationDetailPage() {
                       <Badge size="sm" variant={ENTRY_STATUS_VARIANT[e.status]}>{ENTRY_STATUS_LABEL[e.status]}</Badge>
                       {e.status === 'confirmed' && e.visit_id && (
                         <Link to={`/${e.visit_id}`} className="ml-2 text-xs text-primary-700 hover:underline">Open visit</Link>
+                      )}
+                      {e.status === 'confirmed' && e.visit_status && e.visit_status !== 'confirmed' && (
+                        <span className="ml-2"><StatusBadge status={e.visit_status} /></span>
+                      )}
+                      {e.status === 'confirmed' && e.my_visit_url && (
+                        <span className="ml-2"><PersonalLink url={e.my_visit_url} compact /></span>
                       )}
                       {e.status === 'removed' && e.removed_reason && (
                         <span className="ml-2 text-xs" title={e.removed_reason}>({e.removed_reason})</span>
