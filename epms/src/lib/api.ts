@@ -3,6 +3,7 @@
  *
  * Base URL: VITE_API_URL env var, falling back to /api/v1 (Vite proxy in dev).
  */
+import { detailText } from '@uniops/shell'
 import { useAuthStore } from '@/stores/auth.store'
 import { globalSignOut } from '@/lib/signOut'
 
@@ -70,6 +71,24 @@ export const VMS_URL = (import.meta.env.VITE_VMS_URL as string | undefined) || '
 export function vmsHandoffHref(path: string): string {
   const { token, refreshToken, user } = useAuthStore.getState()
   const base = `${VMS_URL}${path}`
+  if (!token || !user) return base
+  const session = encodeUtf8Base64(JSON.stringify({ token, refreshToken: refreshToken ?? '', user }))
+  return `${base}#__session=${session}`
+}
+
+/**
+ * Sales module FRONTEND origin. sales-api writes its problems into the shared
+ * `tasks` table (document_type 'sales'), so they reach this inbox — but EPMS
+ * has no page for them: they open the Sales page /inbox/<problem key>. Build
+ * arg VITE_SALES_URL (epms/Dockerfile ARG and ENV; docker-compose epms-frontend
+ * / epms-web).
+ */
+export const SALES_URL = (import.meta.env.VITE_SALES_URL as string | undefined) || 'http://localhost:5182'
+
+/** Full-page URL into the Sales frontend with the `#__session=` handoff (sales/src/main.tsx). */
+export function salesHandoffHref(path: string): string {
+  const { token, refreshToken, user } = useAuthStore.getState()
+  const base = `${SALES_URL}${path}`
   if (!token || !user) return base
   const session = encodeUtf8Base64(JSON.stringify({ token, refreshToken: refreshToken ?? '', user }))
   return `${base}#__session=${session}`
@@ -161,20 +180,8 @@ async function request<T>(
     let detail = res.statusText
     try {
       const err = await res.json()
-      if (typeof err.detail === 'string') {
-        detail = err.detail
-      } else if (Array.isArray(err.detail) && err.detail.length > 0) {
-        // FastAPI 422 validation error: detail is [{loc, msg, type}, ...]
-        detail = err.detail
-          .map((e: { msg?: string; loc?: string[] }) => {
-            const field = e.loc ? e.loc.slice(1).join('.') : ''
-            return field ? `${field}: ${e.msg ?? ''}` : (e.msg ?? '')
-          })
-          .filter(Boolean)
-          .join('; ')
-      } else if (err.message) {
-        detail = err.message
-      }
+      // A string, a FastAPI 422 list or an object with its own message.
+      detail = detailText(err.detail ?? (err.message ? { message: err.message } : undefined), detail)
     } catch { /* ignore parse error */ }
     // The HTTP status rides along so a caller can tell "you may not" (403)
     // from "it failed" — the same shape the finance-api client below uses.
@@ -287,7 +294,8 @@ export async function fetchAllPages<T>(
 async function serviceErrorDetail(res: Response, service: string): Promise<string> {
   try {
     const err = await res.json()
-    if (typeof err.detail === 'string' && err.detail) return err.detail
+    // A FastAPI 422 list read "budget-api: Unprocessable Entity" before (ISS-0420 B3).
+    return detailText(err.detail, `${service}: ${res.statusText}`)
   } catch { /* ignore */ }
   return `${service}: ${res.statusText}`
 }

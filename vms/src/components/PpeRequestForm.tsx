@@ -2,7 +2,8 @@
  *
  * The Host ticks "PPE needed"; the form expands with one size group per
  * visitor on the appointment (primary + companions). On submit the parent
- * serializes this into the VisitCreate payload's `ppe_requested.items[]`;
+ * serializes this into the VisitCreate payload's `ppe_requested.items[]`
+ * with `ppeItemsFor` (one item per visitor, as shown here);
  * when the visit clears approval the Janitor receives an email listing
  * each visitor's gear.
  *
@@ -10,10 +11,11 @@
  * person's selections stable when the companion list changes upstream.
  */
 import { useMemo } from 'react'
-import { Checkbox, Input, Select, Textarea } from '@uniops/shell'
+import { Checkbox, FormField, Input, Select, Textarea } from '@uniops/shell'
 import type {
   ClothingSize, FootwearKind, PpeItem, PpeRequest, ShoeSize, Visitor,
 } from '@/services/api'
+import { blankPpeItem, ppeItemsFor } from '@/lib/ppe'
 
 const CLOTHING_SIZES: ClothingSize[] = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'other']
 const SHOE_SIZES: ShoeSize[] = ['7', '8', '9', '10', '11', '12', '13', '14', 'other']
@@ -25,15 +27,6 @@ interface Props {
   onChange: (next: PpeRequest | null) => void
 }
 
-function blankItem(visitorId: string): PpeItem {
-  return {
-    visitor_id: visitorId,
-    clothing_size: 'M',
-    footwear: 'shoe_covers',
-    shoe_size: null,
-  }
-}
-
 export function PpeRequestForm({ visitors, value, onChange }: Props) {
   const enabled = value !== null
 
@@ -41,20 +34,14 @@ export function PpeRequestForm({ visitors, value, onChange }: Props) {
   // render — visitors can be added / removed upstream after the box was
   // ticked. `useMemo` keeps the array stable when nothing actually changed
   // so the inputs don't re-key.
-  const items = useMemo<PpeItem[]>(() => {
-    if (!value) return []
-    // Defensive: `value.items` should always be an array given how `toggle`
-    // and `updateItem` construct it, but a stale draft loaded from a
-    // pre-refactor session (or an HMR mid-render glitch) might be missing
-    // the field — fall back to `[]` so we re-seed cleanly per visitor.
-    const existing = value.items ?? []
-    const byVisitor = new Map(existing.map((it) => [it.visitor_id, it]))
-    return visitors.map((v) => byVisitor.get(v.id) ?? blankItem(v.id))
-  }, [value, visitors])
+  const items = useMemo<PpeItem[]>(
+    () => (value ? ppeItemsFor(value, visitors.map((v) => v.id)) : []),
+    [value, visitors],
+  )
 
   const toggle = (on: boolean) => {
     if (on) {
-      onChange({ items: visitors.map((v) => blankItem(v.id)), notes: null })
+      onChange({ items: visitors.map((v) => blankPpeItem(v.id)), notes: null })
     } else {
       onChange(null)
     }
@@ -109,7 +96,7 @@ export function PpeRequestForm({ visitors, value, onChange }: Props) {
             </p>
 
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              <Field label="Clothing size">
+              <FormField label="Clothing size">
                 <Select
                   value={item.clothing_size}
                   onChange={(e) => updateItem(v.id, {
@@ -124,10 +111,10 @@ export function PpeRequestForm({ visitors, value, onChange }: Props) {
                     <option key={s} value={s}>{s === 'other' ? 'Other' : s}</option>
                   ))}
                 </Select>
-              </Field>
+              </FormField>
 
               {item.clothing_size === 'other' && (
-                <Field label="Clothing size — describe">
+                <FormField label="Clothing size — describe">
                   <Input
                     type="text"
                     value={item.clothing_size_other ?? ''}
@@ -135,10 +122,10 @@ export function PpeRequestForm({ visitors, value, onChange }: Props) {
                     placeholder="e.g. EU 56 / 3XL coat"
                     className="block"
                   />
-                </Field>
+                </FormField>
               )}
 
-              <Field label="Footwear">
+              <FormField label="Footwear">
                 <Select
                   value={item.footwear}
                   onChange={(e) => updateItem(v.id, {
@@ -151,10 +138,10 @@ export function PpeRequestForm({ visitors, value, onChange }: Props) {
                   <option value="shoe_covers">Shoe covers</option>
                   <option value="shoes">Safety shoes</option>
                 </Select>
-              </Field>
+              </FormField>
 
               {item.footwear === 'shoes' && (
-                <Field label="Shoe size (US)">
+                <FormField label="Shoe size (US)">
                   <Select
                     value={item.shoe_size ?? ''}
                     onChange={(e) => updateItem(v.id, {
@@ -169,11 +156,11 @@ export function PpeRequestForm({ visitors, value, onChange }: Props) {
                       <option key={s} value={s}>{s === 'other' ? 'Other' : s}</option>
                     ))}
                   </Select>
-                </Field>
+                </FormField>
               )}
 
               {item.footwear === 'shoes' && item.shoe_size === 'other' && (
-                <Field label="Shoe size — describe">
+                <FormField label="Shoe size — describe">
                   <Input
                     type="text"
                     value={item.shoe_size_other ?? ''}
@@ -181,7 +168,7 @@ export function PpeRequestForm({ visitors, value, onChange }: Props) {
                     placeholder="e.g. EU 47"
                     className="block"
                   />
-                </Field>
+                </FormField>
               )}
             </div>
           </div>
@@ -189,7 +176,7 @@ export function PpeRequestForm({ visitors, value, onChange }: Props) {
       })}
 
       {enabled && value && visitors.length > 0 && (
-        <Field label="Notes (optional — applies to the whole group)">
+        <FormField label="Notes (optional — applies to the whole group)">
           <Textarea
             value={value.notes ?? ''}
             onChange={(e) => onChange({ ...value, notes: e.target.value })}
@@ -197,19 +184,9 @@ export function PpeRequestForm({ visitors, value, onChange }: Props) {
             placeholder="Anything else the Janitor should know…"
             className="block"
           />
-        </Field>
+        </FormField>
       )}
     </div>
   )
 }
 
-function Field({
-  label, children, className,
-}: { label: string; children: React.ReactNode; className?: string }) {
-  return (
-    <label className={'block text-xs ' + (className ?? '')}>
-      <span className="mb-0.5 block text-fg-secondary">{label}</span>
-      {children}
-    </label>
-  )
-}

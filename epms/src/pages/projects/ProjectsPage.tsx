@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import {
-  Search, Plus, Pencil, Trash2, X, Check, Filter, FolderKanban,
+  Search, Plus, Pencil, Ban, X, Check, Filter, FolderKanban,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -10,19 +10,23 @@ import { useProjects, useCreateProject, useUpdateProject } from '@/hooks/useProj
 import type { ApiProject, CreateProjectBody, UpdateProjectBody, ProjectStatus } from '@/services/projects'
 import { useAuthStore } from '@/stores/auth.store'
 import type { UserRole } from '@/types'
-import { Segmented, Select, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, type BadgeTone } from '@uniops/shell'
+import { Alert, errorText, Segmented, useConfirmDialog, Select, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, ClampText, type BadgeTone, currencyPrefix } from '@uniops/shell'
 
-const PROJECT_TH = 'px-4 py-3 text-left text-xs font-semibold text-fg-muted whitespace-nowrap'
+const PROJECT_TH = 'py-3 text-left text-xs font-semibold text-fg-muted whitespace-nowrap'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
+// Add / Edit: the same three roles epms-api projects.py PROJECT_WRITE_ROLES
+// accepts (ISS-0385, owner decision 11/12/2026).
 const ALLOWED_WRITE_ROLES: UserRole[] = [
   'procurement_officer',
   'procurement_manager',
   'system_admin',
 ]
 
-const ALLOWED_DELETE_ROLES: UserRole[] = ['procurement_manager', 'system_admin']
+// Cancel project: the roles that had the (never working) delete icon. A project
+// is never deleted; cancelling sets its status (EPMS 3.11, ISS-0411).
+const ALLOWED_CANCEL_ROLES: UserRole[] = ['procurement_manager', 'system_admin']
 
 const CURRENCIES = ['CAD', 'USD', 'EUR', 'GBP']
 
@@ -41,16 +45,21 @@ const DEPARTMENTS = [
 
 type StatusFilter = 'all' | ProjectStatus
 
+// EPMS 3.11: Active / Completed / On Hold / Cancelled. "closed" stays the stored
+// value of Completed so saved projects keep their status (ISS-0411, Cassie
+// 15/12/2026).
 const STATUS_LABELS: Record<ProjectStatus, string> = {
   active: 'Active',
   on_hold: 'On Hold',
-  closed: 'Closed',
+  closed: 'Completed',
+  cancelled: 'Cancelled',
 }
 
 const STATUS_TONE: Record<ProjectStatus, BadgeTone> = {
   active: 'success',
   on_hold: 'warning',
   closed: 'dark',
+  cancelled: 'danger',
 }
 
 // ─── Form types ───────────────────────────────────────────────────────────────
@@ -118,16 +127,27 @@ interface ProjectFormProps {
   onCancel: () => void
   title: string
   errors: Partial<Record<keyof ProjectFormData, string>>
+  /** Why the server refused the save; the form stays open with it (ISS-0385). */
+  saveError: string | null
+  saving: boolean
+  /** Procurement Manager / System Admin: may choose Cancelled or reopen a cancelled project (ISS-0411). */
+  canCancel: boolean
+  /** The saved status of the project being edited (none when adding). */
+  savedStatus?: ProjectStatus
+  /** Edit form: Project Code is read-only; an edit never sends it (ISS-0437, Cassie 16/12/2026). */
+  editing: boolean
 }
 
-function ProjectForm({ form, onChange, onSave, onCancel, title, errors }: ProjectFormProps) {
+function ProjectForm({ form, onChange, onSave, onCancel, title, errors, saveError, saving, canCancel, savedStatus, editing }: ProjectFormProps) {
+  // Others never see Cancelled, and a cancelled project's status stays as it is for them.
+  const statusLocked = !canCancel && savedStatus === 'cancelled'
   const set = (k: keyof ProjectFormData, v: string) => onChange({ ...form, [k]: v })
 
   return (
     <div className="rounded-xl border border-primary-200 bg-primary-50/60 p-5 mb-4">
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-sm font-semibold text-fg">{title}</h3>
-        <Button aria-label="Close" variant="subtle" size="icon-xs" onClick={onCancel}>
+        <Button type="button" aria-label="Close" variant="subtle" size="icon-xs" onClick={onCancel}>
           <X className="h-4 w-4" />
         </Button>
       </div>
@@ -141,6 +161,8 @@ function ProjectForm({ form, onChange, onSave, onCancel, title, errors }: Projec
           <Input
             error={!!errors.code}
             value={form.code}
+            disabled={editing}
+            title={editing ? 'The Project Code cannot be changed after the project is created.' : undefined}
             onChange={(e) => set('code', e.target.value)}
             placeholder="PROJ-2026-001"
           />
@@ -210,11 +232,14 @@ function ProjectForm({ form, onChange, onSave, onCancel, title, errors }: Projec
           <label className="text-xs font-medium text-fg-secondary">Status</label>
           <Select
             value={form.status}
+            disabled={statusLocked}
+            title={statusLocked ? 'Only a Procurement Manager or System Admin can reopen a cancelled project.' : undefined}
             onChange={(e) => set('status', e.target.value as ProjectStatus)}
           >
             <option value="active">Active</option>
             <option value="on_hold">On Hold</option>
-            <option value="closed">Closed</option>
+            <option value="closed">Completed</option>
+            {(canCancel || statusLocked) && <option value="cancelled">Cancelled</option>}
           </Select>
         </div>
 
@@ -224,12 +249,12 @@ function ProjectForm({ form, onChange, onSave, onCancel, title, errors }: Projec
             Budget <span className="text-danger-fg">*</span>
           </label>
           <div className="relative">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-fg-muted">$</span>
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-fg-muted">{currencyPrefix(form.currency).trim()}</span>
             <Input
               type="number"
               min="0"
               step="0.01"
-              error={!!errors.budget} className="pl-6"
+              error={!!errors.budget} className={currencyPrefix(form.currency).trim().length > 1 ? 'pl-10' : 'pl-6'}
               value={form.budget}
               onChange={(e) => set('budget', e.target.value)}
               placeholder="0.00"
@@ -284,11 +309,13 @@ function ProjectForm({ form, onChange, onSave, onCancel, title, errors }: Projec
         </div>
       </div>
 
-      <div className="mt-4 flex justify-end gap-2 border-t border-primary-200 pt-4">
-        <Button variant="secondary" size="sm" onClick={onCancel}>
+      {saveError && <Alert tone="danger" className="mt-4">{saveError}</Alert>}
+
+      <div data-assistant-clear className="mt-4 flex justify-end gap-2 border-t border-primary-200 pt-4">
+        <Button type="button" variant="secondary" size="sm" onClick={onCancel}>
           Cancel
         </Button>
-        <Button size="sm" onClick={onSave}>
+        <Button type="button" size="sm" onClick={onSave} disabled={saving}>
           <Check className="h-3.5 w-3.5" />
           Save Project
         </Button>
@@ -306,20 +333,22 @@ export default function ProjectsPage() {
   const { user } = useAuthStore()
 
   const canWrite = user ? ALLOWED_WRITE_ROLES.includes(user.role) : false
-  const canDelete = user ? ALLOWED_DELETE_ROLES.includes(user.role) : false
+  const canCancel = user ? ALLOWED_CANCEL_ROLES.includes(user.role) : false
+  const confirmDlg = useConfirmDialog()
 
   const [search, setSearch] = useState('')
   const [statusTab, setStatusTab] = useState<StatusFilter>('all')
   const [mode, setMode] = useState<'none' | 'add' | { edit: string }>('none')
   const [formData, setFormData] = useState<ProjectFormData>(BLANK_FORM)
   const [formErrors, setFormErrors] = useState<Partial<Record<keyof ProjectFormData, string>>>({})
-  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
 
   // ── Stats ───────────────────────────────────────────────────────────────────
   const totalProjects = projects.length
   const activeProjects = projects.filter((p) => p.status === 'active').length
   const onHoldProjects = projects.filter((p) => p.status === 'on_hold').length
   const closedProjects = projects.filter((p) => p.status === 'closed').length
+  const cancelledProjects = projects.filter((p) => p.status === 'cancelled').length
 
   // ── Filtering ───────────────────────────────────────────────────────────────
   const filtered = projects.filter((p) => {
@@ -367,19 +396,26 @@ export default function ProjectsPage() {
   const openAdd = () => {
     setFormData({ ...BLANK_FORM, code: nextProjectCode(projects) })
     setFormErrors({})
+    setSaveError(null)
     setMode('add')
-    setDeleteConfirm(null)
   }
 
   const openEdit = (project: ApiProject) => {
     setFormData(projectToForm(project))
     setFormErrors({})
+    setSaveError(null)
     setMode({ edit: project.id })
-    setDeleteConfirm(null)
+  }
+
+  // Closes only once the server saved it; a refusal stays in the form (ISS-0385).
+  const saveCallbacks = {
+    onSuccess: () => setMode('none'),
+    onError: (err: unknown) => setSaveError(errorText(err, 'The project could not be saved.')),
   }
 
   const handleSave = () => {
     if (!validate(formData)) return
+    setSaveError(null)
     if (mode === 'add') {
       const body: CreateProjectBody = {
         code: formData.code.trim(),
@@ -393,7 +429,7 @@ export default function ProjectsPage() {
         owner_dept: formData.ownerDept.trim() || undefined,
         manager_name: formData.managerName.trim() || undefined,
       }
-      createProject.mutate(body)
+      createProject.mutate(body, saveCallbacks)
     } else if (typeof mode === 'object' && 'edit' in mode) {
       const body: UpdateProjectBody = {
         name: formData.name.trim(),
@@ -406,16 +442,16 @@ export default function ProjectsPage() {
         owner_dept: formData.ownerDept.trim() || undefined,
         manager_name: formData.managerName.trim() || undefined,
       }
-      updateProject.mutate({ id: mode.edit, body })
+      updateProject.mutate({ id: mode.edit, body }, saveCallbacks)
     }
-    setMode('none')
   }
 
   const STATUS_TABS: { key: StatusFilter; label: string; count: number }[] = [
     { key: 'all', label: 'All', count: totalProjects },
     { key: 'active', label: 'Active', count: activeProjects },
     { key: 'on_hold', label: 'On Hold', count: onHoldProjects },
-    { key: 'closed', label: 'Closed', count: closedProjects },
+    { key: 'closed', label: 'Completed', count: closedProjects },
+    { key: 'cancelled', label: 'Cancelled', count: cancelledProjects },
   ]
 
   return (
@@ -437,7 +473,7 @@ export default function ProjectsPage() {
       </div>
 
       {/* Stats bar */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         <div className="rounded-xl bg-surface shadow-sm px-4 py-3">
           <p className="text-xs text-fg-muted font-medium">Total</p>
           <p className="mt-1 text-2xl font-semibold text-fg">{totalProjects}</p>
@@ -451,8 +487,12 @@ export default function ProjectsPage() {
           <p className="mt-1 text-2xl font-semibold text-warning-fg">{onHoldProjects}</p>
         </div>
         <div className="rounded-xl bg-surface shadow-sm px-4 py-3">
-          <p className="text-xs text-fg-muted font-medium">Closed</p>
+          <p className="text-xs text-fg-muted font-medium">Completed</p>
           <p className="mt-1 text-2xl font-semibold text-fg-muted">{closedProjects}</p>
+        </div>
+        <div className="rounded-xl bg-surface shadow-sm px-4 py-3">
+          <p className="text-xs text-fg-muted font-medium">Cancelled</p>
+          <p className="mt-1 text-2xl font-semibold text-danger-fg">{cancelledProjects}</p>
         </div>
       </div>
 
@@ -493,16 +533,22 @@ export default function ProjectsPage() {
           errors={formErrors}
           onChange={setFormData}
           onSave={handleSave}
+          saveError={saveError}
+          saving={createProject.isPending || updateProject.isPending}
+          canCancel={canCancel}
+          editing={mode !== 'add'}
+          savedStatus={typeof mode === 'object' ? projects.find((p) => p.id === mode.edit)?.status : undefined}
           onCancel={() => setMode('none')}
         />
       )}
 
       {/* Table */}
       <div className="rounded-xl bg-surface shadow-sm overflow-hidden">
+        {/* ISS-0322: scrolls sideways only on a narrow window; the actions stay pinned */}
         <div className="overflow-x-auto">
-          <Table>
+          <Table fit>
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className={PROJECT_TH} />
                 <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className={PROJECT_TH} />
                 <SortTh label="Department" sortKey="owner_dept" sort={sort} onSort={onSort} className={PROJECT_TH} />
@@ -511,7 +557,7 @@ export default function ProjectsPage() {
                 <SortTh label="Start" sortKey="start_date" sort={sort} onSort={onSort} className={PROJECT_TH} />
                 <SortTh label="End" sortKey="end_date" sort={sort} onSort={onSort} className={PROJECT_TH} />
                 <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className={PROJECT_TH} />
-                {canWrite && <Th className={PROJECT_TH} />}
+                {canWrite && <Th pin="end" className={PROJECT_TH} />}
               </Tr>
             </THead>
             <TBody>
@@ -532,9 +578,9 @@ export default function ProjectsPage() {
                 <Tr
                   key={project.id}
                   className={cn(
-                    'border-b border-line-subtle hover:bg-primary-50/40 transition-colors',
+                    'group border-b border-line-subtle hover:bg-primary-50/40 transition-colors',
                     i % 2 === 1 ? 'bg-surface-subtle/60' : 'bg-surface',
-                    project.status === 'closed' && 'opacity-60'
+                    (project.status === 'closed' || project.status === 'cancelled') && 'opacity-60'
                   )}
                 >
                   {/* Code */}
@@ -545,10 +591,10 @@ export default function ProjectsPage() {
                   </Td>
 
                   {/* Name */}
-                  <Td className="text-fg font-medium max-w-52">
-                    <p className="truncate">{project.name}</p>
+                  <Td className="text-fg font-medium">
+                    <ClampText className="min-w-40 max-w-56">{project.name}</ClampText>
                     {project.description && (
-                      <p className="text-xs text-fg-muted truncate">{project.description}</p>
+                      <p className="max-w-56 text-xs text-fg-muted truncate" title={project.description ?? undefined}>{project.description}</p>
                     )}
                   </Td>
 
@@ -586,53 +632,33 @@ export default function ProjectsPage() {
 
                   {/* Actions */}
                   {canWrite && (
-                    <Td>
+                    <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle', 'group-hover:bg-primary-50')}>
                       <div className="flex items-center justify-end gap-1">
-                        {deleteConfirm === project.id ? (
-                          <>
-                            <Button aria-label="Confirm delete" variant="subtle" size="icon-xs"
-                              onClick={() => {
-                                // No delete endpoint on backend — dismiss confirmation
-                                setDeleteConfirm(null)
-                              }}
-                              className="text-danger-fg hover:bg-danger-soft"
-                              title="Confirm delete"
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button aria-label="Cancel" variant="subtle" size="icon-xs"
-                              onClick={() => setDeleteConfirm(null)}
-                             
-                              title="Cancel"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </Button>
-                          </>
-                        ) : (
-                          <>
-                            <Button aria-label="Edit project" variant="subtle" size="icon-xs"
-                              onClick={() => {
-                                openEdit(project)
-                                setDeleteConfirm(null)
-                              }}
-                             
-                              title="Edit project"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </Button>
-                            {canDelete && (
-                              <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"
-                                onClick={() => {
-                                  setDeleteConfirm(project.id)
-                                  setMode('none')
-                                }}
-                               
-                                title="Delete project"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </Button>
-                            )}
-                          </>
+                        <Button aria-label="Edit project" variant="subtle" size="icon-xs"
+                          onClick={() => openEdit(project)}
+                          title="Edit project"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                        {canCancel && project.status !== 'cancelled' && (
+                          <Button variant="danger-ghost" size="icon-xs" aria-label="Cancel project"
+                            onClick={() => {
+                              setMode('none')
+                              confirmDlg.ask({
+                                title: 'Cancel project',
+                                subtitle: project.code,
+                                message: `Cancel project ${project.code} ${project.name}? Its status becomes Cancelled. The project is kept, and documents that use it are not changed.`,
+                                confirmLabel: 'Cancel project',
+                                cancelLabel: 'Back',
+                                tone: 'danger',
+                                onConfirm: () => updateProject.mutateAsync({ id: project.id, body: { status: 'cancelled' } }),
+                                failureFallback: 'The project could not be cancelled.',
+                              })
+                            }}
+                            title="Cancel project"
+                          >
+                            <Ban className="h-3.5 w-3.5" />
+                          </Button>
                         )}
                       </div>
                     </Td>
@@ -646,6 +672,7 @@ export default function ProjectsPage() {
           Showing {filtered.length} of {projects.length} projects
         </div>
       </div>
+      {confirmDlg.dialog}
     </div>
   )
 }

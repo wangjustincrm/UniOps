@@ -20,7 +20,9 @@ export type InvoiceStatus =
   | 'exception'
   | 'match_review'
   | 'approved'
+  | 'partially_paid'
   | 'paid'
+  | 'cancelled'
 
 // Task 8: one claimed receipt as returned on InvoiceResponse.claimed_receipts
 // (Task 5, backend-only until now) — mirrors ClaimedReceipt in

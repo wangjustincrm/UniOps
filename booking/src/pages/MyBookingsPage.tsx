@@ -18,12 +18,11 @@ import {
   CalendarDays,
   Users,
   Repeat,
-  Loader2,
   AlertCircle,
   Pencil,
   X as XIcon,
 } from 'lucide-react'
-import { Button, Modal, Pagination, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, type Sort, useSort, Badge, type BadgeTone, Card } from '@uniops/shell'
+import { Button, LoadingState, Modal, Pagination, SortTh, TableMessage, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, type Sort, useSort, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { formatDate, formatTime } from '@/lib/utils'
 import { useMyBookingsPaged, useCancelBooking } from '@/services/api'
 import type { BookingOut } from '@/lib/types'
@@ -87,10 +86,35 @@ function CancelDialog({ booking, onConfirm, onClose, isPending }: CancelDialogPr
       onClose={onClose}
       busy={isPending}
       title="Cancel booking"
-      // Closes by Keep / the close button only, as before.
-      closeOnEscape={false}
+      // Closes by Keep, the close button or Escape (= Keep).
       size="full"
       className="max-w-sm"
+      footer={<>
+        <Button variant="secondary" size="sm"
+          type="button"
+          onClick={onClose}
+          disabled={isPending}
+        >
+          Keep
+        </Button>
+        {isSeries && (
+          <Button variant="danger-outline" size="sm"
+            type="button"
+            onClick={() => onConfirm(false)}
+            disabled={isPending}
+          >
+            This occurrence
+          </Button>
+        )}
+        <Button variant="danger" size="sm"
+          type="button"
+          onClick={() => onConfirm(isSeries)}
+          disabled={isPending}
+          loading={isPending}
+        >
+          {isSeries ? 'Cancel series' : 'Cancel booking'}
+        </Button>
+      </>}
     >
       <div className="space-y-4">
         <p className="text-sm text-fg-secondary">
@@ -98,35 +122,6 @@ function CancelDialog({ booking, onConfirm, onClose, isPending }: CancelDialogPr
             ? `"${booking.title}" is part of a recurring series. Cancel only this occurrence, or the whole series? Cancelling the series keeps past and in-progress occurrences.`
             : `Are you sure you want to cancel "${booking.title}"? This cannot be undone.`}
         </p>
-        <div className="flex justify-end gap-2 pt-1">
-          <Button variant="secondary" size="sm"
-            type="button"
-            onClick={onClose}
-            disabled={isPending}
-           
-          >
-            Keep
-          </Button>
-          {isSeries && (
-            <Button variant="danger-outline" size="sm"
-              type="button"
-              onClick={() => onConfirm(false)}
-              disabled={isPending}
-             
-            >
-              This occurrence
-            </Button>
-          )}
-          <Button variant="danger" size="sm"
-            type="button"
-            onClick={() => onConfirm(isSeries)}
-            disabled={isPending}
-           
-          >
-            {isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {isSeries ? 'Cancel series' : 'Cancel booking'}
-          </Button>
-        </div>
       </div>
     </Modal>
   )
@@ -145,11 +140,11 @@ function BookingRow({ booking, showActions, onEdit, onCancel }: RowProps) {
   const isSeries = !!booking.series_id
 
   return (
-    <Tr className="hover:bg-surface-subtle transition-colors">
+    <Tr className="group hover:bg-surface-subtle transition-colors">
       {/* Title + series icon */}
       <Td className="text-sm">
         <div className="flex items-center gap-1.5">
-          <span className="font-medium text-fg">{booking.title}</span>
+          <ClampText className="font-medium text-fg">{booking.title}</ClampText>
           {isSeries && (
             <span title={booking.rrule ?? 'Recurring meeting'}>
               <Repeat className="h-3.5 w-3.5 text-fg-muted shrink-0" />
@@ -159,8 +154,10 @@ function BookingRow({ booking, showActions, onEdit, onCancel }: RowProps) {
       </Td>
       {/* Room */}
       <Td className="text-sm text-fg-secondary">
-        <span className="font-medium">{booking.room_name}</span>
-        <span className="ml-1 text-xs text-fg-muted">({booking.room_code})</span>
+        <ClampText title={`${booking.room_name} (${booking.room_code})`}>
+          <span className="font-medium">{booking.room_name}</span>
+          <span className="ml-1 text-xs text-fg-muted">({booking.room_code})</span>
+        </ClampText>
       </Td>
       {/* Date + time */}
       <Td className="text-sm text-fg-secondary whitespace-nowrap">
@@ -187,9 +184,9 @@ function BookingRow({ booking, showActions, onEdit, onCancel }: RowProps) {
         </div>
       </Td>
       {/* Actions */}
-      <Td>
+      <Td pin="end" className="group-hover:bg-surface-subtle">
         {showActions && (
-          <div className="flex items-center gap-1.5">
+          <TableActions align="end" className="gap-1.5">
             {/* Edit — enabled for all bookings including series members (series mode handled in edit page) */}
             <Button variant="outline" size="xs"
               type="button"
@@ -209,20 +206,8 @@ function BookingRow({ booking, showActions, onEdit, onCancel }: RowProps) {
               <XIcon className="h-3 w-3" />
               Cancel
             </Button>
-          </div>
+          </TableActions>
         )}
-      </Td>
-    </Tr>
-  )
-}
-
-// ── Empty state ───────────────────────────────────────────────────────────────
-
-function EmptyState({ message }: { message: string }) {
-  return (
-    <Tr>
-      <Td align="center" colSpan={6} className="text-sm text-fg-muted">
-        {message}
       </Td>
     </Tr>
   )
@@ -307,7 +292,8 @@ export default function MyBookingsPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 space-y-4">
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+      <div className="max-w-5xl space-y-4">
         {/* Header */}
         <h1 className="text-2xl font-semibold text-fg">My Bookings</h1>
 
@@ -351,10 +337,7 @@ export default function MyBookingsPage() {
 
         {/* Content */}
         {isLoading && (
-          <div className="flex items-center justify-center py-16 text-sm text-fg-muted">
-            <Loader2 className="h-5 w-5 animate-spin mr-2" />
-            Loading bookings…
-          </div>
+          <LoadingState label="Loading bookings…" />
         )}
 
         {!isLoading && error && (
@@ -365,27 +348,26 @@ export default function MyBookingsPage() {
         )}
 
         {!isLoading && !error && (
-          <Card className="overflow-x-auto">
-            <Table className="text-left">
+          <Card className="overflow-hidden">
+            <TableScroll scroll="x" bare>
+            <Table fit className="text-left">
               <THead>
                 <Tr>
-                  <SortTh label="Title" sortKey="title" sort={sort} onSort={onSort} className="px-4 py-3 text-xs font-semibold text-fg-muted" />
-                  <SortTh label="Room" sortKey="room" sort={sort} onSort={onSort} className="px-4 py-3 text-xs font-semibold text-fg-muted" />
-                  <SortTh label="Date / Time" sortKey="starts_at" sort={sort} onSort={onSort} className="px-4 py-3 text-xs font-semibold text-fg-muted" />
-                  <SortTh label="Attendees" sortKey="attendees" sort={sort} onSort={onSort} className="px-4 py-3 text-xs font-semibold text-fg-muted" />
-                  <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-4 py-3 text-xs font-semibold text-fg-muted" />
-                  <Th>Actions</Th>
+                  <SortTh label="Title" sortKey="title" sort={sort} onSort={onSort} className="py-3 text-xs font-semibold text-fg-muted" />
+                  <SortTh label="Room" sortKey="room" sort={sort} onSort={onSort} className="py-3 text-xs font-semibold text-fg-muted" />
+                  <SortTh label="Date / Time" sortKey="starts_at" sort={sort} onSort={onSort} className="py-3 text-xs font-semibold text-fg-muted" />
+                  <SortTh label="Attendees" sortKey="attendees" sort={sort} onSort={onSort} className="py-3 text-xs font-semibold text-fg-muted" />
+                  <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="py-3 text-xs font-semibold text-fg-muted" />
+                  <Th align="right" pin="end">Actions</Th>
                 </Tr>
               </THead>
               <TBody>
                 {displayed.length === 0 ? (
-                  <EmptyState
-                    message={
-                      activeTab === 'upcoming'
-                        ? 'No upcoming bookings. Book a room to get started.'
-                        : 'No past bookings.'
-                    }
-                  />
+                  <TableMessage colSpan={6}>
+                    {activeTab === 'upcoming'
+                      ? 'No upcoming bookings. Book a room to get started.'
+                      : 'No past bookings.'}
+                  </TableMessage>
                 ) : (
                   displayed.map((b) => (
                     <BookingRow
@@ -399,6 +381,7 @@ export default function MyBookingsPage() {
                 )}
               </TBody>
             </Table>
+            </TableScroll>
             {total > 0 && (
               <Pagination
                 page={page} pageSize={pageSize} total={total}
@@ -408,6 +391,7 @@ export default function MyBookingsPage() {
             )}
           </Card>
         )}
+      </div>
       </div>
 
       {/* Cancel dialog */}

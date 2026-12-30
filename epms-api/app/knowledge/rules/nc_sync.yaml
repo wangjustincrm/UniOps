@@ -37,10 +37,15 @@ rules:
       pending in NC and NC stopped listing it — the PO already mirrored is
       then cancelled and tagged [NC Pending Withdrawn]; (4) its number
       collided with an existing EPMS PO, so it was given a suffix such as -2
-      (see nc_number_suffix).
-    enforced_in: "epms-api app/services/nc_purchase_sync/transform.py (vendor_gaps), error_tasks.py VENDOR_TASK, service.py clamp_watermark_for_skipped, writer.py reconcile_pending _WITHDRAWN_TAG"
+      (see nc_number_suffix); (5) it was approved in NC and then deleted
+      there — the PO in EPMS is tagged [NC Deleted] and cancelled on the
+      next sync (if an invoice or a live payment application points at it,
+      it is tagged but not cancelled).
+    enforced_in: "epms-api app/services/nc_purchase_sync/transform.py (vendor_gaps), error_tasks.py VENDOR_TASK, service.py clamp_watermark_for_skipped, writer.py reconcile_pending _WITHDRAWN_TAG, writer.py reconcile_deleted _DELETED_TAG (reader.py _LIVE_PKS_SQL)"
     provenance: pinned
     test:
+      - "tests/test_nc_purchase_writer.py::test_a_po_nc_deleted_is_tagged_and_cancelled"
+      - "tests/test_nc_purchase_writer.py::test_a_deleted_po_with_an_invoice_is_tagged_but_not_cancelled"
       - "tests/test_nc_purchase_error_tasks.py::test_vendor_gap_raises_an_admin_task_naming_the_supplier"
       - "tests/test_nc_purchase_error_tasks.py::test_task_closes_once_the_order_reaches_epms"
       - "tests/test_rule_registry.py::test_withdrawn_pending_orders_are_tagged"
@@ -64,14 +69,52 @@ rules:
       - 有发票之后 NC 还会更新这张 PO 吗？
       - does NC still update a PO once it has an invoice
     answer: >
-      No. Once an invoice is recorded against a PO mirrored from NC, the
-      sync stops rewriting it — its header, lines and receipts stay as they
-      are, and changes made in NC after that do not come through.
-    enforced_in: "epms-api app/services/nc_purchase_sync/writer.py _po_consumed / upsert (skipped_consumed)"
+      Partly. Once an invoice is recorded against a PO mirrored from NC,
+      the sync stops rewriting its header, its lines' price and quantity
+      and the goods receipts already mirrored — changes NC makes to those
+      afterwards do not come through, except that a receipt whose arrival is
+      deleted in NC is cancelled (see receipt_deleted_in_nc). A new arrival booked in NC after
+      the invoice still comes over as a new goods receipt on the next sync:
+      the received quantity on the PO lines is recounted from the receipts,
+      and the receipt is linked to the invoices already matched to the PO.
+      A receipt cannot be recorded by hand for an order mirrored from NC —
+      all its goods receipts come from NC. If such a PO still carries an
+      older hand-made receipt for the same order line, the NC arrival is
+      held (it may be the same delivery) and a Resolve NC Sync Error task
+      goes to the System Admins; it is mirrored once that receipt is
+      cancelled or deleted.
+    enforced_in: "epms-api app/services/nc_purchase_sync/writer.py _po_consumed / upsert (skipped_consumed, locked_po_by_ncpk) / _sync_locked_po_receipts / _hand_made_receipts_on; error_tasks.py held_arrival_key; service.py settle_refetch_requests (arrivals_synced); app/api/v1/gr.py _refuse_nc_mirror"
     provenance: pinned
     test:
       - "tests/test_nc_purchase_writer.py::test_upsert_skips_consumed_po"
       - "tests/test_nc_purchase_writer.py::test_full_reload_preserves_invoice_linked_po"
+      - "tests/test_nc_purchase_writer.py::test_new_arrival_reaches_an_invoiced_po"
+      - "tests/test_nc_purchase_writer.py::test_receipts_already_on_an_invoiced_po_are_left_alone"
+      - "tests/test_nc_purchase_writer.py::test_new_arrival_is_linked_to_the_matched_invoice"
+      - "tests/test_nc_purchase_writer.py::test_arrival_is_held_while_a_hand_made_receipt_covers_the_same_line"
+  - id: receipt_deleted_in_nc
+    asked_as:
+      - NC 里删掉的到货单，EPMS 会怎么处理？
+      - 为什么这张收货单显示 Cancelled，备注是 NC Deleted？
+      - what happens to a goods receipt when its arrival is deleted in NC
+    answer: >
+      On the next sync the goods receipt in EPMS is set to Cancelled and
+      tagged [NC Deleted]; it is not removed. The received quantity on the PO
+      lines is recounted without it, and it is taken off the invoices matched
+      to it — the invoice's match, status and amounts, and any payment
+      application, stay as they are. This also applies to a PO that already
+      has an invoice. If the invoice is already in payment it keeps the
+      receipt as history, and a Resolve NC Sync Error task goes to the System
+      Admins; the same task is raised when the PO is left with nothing
+      received while a payment application is open on it. If the goods did
+      arrive, the arrival has to be booked again in NC.
+    enforced_in: "epms-api app/services/nc_purchase_sync/reader.py _LIVE_ARRIVAL_PKS_SQL; writer.py reconcile_deleted_arrivals; error_tasks.py deleted_arrival_key"
+    provenance: pinned
+    test:
+      - "tests/test_nc_purchase_writer.py::test_a_deleted_arrival_is_cancelled_and_no_longer_counted"
+      - "tests/test_nc_purchase_writer.py::test_a_deleted_arrival_comes_off_a_matched_invoice"
+      - "tests/test_nc_purchase_writer.py::test_an_invoice_in_payment_keeps_its_receipt_and_is_reported"
+      - "tests/test_nc_purchase_writer.py::test_a_po_left_with_nothing_received"
   - id: who_raises_pas_for_nc_orders
     asked_as:
       - NC 导入的 PO 由谁来建付款申请？
@@ -89,9 +132,9 @@ rules:
       - Milk / NC 状态是什么意思？
       - what does nc_milk mean
     answer: >
-      nc_milk — {nc_milk}. nc_pending — {nc_pending}. A milk order cannot
-      take a goods receipt in EPMS (its receipts are booked in NC and
-      mirrored here as GRs), but it is offered for invoice matching and its
+      nc_milk — {nc_milk}. nc_pending — {nc_pending}. A milk order — like
+      every order mirrored from NC — cannot take a goods receipt in EPMS
+      (its receipts are booked in NC and mirrored here as GRs), but it is offered for invoice matching and its
       PO page offers Create PA, so milk invoices are matched and paid in
       UniOps like any open NC order; it can be signed off. An nc_pending
       order is not offered for matching until NC approves it.
@@ -111,12 +154,13 @@ verdicts:
     rule: milk_and_nc_statuses
     asks:
       - [milk / nc, milk/nc, nc_milk, nc milk, milk, 奶单, 奶类订单, nc pending, nc_pending, nc pending approval]
-      - [意思, 是什么, 什么状态, 代表, 表示, 指什么, 含义, mean, means, meaning, what is, what's, stand for]
+      - [意思, 是什么, 什么状态, 代表, 表示, 指什么, 含义, mean, means, meaning, what is, what's, stand for,
+         stands for, definition, define, explain, what does]
     unless: [价格, 单价, price, 成本, cost, 多少, how much, how many, mrp, 库存, stock,
              # "milk 订单是什么状态的有几张", "What is the status of milk orders this week?"
              # ask for data (round 2 fix, 2026-11-11).
              几张, 几个, 几笔, 有几, 哪些, 哪几, 本周, 这周, 上周, 本月, status of, this week, last week,
-             which, list]
+             which, list, show me, this month, last month, total, 合计, 总额]
     says:
       en: >
         Milk / NC (nc_milk) is a milk order mirrored from NC — raw milk and
@@ -131,6 +175,13 @@ verdicts:
         再镜像成 EPMS 的收货单，所以在 EPMS 里不能建收货单；但它的发票可以在 EPMS 匹配，也可以建付款申请付款，
         和其他已开出的 NC 订单一样。NC Pending Approval（nc_pending）是还没在 NC 审批通过的订单：
         在 NC 批准前不能收货、不能匹配发票、也不能付款。
+    drops:
+      - '(?:没有|找不到|不清楚|不知道).{0,14}(?:定义|说明|资料|信息|含义)'
+      - '^(?!.*(?:nc.?pending|待\s*NC|NC\s*审批|批准前)).*(?:milk|奶).{0,24}(?:不能|不可以|无法).{0,10}(?:匹配|付款)'
+      - '^(?!.*(?:批准(?:后|之后|前|才)|审批通过后|不)).*nc.?pending.{0,30}(?:可以|能).{0,8}(?:收货|匹配|付款)'
+      - '\b(?:no|not have a?|don.t have a?)\b.{0,12}\b(?:definition|information)\b'
+      - '^(?!.*(?:nc.?pending|until|approved in NC)).*\bmilk\b.{0,40}\b(?:cannot|can.?t|not)\b.{0,12}\b(?:be )?(?:matched|paid)'
+      - '^(?!.*(?:until|once|after|\bnot\b|cannot|n.t\b)).*\bnc.?pending\b.{0,40}\bcan be (?:received|matched|paid)'
     test:
       - "tests/test_rule_registry.py::test_milk_orders_take_no_receipts_but_are_matched_and_paid"
       - "tests/test_assistant_asst2_d.py::test_nc_pending_is_not_received_matched_or_paid"

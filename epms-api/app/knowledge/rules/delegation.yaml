@@ -53,14 +53,17 @@ verdicts:
     asks:
       - [休假, 请假, 度假, 出差, 不在, 外出, 离开, 病假, on leave, vacation, holiday, away,
          absence cover, 代理, 代批, 委托, delegation, delegate, cover for me, approve for me,
-         approve on my behalf, stand in, stand-in]
-      - [怎么, 如何, 怎样, 在哪, 哪里, 哪儿, 设置, 设定, 安排, how, where, set up, setup]
+         approve on my behalf, stand in, stand-in, on holiday, out of office, absent, absence, leave of absence,
+         sick, time off, day off, off work, i'm off, business trip, travelling, traveling, unavailable,
+         cover my approvals, approve in my place, act for me, substitute, deputy, delegations, delegating]
+      - [怎么, 如何, 怎样, 在哪, 哪里, 哪儿, 设置, 设定, 安排, how, where, set up, setup, arrange, assign,
+         configure, let, get someone, have someone, ask someone, have a colleague, get a colleague]
       # About approving: "PO 不在列表里怎么办？", "为什么我的发票不在 PA 里，怎么加？"
       # have "不在" and "怎么" and are not about delegation (round 2 fix, 2026-11-11).
       - [审批, 批, 代理, 委托, absence cover, delegation, delegate, approve, approval, approver,
-         approvals, cover for me, stand in, stand-in]
+         approvals, cover for me, stand in, stand-in, approving]
     unless: [收货, 确认收货, 第三, 再委托, 转委托, backup, 备份, 哪些任务, 什么任务, which tasks,
-             receipt, 签字, sign-off]
+             receipt, 签字, sign-off, how many, list, show me, how long, vendor, vendors, 多少, 几个, 哪些单]
     says:
       en: >
         A System Admin sets it up, in Portal — not in EPMS, which has no such
@@ -71,6 +74,13 @@ verdicts:
         由系统管理员（System Admin）在 Portal 里设置，不在 EPMS 里（EPMS 的菜单没有这个页面）：
         Portal → Admin → "More admin pages" → Approval Delegation（系统管理员在 Portal 左侧栏
         ADMIN 下也能找到），选被代理的人、代理人和起止日期。
+    drops:
+      - '^(?!.*(?:不在|没有|不是|并非|不能在|无)).*EPMS.{0,24}(?:左侧|侧边栏|菜单|Admin|管理员?).{0,30}(?:代理|委托|Delegation|Absence Cover|设置)'
+      - '^(?!.*(?:不能|无法|不可以|不行|不了|没法|无权|没有权限)).*(?:你|您)(?:可以|能)?自己.{0,6}(?:设置|创建|添加|指定).{0,6}(?:代理|委托|Delegation)?'
+      - '^(?!.*(?:没有|不再|取消|不存在|停用)).*Absence Cover.{0,12}(?:页面|里设置|中设置|菜单)'
+      - '^(?!.*(?:\bnot?\b|n.t\b|never|rather than|不在|没有|不是)).*\bEPMS\b.{0,24}\b(?:sidebar|menu|Admin)\b'
+      - '^(?!.*(?:\bnot\b|cannot|n.t\b)).*\byou can (?:set|create|add|arrange)\b.{0,20}\byourself\b'
+      - '^(?!.*(?:no longer|\bnot?\b|replaced|n.t\b)).*\b(?:use|open|go to|under)\b.{0,16}\bAbsence Cover\b'
     test:
       - "tests/test_rule_registry.py::test_the_delegation_page_is_in_the_admin_sidebar"
       - "approval-api/tests/test_delegation_api.py::test_non_admin_gets_403_on_every_verb"

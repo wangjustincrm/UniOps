@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { useReplaceTab, Input, Select, Textarea, Button, Card, cardClass } from '@uniops/shell'
+import { useReplaceTab, FormField, Input, Section, Select, Textarea, Button, Card, cardClass } from '@uniops/shell'
 import { vmsRoutes } from '@/app/routes'
-import { AlertCircle, Loader2 } from 'lucide-react'
+import { AlertCircle } from 'lucide-react'
 import { VisitorSearch } from '@/components/VisitorSearch'
 import { HostSearch } from '@/components/HostSearch'
 import { PpeRequestForm } from '@/components/PpeRequestForm'
+import { ppeItemsFor } from '@/lib/ppe'
 import { PURPOSES, areaRequirementText, zoneOptions } from '@/lib/visitOptions'
 import {
   useAreaRules,
@@ -96,26 +97,26 @@ function InlineNewVisitorForm({
     <Card inset className="space-y-3 p-3">
       <p className="text-xs font-medium text-fg-secondary">Register a new visitor</p>
       <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-        <Field label="First name *">
+        <FormField label="First name *">
           <Input value={first} onChange={(e) => setFirst(e.target.value)} />
-        </Field>
-        <Field label="Last name *">
+        </FormField>
+        <FormField label="Last name *">
           <Input value={last} onChange={(e) => setLast(e.target.value)} />
-        </Field>
-        <Field label="Company (optional)">
+        </FormField>
+        <FormField label="Company (optional)">
           <Input value={company} onChange={(e) => setCo(e.target.value)} />
-        </Field>
-        <Field label="Phone (optional)">
+        </FormField>
+        <FormField label="Phone (optional)">
           <Input value={phone} onChange={(e) => setPhone(e.target.value)} />
-        </Field>
-        <Field label="Email (optional)">
+        </FormField>
+        <FormField label="Email (optional)">
           <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-        </Field>
-        <Field label="Visitor type">
+        </FormField>
+        <FormField label="Visitor type">
           <Select value={type} onChange={(e) => setType(e.target.value as VisitorType)} className="w-full">
             {VISITOR_TYPES.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </Select>
-        </Field>
+        </FormField>
       </div>
       {error && (
         <p className="flex items-center gap-1 text-xs text-danger-fg">
@@ -132,8 +133,8 @@ function InlineNewVisitorForm({
           onClick={submit}
           disabled={!ok || isPending}
          
+          loading={isPending}
         >
-          {isPending && <Loader2 className="h-3 w-3 animate-spin" />}
           Save visitor
         </Button>
       </div>
@@ -179,10 +180,11 @@ export default function VisitCreatePage() {
     const departureIso = departureTime
       ? plantWallClockToISO(visitDate, departureTime)
       : null
+    const companionIds = additionalVisitors.map((v) => v.id)
     mutate(
       {
         visitor_id: visitor.id,
-        additional_visitor_ids: additionalVisitors.map((v) => v.id),
+        additional_visitor_ids: companionIds,
         host_id: host.id,
         visit_date: visitDate,
         planned_arrival: arrivalIso,
@@ -190,7 +192,10 @@ export default function VisitCreatePage() {
         visit_purpose: purpose,
         access_area: area,
         notes: notes.trim() || null,
-        ppe_requested: ppeRequest,
+        ppe_requested: ppeRequest && {
+          ...ppeRequest,
+          items: ppeItemsFor(ppeRequest, [visitor.id, ...companionIds]),
+        },
       },
       { onSuccess: (visit) => replaceTab(`/${visit.id}`) },
     )
@@ -232,31 +237,31 @@ export default function VisitCreatePage() {
         {/* Schedule */}
         <Section title="Schedule">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-            <Field label="Date">
+            <FormField label="Date">
               <Input type="date" value={visitDate} onChange={(e) => setVisitDate(e.target.value)} />
-            </Field>
-            <Field label="Planned arrival">
+            </FormField>
+            <FormField label="Planned arrival">
               <Input type="time" value={arrivalTime} onChange={(e) => setArrivalTime(e.target.value)} />
-            </Field>
-            <Field label="Planned departure">
+            </FormField>
+            <FormField label="Planned departure">
               <Input type="time" value={departureTime} onChange={(e) => setDepartureTime(e.target.value)} />
-            </Field>
+            </FormField>
           </div>
         </Section>
 
         {/* Purpose + area */}
         <Section title="Purpose & access">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <Field label="Visit purpose">
+            <FormField label="Visit purpose">
               <Select value={purpose} onChange={(e) => setPurpose(e.target.value as VisitPurpose)} className="w-full">
                 {PURPOSES.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
               </Select>
-            </Field>
-            <Field label="Access zone">
+            </FormField>
+            <FormField label="Access zone">
               <Select value={area} onChange={(e) => setArea(e.target.value as AccessArea)} className="w-full">
                 {zones.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
               </Select>
-            </Field>
+            </FormField>
           </div>
           {areaHint && (
             <p className="mt-2 flex items-start gap-1.5 text-xs text-warning-fg">
@@ -305,8 +310,8 @@ export default function VisitCreatePage() {
             type="submit"
             disabled={!isReady || isPending}
            
+            loading={isPending}
           >
-            {isPending && <Loader2 className="h-4 w-4 animate-spin" />}
             Create visit
           </Button>
         </div>
@@ -317,20 +322,3 @@ export default function VisitCreatePage() {
 
 // ── Bits ────────────────────────────────────────────────────────────────────-
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="block">
-      <span className="block text-sm font-medium text-fg-secondary">{label}</span>
-      <div className="mt-1">{children}</div>
-    </label>
-  )
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section>
-      <h2 className="mb-2 text-sm font-semibold text-fg-muted">{title}</h2>
-      {children}
-    </section>
-  )
-}

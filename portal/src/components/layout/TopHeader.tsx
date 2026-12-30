@@ -12,7 +12,7 @@ import { EPMS_URL } from '@/lib/api'
 import { globalSignOut } from '@/lib/signOut'
 import { ChangePasswordForm } from '@/components/auth/ChangePasswordForm'
 
-import { Modal, Topbar, UserMenu } from '@uniops/shell'
+import { Modal, Topbar, UserMenu, roleLabel } from '@uniops/shell'
 // ── Change Password modal ───────────────────────────────────────────────────
 // Voluntary change from the user menu. The form itself is shared with the
 // forced-rotation gate (ForcePasswordChangePage) — see components/auth.
@@ -37,7 +37,6 @@ function ChangePasswordModal({ onClose }: { onClose: () => void }) {
 export function TopHeader({ session, onMobileMenuToggle }: { session: string; onMobileMenuToggle: () => void }) {
   const { user } = useAuthStore()
   const [showChangePwd, setShowChangePwd] = useState(false)
-  const roleLabel = (user?.role ?? '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
   // EPMS owns the profile page. Built from EPMS_URL directly rather than by
   // appending to the module href: that href already carries a landing path
   // (`${EPMS_URL}/dashboard#…`), so appending produced `/dashboard/profile`,
@@ -55,7 +54,7 @@ export function TopHeader({ session, onMobileMenuToggle }: { session: string; on
         end={
           <UserMenu
             name={user?.full_name ?? 'User'}
-            subtitle={roleLabel}
+            subtitle={roleLabel(user?.role)}
             items={[
               { label: 'Profile', icon: <User />, href: profileHref },
               { label: 'Change Password', icon: <KeyRound />, onSelect: () => setShowChangePwd(true) },

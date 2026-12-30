@@ -133,8 +133,9 @@ class VisitResponse(BaseModel):
 
     # Detail view only: the approver's note on the latest return / reject.
     approval_note: "ApprovalNote | None" = None
-    # Create / submit only: why the visit could not be sent for approval. The
-    # visit is saved and stays in Pending Approval ("draft") until resubmitted.
+    # Create / submit: why the visit could not be sent for approval. The visit
+    # is saved and stays in Pending Approval ("draft") until resubmitted.
+    # Detail: filled only while its zone has no active manager (ISS-0406).
     approval_submit_error: str | None = None
     # Detail view only: may the caller edit / resubmit / cancel this visit
     # (same rule the endpoints enforce — creator, Host, Host's dept manager,

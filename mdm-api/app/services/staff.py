@@ -115,9 +115,10 @@ async def mark_left(db: AsyncSession, employee: Employee, left_on: date, *, by, 
         }, by=by)
 
 
-async def reinstate(db: AsyncSession, employee: Employee, *, by, import_id=None, status="active") -> None:
-    set_field(db, employee, "status", status, by=by, import_id=import_id)
-    set_field(db, employee, "left_on", None, by=by, import_id=import_id)
+async def reinstate(db: AsyncSession, employee: Employee, *, by, import_id=None, status="active",
+                    reason=None) -> None:
+    set_field(db, employee, "status", status, by=by, import_id=import_id, reason=reason)
+    set_field(db, employee, "left_on", None, by=by, import_id=import_id, reason=reason)
     if known_to_nc(employee):
         await raise_todo(db, employee, "rehire", {
             **await department_target(db, employee.department_id),
@@ -169,13 +170,17 @@ async def follow_adp(db: AsyncSession, employee: Employee, *, by) -> list[str]:
             set_field(db, employee, f, _value(f, value), by=by, import_id=import_id, reason="Follow ADP")
     if "status" in pending:
         if was_left:
-            await reinstate(db, employee, by=by, import_id=import_id, status=pending["status"])
+            await reinstate(db, employee, by=by, import_id=import_id, status=pending["status"],
+                            reason="Follow ADP")
         else:
             set_field(db, employee, "status", pending["status"], by=by, import_id=import_id, reason="Follow ADP")
     if department_changed:
         department_id, needs_department = _mapped_department(department_map, employee.adp_department)
         employee.needs_department = needs_department
-        if department_id and set_field(db, employee, "department_id", department_id, by=by, import_id=import_id):
+        # Reason on every row Follow ADP writes: the history names the HR user
+        # who clicked it, not the import (EMPLOYEES.md §3 History, ISS-0420).
+        if department_id and set_field(db, employee, "department_id", department_id, by=by,
+                                       import_id=import_id, reason="Follow ADP"):
             await raise_change_department(db, employee, by=by, import_id=import_id)
     employee.adp_kept = {f: v for f, v in (employee.adp_kept or {}).items() if f not in pending}
     employee.adp_pending = employee.adp_pending_import_id = employee.adp_pending_since = None

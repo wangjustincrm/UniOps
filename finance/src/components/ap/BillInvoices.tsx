@@ -1,3 +1,5 @@
+import { formatAmount } from '@/lib/utils'
+
 /**
  * The supplier invoices behind one NC payable (finance-api
  * services/nc_ap_bill_invoices.py).
@@ -18,10 +20,11 @@ export interface BillInvoice {
   money_bal: string
 }
 
-function money(v: string) {
+// "CA$1,234.00": the currency before the number (ISS-0307).
+function money(v: string, ccy?: string | null) {
   const n = Number(v)
   if (!Number.isFinite(n)) return '—'
-  return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return formatAmount(n, ccy || 'CAD')
 }
 
 /** Every PO across the bill's invoices, once each, in NC's line order. */
@@ -38,9 +41,11 @@ export function invoicesCsv(invoices: BillInvoice[], amount: 'money_cr' | 'money
 
 /** Invoice-number cell. `amount` picks the figure shown beside each invoice —
  *  the one the row's own amount column is about. */
-export function BillInvoices({ invoices, amount = 'money_bal' }: {
+export function BillInvoices({ invoices, amount = 'money_bal', currency }: {
   invoices: BillInvoice[]
   amount?: 'money_cr' | 'money_bal'
+  /** The bill's currency, shown before each amount (ISS-0307). */
+  currency?: string | null
 }) {
   if (invoices.length === 0) return <span className="text-fg-muted">—</span>
   if (invoices.length === 1) {
@@ -58,7 +63,7 @@ export function BillInvoices({ invoices, amount = 'money_bal' }: {
             <span className={i.invoice_no ? undefined : 'italic text-fg-muted'}>
               {i.invoice_no ?? 'no number'}
             </span>
-            <span className="tabular-nums text-fg-muted">{money(i[amount])}</span>
+            <span className="tabular-nums text-fg-muted">{money(i[amount], currency)}</span>
           </li>
         ))}
       </ul>

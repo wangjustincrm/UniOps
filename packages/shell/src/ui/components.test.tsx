@@ -4,9 +4,12 @@ import { Badge, createStatusBadge } from './badge'
 import { Card, cardClass } from './card'
 import { Button } from './button'
 import { ConfirmDialog, Modal } from './overlay'
-import { Table, TableScroll, TBody, Td, Th, THead, Tr } from './table'
-import { Select, Switch, Textarea } from './controls'
+import { ClampText, Table, TableScroll, TBody, Td, Th, THead, Tr } from './table'
+import { SortTh } from './sortable'
+import { FileInput, Select, Switch, Textarea } from './controls'
 import { Input } from './input'
+import { Amount, Stat } from './data'
+import { FormField } from './form-field'
 
 describe('Button', () => {
   it('loading disables it so a double click cannot fire twice', () => {
@@ -17,9 +20,30 @@ describe('Button', () => {
     fireEvent.click(btn)
     expect(onClick).not.toHaveBeenCalled()
   })
+  it('while loading the spinner takes the place of its icon (ISS-0350)', () => {
+    const { rerender } = render(<Button icon={<svg data-testid="icon" />}>Save</Button>)
+    expect(screen.getByTestId('icon')).toBeInTheDocument()
+    rerender(<Button loading icon={<svg data-testid="icon" />}>Save</Button>)
+    expect(screen.queryByTestId('icon')).toBeNull()
+    expect(screen.getByRole('button', { name: /save/i }).querySelector('.animate-spin')).not.toBeNull()
+  })
+  it('the press nudge does not touch translate, so a centred button stays put (ISS-0400)', () => {
+    render(<Button className="absolute top-1/2 -translate-y-1/2">x</Button>)
+    const cls = screen.getByRole('button').className
+    expect(cls).toContain('-translate-y-1/2')
+    expect(cls).not.toMatch(/active:-?translate-y/)
+    expect(cls).toContain('active:[transform:translateY(1px)]')
+  })
   it('keeps the HTML default type so existing forms still submit', () => {
     render(<Button>Go</Button>)
     expect(screen.getByRole('button')).not.toHaveAttribute('type')
+  })
+  it('danger-ghost reads as secondary text, not faint, and turns red on hover (ISS-0307)', () => {
+    render(<Button variant="danger-ghost">Void</Button>)
+    const cls = screen.getByRole('button', { name: 'Void' }).className
+    expect(cls).toContain('text-fg-muted')
+    expect(cls).not.toContain('text-fg-faint')
+    expect(cls).toContain('hover:text-danger-fg')
   })
 })
 
@@ -93,6 +117,95 @@ describe('Table', () => {
     expect(th[1].className).toContain('text-right')
     expect(container.querySelector('tbody tr')!.className).toContain('cursor-pointer')
     expect(container.querySelectorAll('td')[1].className).toContain('tabular-nums')
+  })
+
+  it('fit (ISS-0322): tighter cells, one-line headers, actions column pinned on the right', () => {
+    const { container } = render(
+      <TableScroll scroll="x" bare>
+        <Table fit><THead><Tr><SortTh label="Vendor on Receipt" sortKey="v" sort={null} onSort={() => {}} /><Th pin="end">Actions</Th></Tr></THead>
+          <TBody><Tr onClick={() => {}}><Td><ClampText>ULINE shipping supply specialists</ClampText></Td><Td pin="end">Open</Td></Tr></TBody></Table>
+      </TableScroll>,
+    )
+    expect(container.firstElementChild!.className).toContain('overflow-x-auto')
+    const [sortTh, actionsTh] = Array.from(container.querySelectorAll('th'))
+    expect(sortTh.className).toContain('px-3')
+    expect(sortTh.className).not.toContain('px-4')
+    expect(sortTh.className).toContain('whitespace-nowrap')  // headers stay on one line
+    expect(actionsTh.className).toContain('sticky')
+    expect(actionsTh.className).toContain('right-0')
+    const [cell, pinned] = Array.from(container.querySelectorAll('td'))
+    expect(cell.className).toContain('px-3')
+    expect(pinned.className).toContain('right-0')
+    expect(pinned.className).toContain('bg-surface')
+    expect(container.querySelector('tbody tr')!.getAttribute('data-interactive')).toBe('true')
+    const clamp = cell.querySelector('span')!
+    expect(clamp.className).toContain('line-clamp-2')
+    expect(clamp.getAttribute('title')).toBe('ULINE shipping supply specialists')
+  })
+
+  it('fit (ISS-0322): the rule beside the pinned column shows only while the table is too wide', () => {
+    const RO = globalThis.ResizeObserver
+    globalThis.ResizeObserver = class { constructor(private cb: () => void) {} observe() { this.cb() } disconnect() {} } as unknown as typeof ResizeObserver
+    const sizes = { scroll: 1200, client: 800 }
+    const sw = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(() => sizes.scroll)
+    const cw = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => sizes.client)
+    try {
+      // jsdom has no stylesheet, so the scroll box says overflow-x: auto inline
+      const ui = (
+        <div style={{ overflowX: 'auto' }}>
+          <Table fit><THead><Tr><Th>Vendor</Th><Th pin="end">Actions</Th></Tr></THead>
+            <TBody><Tr><Td>ULINE</Td><Td pin="end">Open</Td></Tr></TBody></Table>
+        </div>
+      )
+      const wide = render(ui)
+      expect(wide.container.querySelector('table')!.getAttribute('data-overflowing')).toBe('true')
+      const th = wide.container.querySelectorAll('th')[1]
+      expect(th.className).toContain('[[data-overflowing]_&]:shadow-')   // rule only under data-overflowing
+      // the side rule (inset_1px_0) never shows unconditionally; the header's
+      // own bottom line does (ISS-0324 point 2)
+      expect(th.className).not.toMatch(/(^| )shadow-\[inset_1px_0/)
+      expect(th.className).toMatch(/(^| )shadow-\[inset_0_-1px_0_var\(--color-line\)\]/)
+      const td = wide.container.querySelectorAll('td')[1]
+      expect(td.className).toContain('[[data-overflowing]_&]:shadow-')
+      expect(td.className).not.toMatch(/(^| )shadow-/)
+      wide.unmount()
+      sizes.scroll = 800
+      const fits = render(ui)
+      expect(fits.container.querySelector('table')!.hasAttribute('data-overflowing')).toBe(false)
+    } finally {
+      sw.mockRestore(); cw.mockRestore(); globalThis.ResizeObserver = RO
+    }
+  })
+
+  it('without fit nothing changes: nowrap headers, usual padding, no pin', () => {
+    const { container } = render(
+      <Table><THead><Tr><SortTh label="Vendor" sortKey="v" sort={null} onSort={() => {}} /><Th>Actions</Th></Tr></THead>
+        <TBody><Tr><Td>A</Td><Td>Open</Td></Tr></TBody></Table>,
+    )
+    const [sortTh, th] = Array.from(container.querySelectorAll('th'))
+    expect(sortTh.className).toContain('whitespace-nowrap')
+    expect(sortTh.className).toContain('px-4')
+    expect(th.className).not.toContain('sticky')
+    expect(container.querySelectorAll('td')[0].className).toContain('px-4')
+    expect(container.querySelector('tbody tr')!.hasAttribute('data-interactive')).toBe(false)
+  })
+
+  it('every header cell draws its own bottom line, so a coloured header row keeps it (ISS-0337)', () => {
+    const line = /(^| )shadow-\[inset_0_-1px_0_var\(--color-line\)\]/
+    const { container } = render(
+      <Table fit><THead><Tr className="bg-surface-subtle">
+        <SortTh label="Vendor" sortKey="v" sort={null} onSort={() => {}} />
+        <Th align="right">Amount</Th>
+        <Th className="border-b-2 border-line-strong">Own border</Th>
+        <Th pin="end">Actions</Th>
+      </Tr></THead><TBody><Tr><Td>A</Td><Td>1</Td><Td>x</Td><Td pin="end">Open</Td></Tr></TBody></Table>,
+    )
+    const [sortTh, th, own, pinned] = Array.from(container.querySelectorAll('th'))
+    expect(sortTh.className).toMatch(line)
+    expect(th.className).toMatch(line)
+    expect(pinned.className).toMatch(line)           // same line as the others, no extra one
+    expect(own.className).not.toMatch(line)          // its own border only: no double line
+    expect(container.querySelector('td')!.className).not.toMatch(/(^| )shadow-/)
   })
 })
 
@@ -219,7 +332,7 @@ describe('Badge size / category / passthrough', () => {
     expect(b.firstElementChild?.className).toContain('bg-cat4-fg')
     render(<Badge variant="solid" data-testid="s">Required</Badge>)
     const solid = screen.getByTestId('s').className.split(' ')
-    expect(solid).toContain('bg-accent')
+    expect(solid).toContain('bg-accent-fill') // the filled accent (ISS-0278)
     expect(solid).not.toContain('bg-accent-soft')
     const m = screen.getByTestId('m')
     expect(m.className).toContain('text-xs')
@@ -267,5 +380,74 @@ describe('Card', () => {
     render(<Card ref={(n) => { el = n }} as="aside">z</Card>)
     expect(el).not.toBeNull()
     expect((el as unknown as HTMLElement).tagName).toBe('ASIDE')
+  })
+})
+
+describe('Amount', () => {
+  it('with a currency follows the money rule: symbol before the number (ISS-0307)', () => {
+    const { container } = render(<><Amount value={1234} currency="CAD" /><Amount value={-5} currency="USD" /><Amount value={7} currency="JPY" /></>)
+    const texts = Array.from(container.querySelectorAll('span')).map((s) => s.textContent)
+    expect(texts).toEqual(['CA$1,234.00', '-US$5.00', 'JPY 7.00'])
+  })
+  it('without a currency stays a bare figure; no amount is "—"', () => {
+    const { container } = render(<><Amount value="80" /><Amount value={null} currency="CAD" /></>)
+    expect(Array.from(container.querySelectorAll('span')).map((s) => s.textContent)).toEqual(['80.00', '—'])
+  })
+})
+
+describe('FileInput (ISS-0323)', () => {
+  it('is full width when shown', () => {
+    render(<FileInput data-testid="f" />)
+    const cls = screen.getByTestId('f').className.split(/\s+/)
+    expect(cls).toContain('block')
+    expect(cls).toContain('w-full')
+  })
+  it('takes no width when the page hides it with sr-only or hidden', () => {
+    render(<><FileInput data-testid="a" className="sr-only" /><FileInput data-testid="b" className="hidden" /></>)
+    for (const id of ['a', 'b']) {
+      const cls = screen.getByTestId(id).className.split(/\s+/)
+      expect(cls).not.toContain('w-full')
+      expect(cls).not.toContain('block')
+    }
+    expect(screen.getByTestId('a').className.split(/\s+/)).toContain('sr-only')
+    expect(screen.getByTestId('b').className.split(/\s+/)).toContain('hidden')
+  })
+})
+
+describe('FormField', () => {
+  it('points its label at a single Shell field without htmlFor (ISS-0350)', () => {
+    render(<FormField label="Vendor name"><Input /></FormField>)
+    expect(screen.getByLabelText('Vendor name').tagName).toBe('INPUT')
+    render(<FormField label="Notes"><Textarea /></FormField>)
+    expect(screen.getByLabelText('Notes').tagName).toBe('TEXTAREA')
+  })
+
+  it('keeps the id the page gave and leaves other children alone', () => {
+    render(<FormField label="Code"><Input id="code-x" /></FormField>)
+    expect(screen.getByLabelText('Code').id).toBe('code-x')
+    const { container } = render(<FormField label="Pick"><div data-testid="picker">x</div></FormField>)
+    expect(container.querySelector('label')?.getAttribute('for')).toBeNull()
+    expect(screen.getByTestId('picker').id).toBe('')
+  })
+})
+
+describe('Stat (ISS-0350)', () => {
+  it('a clickable stat shows the arrow; a plain one does not', () => {
+    const { container, rerender } = render(<Stat label="On site" value={3} onClick={() => {}} />)
+    expect(container.querySelector('button svg.lucide-arrow-right')).not.toBeNull()
+    rerender(<Stat label="On site" value={3} />)
+    expect(container.querySelector('svg.lucide-arrow-right')).toBeNull()
+  })
+  it('a link-wrapped stat can ask for the arrow, and the label is 14px', () => {
+    const { container } = render(<Stat label="Expected" value={5} arrow icon={<i data-testid="ic" />} />)
+    expect(container.querySelector('svg.lucide-arrow-right')).not.toBeNull()
+    expect(screen.getByTestId('ic')).toBeTruthy()
+    expect(screen.getByText('Expected').className).toContain('text-sm')
+  })
+  it('tone colours the value; small size uses small text', () => {
+    render(<Stat label="Diff" value="-1.00" tone="bad" size="sm" />)
+    const v = screen.getByText('-1.00')
+    expect(v.className).toContain('text-danger-fg')
+    expect(v.className).toContain('text-sm')
   })
 })

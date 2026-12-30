@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, XCircle, Trash2, Paperclip } from 'lucide-react'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr } from '@uniops/shell'
+import { SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, errorText } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { StatusBadge, statusLabel } from '@/components/ui/badge'
 import { formatAmount, formatDate, cn } from '@/lib/utils'
@@ -9,8 +9,7 @@ import { useVoidReceipt, useApReviewReceipt } from '@/hooks/useAgreementReceipts
 import { agreementReceiptAttachmentService, receiptAttachmentsQueryKey } from '@/services/agreementReceiptAttachments'
 import { receiptTotal, type ApiReceipt } from '@/services/agreementReceipts'
 import { RejectReceiptDialog } from '@/components/agreements/RejectReceiptDialog'
-import { useConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { errorMessage } from '@/lib/submitFailure'
+import { useConfirmDialog } from '@uniops/shell'
 import type { ApiUserBrief } from '@/services/users'
 import type { DocumentStatus } from '@/types'
 
@@ -62,7 +61,7 @@ function ReceiptAttachmentsCell({ agreementId, receiptId }: { agreementId: strin
           onClick={() => { setDownloadError(null); agreementReceiptAttachmentService.download(agreementId, receiptId, att.id, att.filename)
             // download() rejects on a failed fetch (it used to swallow it silently);
             // an unreported failure here reads as "the Download link does nothing".
-            .catch((err: unknown) => setDownloadError(errorMessage(err, 'Download failed'))) }}
+            .catch((err: unknown) => setDownloadError(errorText(err, 'Download failed', (e) => e instanceof Error))) }}
           className="max-w-[9rem] truncate text-xs"
           title={att.filename}
         >
@@ -168,14 +167,14 @@ export function ReceiptTable({ agreementId, receipts, users, currency, canWrite,
       {/* A refused Approve / Reject (was a browser alert). */}
       {apReview.isError && (
         <p role="alert" className="rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
-          {errorMessage(apReview.error, 'Failed to record AP review')}
+          {errorText(apReview.error, 'Failed to record AP review', (e) => e instanceof Error)}
         </p>
       )}
       <div className="rounded-lg border border-line overflow-hidden">
         <div className="overflow-x-auto">
           <Table density="compact">
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 <SortTh label="Date" sortKey="receipt_date" sort={sort} onSort={onSort} className="px-4 py-2.5 text-left text-xs font-semibold text-fg-muted" />
                 <SortTh label="Reference #" sortKey="receipt_ref" sort={sort} onSort={onSort} className="px-4 py-2.5 text-left text-xs font-semibold text-fg-muted" />
                 {/* Renders total_amount (tax-inclusive) — ReceiptEntryForm labels the

@@ -145,9 +145,13 @@ def transform(raw: dict, vendor_by_erp: dict) -> dict:
     # dedupe arrivals (per-chunk EXISTS may repeat)
     arrivals = {a["pk_arriveorder"]: a for a in raw["arrivals"]}
 
-    # received qty per order line
+    # Received qty per order line, from exactly the arrivals that become GRs
+    # below. The reader fetches lines by order, so they include those of an
+    # arrival NC has not approved; its header is absent from ``arrivals``.
     recv = defaultdict(lambda: Decimal("0"))
     for al in raw["arrival_lines"]:
+        if al["pk_arriveorder"] not in arrivals:
+            continue
         recv[al["pk_order_b"]] += _num(al["nastnum"])
 
     # per-order NC payment/invoice-close tally + pre-tax/tax money (from order lines)

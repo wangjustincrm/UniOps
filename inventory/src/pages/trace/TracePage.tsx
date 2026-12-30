@@ -11,8 +11,8 @@ import { WmsHistoryNote } from '@/components/WmsHistoryNote'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { AlertTriangle, CheckCircle2, Download, Loader2, Route } from 'lucide-react'
-import { Badge, Button, Checkbox, Input, Skeleton, Card, cardClass } from '@uniops/shell'
+import { AlertTriangle, CheckCircle2, Download, Route } from 'lucide-react'
+import { Badge, Button, Checkbox, Input, Skeleton, Card, cardClass, Spinner } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { cn, formatDate } from '@/lib/utils'
 import { formatQty, isZero } from '@/lib/number'
@@ -54,11 +54,11 @@ function TraceStart() {
       <header>
         <h1 className="text-xl font-semibold text-fg">Trace</h1>
         <p className="text-xs text-fg-muted">
-          NC and WMS movements of one material side by side, from the start of WMS history (2025-02-03) to a date — with running
+          NC and WMS movements of one material side by side, from the start of WMS history (2025-FEB-03) to a date — with running
           balances, pairing and the first point where the two stop agreeing.
         </p>
       </header>
-      <form onSubmit={submit}
+      <form role="search" onSubmit={submit}
         className={cn(cardClass({ inset: true }), 'flex flex-wrap items-end gap-3 px-3 py-3')}>
         <div className="flex flex-col gap-1 text-xs text-fg-secondary">
           <label htmlFor="trace-material">Material</label>
@@ -226,8 +226,7 @@ function TraceView({ material }: { material: string }) {
         </div>
         <div className="flex items-center gap-2">
           <Link to="/trace" className="text-xs font-medium text-primary-700 hover:underline">Trace another material</Link>
-          <Button type="button" variant="secondary" size="md" onClick={onExport} disabled={exporting || !t}>
-            {exporting ? <Loader2 aria-hidden className="h-4 w-4 animate-spin" /> : <Download aria-hidden className="h-4 w-4" />}
+          <Button type="button" variant="secondary" size="md" onClick={onExport} disabled={exporting || !t} loading={exporting} icon={<Download aria-hidden className="h-4 w-4" />}>
             {exporting ? 'Exporting…' : 'Export'}
           </Button>
         </div>
@@ -257,7 +256,7 @@ function TraceView({ material }: { material: string }) {
             <Input type="date" value={date} max={today}
               onChange={(e) => setParams({ date: e.target.value && e.target.value !== today ? e.target.value : '' })} />
           </label>
-          {q.isFetching && <Loader2 aria-label="Loading" className="h-4 w-4 animate-spin text-fg-muted" />}
+          {q.isFetching && <Spinner />}
         </div>
         {batchLocked && <p className="text-xs text-fg-muted">{noBatchNote(t!.no_batch_since!)}</p>}
         {t?.batch && (
@@ -338,18 +337,22 @@ function TraceView({ material }: { material: string }) {
                     <span className="text-xs font-normal text-danger-fg">— the two balances never agree in this window</span>
                   )}
                 </p>
-                <Button variant="link" type="button" onClick={() => jumpTo(divIndex)} disabled={divIndex < 0}
-                  className="text-left text-sm text-danger-fg"
-                  title={divIndex >= 0 ? 'Show this movement in the table below' : undefined}>
-                  {div.summary}
-                </Button>
+                {/* The summary is plain text so it wraps; a Shell button never
+                    wraps and ran off a phone screen (ISS-0420). */}
+                <p className="break-words text-sm text-danger-fg">
+                  {div.summary}{' '}
+                  <Button variant="link" type="button" onClick={() => jumpTo(divIndex)} disabled={divIndex < 0}
+                    className="text-danger-fg"
+                    title={divIndex >= 0 ? 'Show this movement in the table below' : undefined}>
+                    Show in table
+                  </Button>
+                </p>
                 {div.main && (
-                  <p className="text-xs text-danger-fg">
-                    Largest unmatched since then:{' '}
+                  <p className="break-words text-xs text-danger-fg">
+                    Largest unmatched since then: {div.main.summary}{' '}
                     <Button variant="link" type="button" onClick={() => jumpTo(mainIndex)} disabled={mainIndex < 0}
-                      className="text-left"
                       title={mainIndex >= 0 ? 'Show this document in the table below' : undefined}>
-                      {div.main.summary}
+                      Show in table
                     </Button>
                   </p>
                 )}
@@ -368,7 +371,7 @@ function TraceView({ material }: { material: string }) {
           {/* Category summary + movements */}
           <section className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-fg">By category</h2>
+              <h2 className="text-sm font-semibold text-fg">By Category</h2>
               <label className="flex items-center gap-2 text-xs text-fg-secondary">
                 <Checkbox checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)}
                   />

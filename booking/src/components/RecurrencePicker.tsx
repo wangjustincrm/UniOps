@@ -19,7 +19,7 @@ export function RecurrencePicker({ value, onChange }: Props) {
   // endMode is local state so clicking "By date" before entering a date doesn't snap back.
   // Initialised from value prop once (if parent already has an until date set).
   const [endMode, setEndModeState] = useState<'count' | 'until'>(
-    value?.until ? 'until' : 'count',
+    value && !value.count ? 'until' : 'count',
   )
 
   const freq = value?.freq ?? null
@@ -104,11 +104,9 @@ export function RecurrencePicker({ value, onChange }: Props) {
 
             <label className="flex items-center gap-2 cursor-pointer">
               <Radio
-               
                 name="recurrence-end-mode"
                 checked={endMode === 'count'}
                 onChange={() => setEndMode('count')}
-                className="accent-[#085E5E]"
               />
               <span className="text-sm text-fg-secondary">After</span>
               <Input
@@ -125,11 +123,9 @@ export function RecurrencePicker({ value, onChange }: Props) {
 
             <label className="flex items-center gap-2 cursor-pointer">
               <Radio
-               
                 name="recurrence-end-mode"
                 checked={endMode === 'until'}
                 onChange={() => setEndMode('until')}
-                className="accent-[#085E5E]"
               />
               <span className="text-sm text-fg-secondary">By date</span>
               <Input

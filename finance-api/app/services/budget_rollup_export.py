@@ -18,6 +18,8 @@ import openpyxl
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+from app.services.xlsx_text import keep_text
+
 _MONEY = "#,##0.00"
 _PCT = "0.0"
 
@@ -181,6 +183,7 @@ def build_rollup_xlsx(*, rollup: dict[str, Any], group_by: str,
     for i, w in enumerate(widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = w
 
+    keep_text(wb)
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()

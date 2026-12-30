@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
-import { ChoiceCard, Input, MenuItem, useReplaceTab, Card } from '@uniops/shell'
-import { ArrowLeft, Loader2 } from 'lucide-react'
+import { ChoiceCard, Input, MenuItem, useReplaceTab, Card, Spinner } from '@uniops/shell'
+import { ArrowLeft } from 'lucide-react'
 import { epmsRoutes } from '@/app/routes'
 import { Button } from '@/components/ui/button'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
@@ -97,7 +97,7 @@ export default function ReceiptCreatePage() {
           </label>
           {agreementsLoading ? (
             <div className="flex items-center gap-2 h-10 px-3 rounded-lg border border-line bg-surface-subtle text-sm text-fg-muted">
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Spinner />
               Loading agreements…
             </div>
           ) : (
@@ -217,6 +217,7 @@ export default function ReceiptCreatePage() {
               agreementId={selectedAgreement.id}
               receiptType={receiptType}
               taxRate={selectedAgreement.tax_rate != null ? Number(selectedAgreement.tax_rate) : null}
+              currency={selectedAgreement.currency}
               onSuccess={() => replaceTab(cancelHref)}
             />
           </Card>

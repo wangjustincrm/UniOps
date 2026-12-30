@@ -9,7 +9,8 @@ from sqlalchemy.orm import selectinload
 # NOTE: BudgetAccount mirror removed — expense-api no longer writes directly to
 # budget_accounts. Actual spend is now reported to budget-api via /book-expense.
 from app.core.plant_time import plant_today
-from app.crud._numbering import next_number
+from uniops_numbering import next_number
+from app.models.number_counter import ExpenseNumberCounter
 from app.models.expense import (
     ExpenseApprovalEvent, ExpenseAttachment, ExpenseClaim,
     ExpenseLineItem, ExpenseTraveler, ExpenseTripItem,
@@ -24,9 +25,10 @@ from app.services import budget_client
 
 async def _next_number(db: AsyncSession, claim_type: str) -> str:
     # The plant's date, not UTC (an evening claim in Toronto is still today).
-    # next_number takes max tail + 1 per prefix, so the switch cannot collide.
+    # Never reused, not even after the newest claim of the day is deleted (ISS-0328).
     today = plant_today().strftime("%Y%m%d")
-    return await next_number(db, ExpenseClaim.claim_number, f"{claim_type}-{today}-", width=4)
+    return await next_number(db, ExpenseClaim.claim_number, f"{claim_type}-{today}-", width=4,
+                             counter=ExpenseNumberCounter)
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -298,6 +300,12 @@ async def scans_of_lines(db: AsyncSession, claim_id: uuid.UUID,
     return list(res.scalars())
 
 
+# Fields a form may empty again: it sends them as null. For every other field
+# null still means "not changed" — currency, dates and the like have no empty
+# value (ISS-0257).
+_CLEARABLE_FIELDS = frozenset({"notes", "leave_from_date", "leave_to_date"})
+
+
 async def update_claim(
     db: AsyncSession,
     claim: ExpenseClaim,
@@ -327,7 +335,7 @@ async def update_claim(
                   "travel_country", "transport_modes", "leave_from_date", "leave_to_date",
                   "travel_application_id"):
         val = getattr(data, field, None)
-        if val is not None:
+        if val is not None or (field in _CLEARABLE_FIELDS and field in data.model_fields_set):
             setattr(claim, field, val)
 
     # Traveller roster (TRA). Replace wholesale, like the line/trip collections:

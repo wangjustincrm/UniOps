@@ -175,7 +175,8 @@ async def create_direct_pa(
     from app.core.plant_time import plant_today
     from decimal import Decimal
     from sqlalchemy import select
-    from app.crud._numbering import next_number
+    from uniops_numbering import next_number
+    from app.models.number_counter import ExpenseNumberCounter
     from app.models.invoice import ExpenseInvoice
     from app.models.pa import PaymentApplication
 
@@ -208,11 +209,15 @@ async def create_direct_pa(
     # prefix via that helper. count(*) trails the real max the moment either
     # side deletes a row or two allocations overlap, and pa_number is UNIQUE —
     # so the old code handed out an already-taken number and 500'd, which is
-    # exactly the defect _numbering.py's docstring was written about.
+    # exactly the defect uniops_numbering was written about. Its counter here is
+    # expense_number_counters, while epms-api remembers PA- in document_counters:
+    # both still read the live max, but a PA number deleted on one side is only
+    # retired on that side. Retired route; revisit if it is switched back on.
     # The date in the number is the plant's (Company Settings time zone), the
     # same as epms-api uses for the shared PA- prefix.
     today = plant_today().strftime("%Y%m%d")
-    pa_number = await next_number(db, PaymentApplication.pa_number, f"PA-{today}-", width=4)
+    pa_number = await next_number(db, PaymentApplication.pa_number, f"PA-{today}-", width=4,
+                                  counter=ExpenseNumberCounter)
 
     title = body.title or f"Direct Payment — {inv.vendor_name or 'Vendor'} {inv.invoice_number or ''}"
     user_id = uuid.UUID(user["sub"])

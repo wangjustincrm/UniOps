@@ -168,6 +168,43 @@ def _approver_label(name: str | None, stand_in: str | None) -> str | None:
     return name
 
 
+async def task_waiting_on(db: AsyncSession, task: Task | None) -> str | None:
+    """Who one open task waits on, worded as an open approval step names it
+    (enrich_current_step): the assignee, or the holders of a pool role
+    ("Ji, Monga, Sun +5"), each with a stand-in while delegated. For steps that
+    are not approval tasks, e.g. a settlement's Finance BP Confirmation
+    (ISS-0273). None when no one holds it."""
+    if task is None:
+        return None
+    if task.assigned_user_id:
+        ids = {task.assigned_user_id}
+    elif task.assigned_role in POOL_ROLES:
+        from app.core.access_scope import role_holder_ids
+        ids = set((await role_holder_ids(
+            db, (task.assigned_role,), approvers=(task.type or "").startswith("approve"),
+        )).get(task.assigned_role, ()))
+    else:
+        return None
+    if not ids:
+        return None
+    names = {uid: n for uid, n in (await db.execute(
+        select(User.id, User.full_name).where(User.id.in_(ids)))).all()}
+    stand_in_ids = await active_delegate_ids(db, ids)
+    stand_ins: dict = {}
+    if stand_in_ids:
+        snames = {uid: n for uid, n in (await db.execute(
+            select(User.id, User.full_name).where(User.id.in_(set(stand_in_ids.values()))))).all()}
+        stand_ins = {uid: snames.get(sid) for uid, sid in stand_in_ids.items()}
+    if task.assigned_user_id:
+        return _approver_label(names.get(task.assigned_user_id), stand_ins.get(task.assigned_user_id))
+    holders = sorted((uid for uid in ids if names.get(uid)), key=lambda uid: names[uid].lower())
+    if not holders:
+        return None
+    shown = ", ".join(_approver_label(names[uid], stand_ins.get(uid)) for uid in holders[:_POOL_NAMES_SHOWN])
+    extra = len(holders) - _POOL_NAMES_SHOWN
+    return f"{shown} +{extra}" if extra > 0 else shown
+
+
 async def enrich_current_step(db: AsyncSession, doc_type: str, items: list,
                               token: str | None = None) -> None:
     """Set `.current_step` on each item: a dict for items awaiting approval
@@ -205,7 +242,8 @@ async def enrich_current_step(db: AsyncSession, doc_type: str, items: list,
     holders_by_role: dict = {}
     if pool_roles:
         from app.core.access_scope import role_holder_ids
-        holders_by_role = await role_holder_ids(db, tuple(sorted(pool_roles)))
+        # Approval tasks only: name the people the engine accepts (ISS-0391).
+        holders_by_role = await role_holder_ids(db, tuple(sorted(pool_roles)), approvers=True)
 
     user_ids = {t.assigned_user_id for t in task_by_doc.values() if t.assigned_user_id}
     for holders in holders_by_role.values():

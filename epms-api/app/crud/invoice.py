@@ -10,6 +10,7 @@ from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
+from app.core.currency import same_currency
 from app.core.plant_time import fmt_date, plant_now
 from app.crud._list_order import lower_text, sort_clauses
 from app.crud import agreement as agreement_crud
@@ -311,9 +312,10 @@ async def _next_ref(db: AsyncSession) -> str:
     """INV-YYYY-NNNN: the year it was entered, then the next number never used
     in that year — a deleted invoice's number is not handed out again (see
     app.models.document_counter). Shared with the Freight upload."""
-    from app.crud._numbering import next_number_never_reused
+    from uniops_numbering import next_number
+    from app.models.document_counter import DocumentCounter
     year = plant_now().strftime("%Y")
-    return await next_number_never_reused(db, Invoice.internal_ref, f"INV-{year}-", width=4)
+    return await next_number(db, Invoice.internal_ref, f"INV-{year}-", width=4, counter=DocumentCounter)
 
 
 # ── Reads ──────────────────────────────────────────────────────────────────────
@@ -328,9 +330,48 @@ _INVOICE_STATUS_LABEL = case(
     (Invoice.status == "exception", "Exception"),
     (Invoice.status == "match_review", "Pending Review"),
     (Invoice.status == "approved", "Approved"),
+    (Invoice.status == "partially_paid", "Partially Paid"),
     (Invoice.status == "paid", "Paid"),
     else_=Invoice.status,
 )
+def _cumulative_variance_exprs():
+    """(variance, variance_pct) of attach_cumulative_variance as SQL, per row of
+    a list query on Invoice: the Exceptions list shows and sorts by the figure
+    the invoice page shows (ISS-0401, INV-3WM-001). NULL when the invoice has no
+    allocation or a reference is gone — the caller then keeps the stored one."""
+    a = InvoicePoAllocation.__table__.alias("own_alloc")
+    keys = (select(a.c.po_id, a.c.po_line_id).distinct()
+            .where(a.c.invoice_id == Invoice.id).correlate(Invoice).subquery("cum_keys"))
+    b = InvoicePoAllocation.__table__.alias("all_alloc")
+    invoiced = (select(func.coalesce(func.sum(b.c.allocated_amount), 0))
+                .where(b.c.po_id == keys.c.po_id,
+                       or_(keys.c.po_line_id.is_(None), b.c.po_line_id == keys.c.po_line_id))
+                .scalar_subquery())
+    reference = case(
+        (keys.c.po_line_id.is_(None),
+         select(PurchaseOrder.subtotal).where(PurchaseOrder.id == keys.c.po_id).scalar_subquery()),
+        else_=select(PoLineItem.line_total).where(PoLineItem.id == keys.c.po_line_id).scalar_subquery())
+    per_key = select((invoiced - reference).label("v"), reference.label("ref")).select_from(keys) \
+        .subquery("cum_per_key")
+    any_over = func.bool_or(per_key.c.v > 0)
+    gone = func.bool_or(per_key.c.ref.is_(None))
+    var = case((gone, None), (any_over, func.sum(per_key.c.v).filter(per_key.c.v > 0)),
+               else_=func.sum(per_key.c.v))
+    ref = case((any_over, func.sum(per_key.c.ref).filter(per_key.c.v > 0)),
+               else_=func.sum(per_key.c.ref))
+    pct = case((gone, None), (ref == 0, 0), else_=func.round(var / ref * 100, 4))
+    return (select(var).select_from(per_key).scalar_subquery(),
+            select(pct).select_from(per_key).scalar_subquery())
+
+
+_CUM_VAR, _CUM_PCT = _cumulative_variance_exprs()
+# An Exception row is listed with its cumulative figure (above); others keep theirs.
+_LIST_VARIANCE = case((Invoice.status == "exception", func.coalesce(_CUM_VAR, Invoice.variance)),
+                      else_=Invoice.variance)
+_LIST_VARIANCE_PCT = case((Invoice.status == "exception", func.coalesce(_CUM_PCT, Invoice.variance_pct)),
+                          else_=Invoice.variance_pct)
+
+
 INVOICE_SORTABLE = {
     "internal_ref": lower_text(Invoice.internal_ref),
     "vendor_name": lower_text(Invoice.vendor_name),
@@ -344,8 +385,8 @@ INVOICE_SORTABLE = {
     "status": func.lower(_INVOICE_STATUS_LABEL),
     "po_number": lower_text(Invoice.po_number),
     "po_total": Invoice.po_total,
-    "variance": Invoice.variance,
-    "variance_pct": Invoice.variance_pct,
+    "variance": _LIST_VARIANCE,
+    "variance_pct": _LIST_VARIANCE_PCT,
 }
 
 
@@ -410,6 +451,11 @@ async def get_all(
             Invoice.vendor_name.ilike(term),
             Invoice.vendor_invoice_number.ilike(term),
             Invoice.po_number.ilike(term),
+            # Every PO the invoice is split over, not just the header one (ISS-0401).
+            Invoice.id.in_(
+                select(InvoicePoAllocation.invoice_id)
+                .join(PurchaseOrder, PurchaseOrder.id == InvoicePoAllocation.po_id)
+                .where(PurchaseOrder.number.ilike(term))),
         ))
     if overdue:
         # "Overdue" has to mean the same thing here as in the list's Due Date
@@ -441,6 +487,15 @@ async def get_all(
         q.order_by(*ordering).offset(offset).limit(page_size)
     )).scalars().all())
     await attach_allocation_display_fields(db, items)
+    exceptions = [i.id for i in items if i.status == "exception"]
+    if exceptions:
+        figures = {iid: (v, p) for iid, v, p in (await db.execute(
+            select(Invoice.id, _CUM_VAR, _CUM_PCT).where(Invoice.id.in_(exceptions)))).all()}
+        for inv in items:
+            v, p = figures.get(inv.id, (None, None))
+            if v is not None:
+                inv.cumulative_variance = v
+                inv.cumulative_variance_pct = p
     return items, total
 
 
@@ -458,6 +513,7 @@ async def get_by_id(db: AsyncSession, invoice_id: uuid.UUID) -> Invoice | None:
 async def is_visible(db: AsyncSession, invoice: Invoice, scope: dict) -> bool:
     """Return True if this invoice falls within the user's access scope."""
     from sqlalchemy import or_
+    from app.core.access_scope import scope_is_requester
     po_ids_subq = scope["po_subq"]
     user_id = scope["user_id"]
     role = scope["role"]
@@ -469,7 +525,7 @@ async def is_visible(db: AsyncSession, invoice: Invoice, scope: dict) -> bool:
         )
         conds.append(Invoice.po_id.in_(po_ids_subq))
         conds.append(Invoice.id.in_(alloc_scope))
-    if role == "requester":
+    if scope_is_requester(scope):  # primary or additional Requester (ISS-0282)
         conds.append(Invoice.uploaded_by == user_id)
     # Task-based visibility: if the user has an open match_invoice task for this
     # invoice, they can see it regardless of department/PO scope. Widened with
@@ -1234,6 +1290,30 @@ async def settle_without_receipt(
     return invoice
 
 
+def other_currency_reason(invoice: Invoice, po: PurchaseOrder) -> str | None:
+    """Why this invoice cannot go on this PO: their currencies differ (PA-002,
+    ISS-0376). The PA takes the PO's currency, so a USD invoice on a CAD PO
+    would be paid as the same number in CAD."""
+    if same_currency(invoice.currency, po.currency):
+        return None
+    return (f"{po.number} is in {po.currency or 'CAD'}, but this invoice is in "
+            f"{invoice.currency or 'CAD'}. An invoice can only be matched to purchase orders in "
+            "its own currency. If the invoice's currency was entered wrongly, correct it first.")
+
+
+async def matched_po_in_other_currency(db: AsyncSession, invoice: Invoice) -> PurchaseOrder | None:
+    """The same test for an invoice that is already matched, after an edit."""
+    po_ids = set((await db.execute(select(InvoicePoAllocation.po_id).where(
+        InvoicePoAllocation.invoice_id == invoice.id))).scalars().all())
+    if invoice.po_id is not None:
+        po_ids.add(invoice.po_id)
+    for po in (await db.execute(select(PurchaseOrder).where(PurchaseOrder.id.in_(po_ids))
+                                .order_by(PurchaseOrder.number))).scalars().all():
+        if not same_currency(invoice.currency, po.currency):
+            return po
+    return None
+
+
 async def match(
     db: AsyncSession,
     invoice: Invoice,
@@ -1241,6 +1321,7 @@ async def match(
     matched_by: uuid.UUID,
     require_review: bool = False,
     auto_link_grs: bool = False,
+    check_currency: bool = True,
 ) -> Invoice:
     # Agreement route short-circuits: it shares none of the PO allocation
     # machinery (no lines, no GRs, no balance check), and running that first
@@ -1332,6 +1413,8 @@ async def match(
                     f"{po.number} is a purchase order of {po.vendor_name}, not of "
                     f"{invoice.vendor_name}. An invoice can only be matched to its own "
                     "vendor's purchase orders.")
+            if check_currency and (reason := other_currency_reason(invoice, po)):
+                raise AllocationImbalance(reason)
             po_cache[a.po_id] = po
         if a.po_line_id is not None:
             exists = (await db.execute(
@@ -1429,6 +1512,8 @@ async def match(
             raise ValueError(f"Purchase order {req.reference_po_id} not found")
         if ref_po.vendor_id != invoice.vendor_id:
             raise FeeOnlyLinkRequired("Linked PO must belong to the same vendor as the invoice")
+        if check_currency and (reason := other_currency_reason(invoice, ref_po)):
+            raise FeeOnlyLinkRequired(reason)
         invoice.po_id = ref_po.id
         invoice.po_number = ref_po.number
         invoice.po_total = Decimal("0")
@@ -1876,6 +1961,10 @@ async def rematch_from_existing(
     if abs(alloc_total - invoice.amount) > Decimal("0.01"):
         former_po_id = invoice.po_id
         await db.execute(sa_delete(InvoicePoAllocation).where(InvoicePoAllocation.invoice_id == invoice.id))
+        # ISS-0190 pt 4 (Cassie, 07/12/2026): the GR link goes with the PO, as
+        # on Unmatch PO — a goods receipt belongs to a PO, and an unmatched
+        # invoice still pointing at one showed "Not yet matched" next to a GR.
+        await _apply_gr_selection(db, invoice, [])
         invoice.status = "unmatched"
         invoice.po_id = None
         invoice.po_number = None
@@ -1903,9 +1992,26 @@ async def rematch_from_existing(
         ) for r in rows
     ], gr_ids=[uuid.UUID(g) for g in invoice.gr_ids] if invoice.gr_ids else None)
 
-    result = await match(db, invoice, req, matched_by)
+    # An invoice matched before currencies were checked must stay editable; the
+    # caller refuses an edit that itself changes the currency (ISS-0376).
+    result = await match(db, invoice, req, matched_by, check_currency=False)
 
-    if accepted_before and result.status != "matched":
+    if accepted_before and result.status == "matched" and (
+            result.total_amount != total_before or result.variance != variance_before):
+        # INV-3WM-005, read as written (ISS-0425, Cassie 15/12/2026): "If a
+        # later edit changes the total or variance of an accepted invoice, the
+        # acceptance is revoked (note included) and the invoice returns to
+        # exception." Also when the re-match now comes out within tolerance:
+        # the acceptance was given for other numbers, so AP looks again.
+        _revoke_acceptance(result)
+        result.status = "exception"
+        result.exception_reason = (
+            f"The total changed from {total_before:.2f} to {result.total_amount:.2f} "
+            "after the exception was accepted; the acceptance was revoked."
+        )
+        await db.flush()
+        await db.refresh(result)
+    elif accepted_before and result.status != "matched":
         unchanged = (result.status == "exception"
                      and result.total_amount == total_before
                      and result.variance == variance_before)

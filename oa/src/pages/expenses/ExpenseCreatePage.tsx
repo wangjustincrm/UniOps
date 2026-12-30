@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react'
-import { useReplaceTab, Button, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Card } from '@uniops/shell'
+import { useReplaceTab, Button, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Card, TableScroll } from '@uniops/shell'
 import { oaRoutes } from '@/app/routes'
 import { useQuery } from '@tanstack/react-query'
 import { Plus, Trash2, AlertTriangle, Paperclip, X } from 'lucide-react'
-import { cn, todayLocal } from '@/lib/utils'
+import { cn, formatAmount, todayLocal } from '@/lib/utils'
 import { useEditableClaim, useSaveClaim, type EditableFormProps } from '@/lib/editableClaim'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { api, mdmApi } from '@/lib/api'
@@ -11,7 +11,7 @@ import { ReceiptScanButton, type ReceiptFields } from '@/components/ReceiptScanB
 import { AccountPicker, useBudgetAccounts, type BudgetAccount } from '@/components/BudgetAccountPicker'
 import { CardField } from '@/components/LineCardField'
 import { LINE_TABLE_QUERY, useMediaQuery } from '@/lib/useMediaQuery'
-import { isBlankLine, lineMessage, missingFields, useJumpToFirstInvalid, type LineField } from '@/lib/lineValidation'
+import { descriptionTooLong, isBlankLine, lineMessage, missingFields, useJumpToFirstInvalid, type LineField } from '@/lib/lineValidation'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -44,10 +44,16 @@ interface Policy { hst_rate: number }
 // Local calendar date, not UTC — see todayLocal in lib/utils.
 const today = todayLocal
 
+// To the cent, a refund exactly like the purchase it undoes (Math.round alone
+// rounds -0.005 to 0). Refund lines are allowed (OA.md §2.2, ISS-0390).
+function cents(n: number): string {
+  return (Math.sign(n) * Math.round(Math.abs(n) * 100) / 100).toFixed(2)
+}
+
 function calcTax(total: string, rate: number): string {
   const a = parseFloat(total)
-  if (isNaN(a) || a <= 0) return '0.00'
-  return (Math.round(a * rate / (1 + rate) * 100) / 100).toFixed(2)
+  if (isNaN(a)) return '0.00'
+  return cents(a * rate / (1 + rate))
 }
 
 function calcNet(total: string, tax: string): string {
@@ -59,8 +65,8 @@ function calcNet(total: string, tax: string): string {
 // Net-first model: user types the pre-tax Net, tax defaults to net × rate, total = net + tax.
 function calcTaxFromNet(net: string, rate: number): string {
   const n = parseFloat(net)
-  if (isNaN(n) || n <= 0) return '0.00'
-  return (Math.round(n * rate * 100) / 100).toFixed(2)
+  if (isNaN(n)) return '0.00'
+  return cents(n * rate)
 }
 
 function calcTotal(net: string, tax: string): string {
@@ -230,7 +236,9 @@ export default function ExpenseCreatePage({ editClaimId }: EditableFormProps = {
   const lineIssues = showLineErrors
     ? lines.flatMap((l, idx) => {
         const missing = missingFields(l, REQUIRED)
-        return !isBlankLine(l) && missing.length ? [lineMessage(`Line ${idx + 1}`, missing)] : []
+        const tooLong = descriptionTooLong(l.description)
+        return !isBlankLine(l) && (missing.length || tooLong)
+          ? [lineMessage(`Line ${idx + 1}`, missing, tooLong ? [tooLong] : [])] : []
       })
     : []
 
@@ -253,7 +261,7 @@ export default function ExpenseCreatePage({ editClaimId }: EditableFormProps = {
       setFormError('Add at least one line item')
       return
     }
-    if (keptLines.some((l) => missingFields(l, REQUIRED).length)) {
+    if (keptLines.some((l) => missingFields(l, REQUIRED).length || descriptionTooLong(l.description))) {
       setShowLineErrors(true)
       jumpToFirstInvalid()
       return
@@ -308,7 +316,7 @@ export default function ExpenseCreatePage({ editClaimId }: EditableFormProps = {
             value={line.description}
             onChange={(e) => updateLine(idx, { description: e.target.value })}
             placeholder="What was purchased"
-            error={missing.includes('description')}
+            error={missing.includes('description') || (showLineErrors && !!descriptionTooLong(line.description))}
             warning={isOverBudget} inputSize="sm"
           />
           <ReceiptScanButton
@@ -343,11 +351,11 @@ export default function ExpenseCreatePage({ editClaimId }: EditableFormProps = {
           invalid={missing.includes('budget_account_id')}
         />
       ),
+      // No min on Net and Tax: a refund is a line with negative amounts.
       net: (
         <Input
           type="number"
           step="0.01"
-          min="0"
           value={line.net_amount}
           onChange={(e) => handleNetChange(idx, e.target.value)}
           placeholder="0.00"
@@ -359,7 +367,6 @@ export default function ExpenseCreatePage({ editClaimId }: EditableFormProps = {
         <Input inputSize="sm"
           type="number"
           step="0.01"
-          min="0"
           value={line.tax_amount}
           onChange={(e) => handleTaxChange(idx, e.target.value)}
           placeholder="0.00"
@@ -383,7 +390,7 @@ export default function ExpenseCreatePage({ editClaimId }: EditableFormProps = {
       ),
       total: (
         <div className="rounded bg-surface-subtle px-2 py-1.5 text-xs text-right font-mono text-fg-secondary">
-          {line.total_amount ? parseFloat(line.total_amount).toFixed(2) : '—'}
+          {line.total_amount ? formatAmount(line.total_amount, currency) : '—'}
         </div>
       ),
       remove: lines.length > 1 ? (
@@ -486,8 +493,8 @@ export default function ExpenseCreatePage({ editClaimId }: EditableFormProps = {
         </div>
 
         {wide && (
-        <div className="overflow-x-auto">
-          <Table density="compact">
+        <TableScroll scroll="x" bare>
+          <Table density="compact" fit>
             <THead>
               <Tr>
                 <Th className="w-8">#</Th>
@@ -498,7 +505,7 @@ export default function ExpenseCreatePage({ editClaimId }: EditableFormProps = {
                 <Th align="right" className="w-28">Tax (B)</Th>
                 <Th className="w-32">Tax Code</Th>
                 <Th align="right" className="w-28">Total (A)</Th>
-                <Th className="w-8" />
+                <Th pin="end" className="w-8" />
               </Tr>
             </THead>
             <TBody>
@@ -520,7 +527,7 @@ export default function ExpenseCreatePage({ editClaimId }: EditableFormProps = {
                     <Td>{f.tax}</Td>
                     <Td>{f.taxCode}</Td>
                     <Td>{f.total}</Td>
-                    <Td>{f.remove}</Td>
+                    <Td pin="end" className={cn(f.isOverBudget && 'bg-warning-50')}>{f.remove}</Td>
                   </Tr>
                 )
               })}
@@ -530,15 +537,15 @@ export default function ExpenseCreatePage({ editClaimId }: EditableFormProps = {
             <TFoot>
               <Tr className="border-t-2 bg-surface-subtle">
                 <Td colSpan={4} className="text-xs font-semibold text-fg-secondary">Sub-total</Td>
-                <Td align="right" className="text-xs font-mono font-semibold text-primary-700">{grandNet.toFixed(2)}</Td>
-                <Td align="right" className="text-xs font-mono text-fg-muted">{grandTax.toFixed(2)}</Td>
+                <Td align="right" className="text-xs font-mono font-semibold text-primary-700">{formatAmount(grandNet, currency)}</Td>
+                <Td align="right" className="text-xs font-mono text-fg-muted">{formatAmount(grandTax, currency)}</Td>
                 <Td />
-                <Td align="right" className="text-xs font-mono font-semibold">{grandTotal.toFixed(2)}</Td>
-                <Td />
+                <Td align="right" className="text-xs font-mono font-semibold">{formatAmount(grandTotal, currency)}</Td>
+                <Td pin="end" className="bg-surface-subtle" />
               </Tr>
             </TFoot>
           </Table>
-        </div>
+        </TableScroll>
         )}
 
         {/* Phone / tablet: one card per line */}
@@ -573,15 +580,15 @@ export default function ExpenseCreatePage({ editClaimId }: EditableFormProps = {
           <div className="rounded-lg border border-line bg-surface-subtle px-3 py-2 text-xs">
             <div className="flex justify-between text-fg-muted">
               <span>Sub-total net (C)</span>
-              <span className="font-mono font-semibold text-primary-700">{grandNet.toFixed(2)}</span>
+              <span className="font-mono font-semibold text-primary-700">{formatAmount(grandNet, currency)}</span>
             </div>
             <div className="flex justify-between text-fg-muted">
               <span>Tax (B)</span>
-              <span className="font-mono">{grandTax.toFixed(2)}</span>
+              <span className="font-mono">{formatAmount(grandTax, currency)}</span>
             </div>
             <div className="flex justify-between font-semibold text-fg-secondary">
               <span>Total (A)</span>
-              <span className="font-mono">{grandTotal.toFixed(2)}</span>
+              <span className="font-mono">{formatAmount(grandTotal, currency)}</span>
             </div>
           </div>
         </div>
@@ -622,6 +629,7 @@ export default function ExpenseCreatePage({ editClaimId }: EditableFormProps = {
           {(createMutation.error as Error).message}
         </div>
       )}
+      {createMutation.dialog}
     </form>
   )
 }

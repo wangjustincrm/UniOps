@@ -9,17 +9,18 @@
  * an unmarked one reads as a voucher that is already in the ledger.
  */
 import { useQuery } from '@tanstack/react-query'
-import { BookOpen, Loader2 } from 'lucide-react'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Button, Modal as ShellModal, Badge } from '@uniops/shell'
+import { BookOpen } from 'lucide-react'
+import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Button, Modal as ShellModal, Badge, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 import { financeApi } from '@/lib/api'
-import { cn, formatDate } from '@/lib/utils'
+import { cn, formatAmount, formatDate } from '@/lib/utils'
 
 /** The amount a Debit / Credit cell shows; 0 renders blank, so it sorts as empty. */
 function shown(v: string | null | undefined) { return Number(v ?? 0) || null }
 
+// Book (local) currency, CAD; shown as "CA$1,234.00" (ISS-0307).
 function money(v: string | null | undefined) {
   const n = Number(v ?? 0)
-  return n ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''
+  return n ? formatAmount(n, 'CAD') : ''
 }
 
 interface VoucherRow {
@@ -30,9 +31,11 @@ interface VoucherRow {
 }
 interface VouchersResp { account_code: string; period: string; rows: VoucherRow[] }
 
-export function AccountVouchersModal({ accountCode, period, dimsValues, title,
+export function AccountVouchersModal({ accountCode, period, dimsValues, vouchersPath, title,
                                        includeUnposted = false, onClose, onOpenJv }: {
   accountCode: string; period: string; dimsValues?: string | null
+  /** A ready drill path (with its own query) used instead of the account one. */
+  vouchersPath?: string
   title: string; includeUnposted?: boolean
   onClose: () => void; onOpenJv: (jvId: string) => void
 }) {
@@ -40,8 +43,10 @@ export function AccountVouchersModal({ accountCode, period, dimsValues, title,
     ? `?period=${period}&dims_values=${encodeURIComponent(dimsValues)}`
     : `?period=${period}`) + `&include_unposted=${includeUnposted}`
   const { data, isLoading } = useQuery({
-    queryKey: ['ab-vouchers', accountCode, period, dimsValues ?? '', includeUnposted],
-    queryFn: () => financeApi.get<VouchersResp>(`/gl/account-balance/${accountCode}/vouchers${qs}`),
+    queryKey: ['ab-vouchers', accountCode, period, dimsValues ?? '', vouchersPath ?? '', includeUnposted],
+    queryFn: () => financeApi.get<VouchersResp>(vouchersPath
+      ? `${vouchersPath}&include_unposted=${includeUnposted}`
+      : `/gl/account-balance/${accountCode}/vouchers${qs}`),
   })
   const { rows, sort, onSort } = useSortableRows(data?.rows, {
     date: (r) => r.voucher_date, voucher: (r) => r.jv_number,
@@ -50,12 +55,12 @@ export function AccountVouchersModal({ accountCode, period, dimsValues, title,
   })
 
   return (
-    <ShellModal open onClose={onClose} title={title} icon={<BookOpen className="h-4 w-4" />} closeOnBackdrop closeOnEscape={false} size="full" className="max-w-4xl">
+    <ShellModal open onClose={onClose} title={title} icon={<BookOpen className="h-4 w-4" />} closeOnBackdrop size="full" className="max-w-4xl">
       {isLoading ? (
-        <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+        <LoadingState className="py-10" />
       ) : (
-        <div className="overflow-hidden rounded-lg border border-line">
-          <Table density="compact">
+        <TableScroll scroll="x" bare className="rounded-lg border border-line">
+          <Table density="compact" fit>
             <THead>
               <Tr>
                 <SortTh label="Date" sortKey="date" sort={sort} onSort={onSort} className="px-3 py-2 w-24" />
@@ -73,7 +78,7 @@ export function AccountVouchersModal({ accountCode, period, dimsValues, title,
               {rows.map((r, i) => (
                 <Tr key={`${r.jv_id}-${i}`} className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
                   <Td className="whitespace-nowrap font-mono text-xs text-fg-secondary">{formatDate(r.voucher_date)}</Td>
-                  <Td>
+                  <Td className="whitespace-nowrap">
                     <Button variant="link" onClick={() => onOpenJv(r.jv_id)}
                             className="font-mono text-xs">
                       {r.jv_number}
@@ -85,16 +90,16 @@ export function AccountVouchersModal({ accountCode, period, dimsValues, title,
                     )}
                   </Td>
                   <Td className="font-mono text-xs text-fg-secondary">
-                    {r.account_code}{r.account_name ? ` · ${r.account_name}` : ''}
+                    <ClampText>{`${r.account_code}${r.account_name ? ` · ${r.account_name}` : ''}`}</ClampText>
                   </Td>
-                  <Td className="text-fg-secondary">{r.summary || '—'}</Td>
+                  <Td className="text-fg-secondary"><ClampText>{r.summary || '—'}</ClampText></Td>
                   <Td align="right" className="font-mono">{money(r.local_debit)}</Td>
                   <Td align="right" className="font-mono">{money(r.local_credit)}</Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
-        </div>
+        </TableScroll>
       )}
     </ShellModal>
   )

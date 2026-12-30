@@ -31,6 +31,9 @@ const opensInBrowser = (ct: string) => ct === 'application/pdf' || ct.startsWith
 interface Props {
   credit: VendorCredit
   canManage: boolean
+  /** Approve is offered (ISS-0239: not to the person who recorded the credit,
+   *  System Admin excepted). Reject and Void follow canManage alone. */
+  canApprove: boolean
   reviewPending: boolean
   approveError: string | null
   onClose: () => void
@@ -40,7 +43,7 @@ interface Props {
 }
 
 export function CreditDetailDrawer({
-  credit, canManage, reviewPending, approveError, onClose, onApprove, onReject, onVoid,
+  credit, canManage, canApprove, reviewPending, approveError, onClose, onApprove, onReject, onVoid,
 }: Props) {
   const atts = useCreditAttachments(credit.id)
   // A credit still in review cannot have been used yet — nothing to fetch.
@@ -110,11 +113,17 @@ export function CreditDetailDrawer({
                          >
                     Reject
                   </Button>
-                  <Button variant="success" size="sm" onClick={onApprove}
-                          disabled={reviewPending || needsEvidence || (credit.source === 'manual' && !atts.isSuccess)}
-                         >
-                    Approve
-                  </Button>
+                  {canApprove ? (
+                    <Button variant="success" size="sm" onClick={onApprove}
+                            disabled={reviewPending || needsEvidence || (credit.source === 'manual' && !atts.isSuccess)}
+                           >
+                      Approve
+                    </Button>
+                  ) : (
+                    <span className="self-center text-xs text-fg-muted">
+                      You recorded this credit — another person approves it.
+                    </span>
+                  )}
                 </>
               ) : (
                 <Button variant="secondary" size="sm" onClick={onVoid} disabled={reviewPending}

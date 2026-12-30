@@ -5,11 +5,11 @@
  */
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, DatabaseZap, Loader2 } from 'lucide-react'
+import { AlertTriangle, DatabaseZap } from 'lucide-react'
 import { financeApi } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
 
-import { Input, Radio, Modal as ShellModal, Button } from '@uniops/shell'
+import { Input, Radio, Modal as ShellModal, Button, Spinner } from '@uniops/shell'
 
 const FULL_CONFIRM = 'FULL RELOAD'
 
@@ -88,14 +88,20 @@ export function NcSyncModal({ onClose, onSynced }: { onClose: () => void; onSync
   const canStart = !running && !starting && (mode === 'incremental' || confirm === FULL_CONFIRM)
 
   return (
-    <ShellModal open onClose={onClose} title="NC Voucher Sync" icon={<DatabaseZap className="h-4 w-4" />} closeOnBackdrop closeOnEscape={false} size="full" className="max-w-lg">
+    <ShellModal open onClose={onClose} title="NC Voucher Sync" icon={<DatabaseZap className="h-4 w-4" />} closeOnEscape={false} size="full" className="max-w-lg"
+      footer={running ? undefined : (<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Close</Button>
+        <Button type="button" size="md" onClick={start} disabled={!canStart} loading={starting} icon={<DatabaseZap className="h-4 w-4" />}>
+          Start Sync
+        </Button>
+      </>)}>
       <div className="space-y-3">
         {status?.last_run && !running && <RunSummary run={status.last_run} label="Last sync" />}
 
         {running ? (
           <div className="rounded-lg border border-line px-3 py-3 text-sm">
             <div className="flex items-center gap-2 text-fg-secondary">
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Spinner className="h-4 w-4 text-current" />
               Sync in progress ({running.mode})…
             </div>
             <div className="mt-2 font-mono text-xs text-fg-muted">
@@ -113,8 +119,9 @@ export function NcSyncModal({ onClose, onSynced }: { onClose: () => void; onSync
                 <span>
                   <span className="font-medium">Incremental</span>
                   <span className="block text-xs text-fg-muted">
-                    Import only vouchers that are new in NC (by source pk, creationtime watermark).
-                    Existing vouchers are never touched.
+                    Imports vouchers that are new in NC since the last run, and re-imports vouchers
+                    NC has edited since then, so their number, date, lines and amounts follow NC.
+                    Their bank reconciliation matches are re-attached, except in finalized periods.
                   </span>
                 </span>
               </label>
@@ -124,7 +131,7 @@ export function NcSyncModal({ onClose, onSynced }: { onClose: () => void; onSync
                 <span>
                   <span className="font-medium">Full reload</span>
                   <span className="block text-xs text-fg-muted">
-                    Delete ALL NC-sourced vouchers (~39.8k) and re-import everything.
+                    Delete ALL NC-sourced vouchers and re-import everything.
                   </span>
                 </span>
               </label>
@@ -143,14 +150,6 @@ export function NcSyncModal({ onClose, onSynced }: { onClose: () => void; onSync
             )}
 
             {err && <div className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-fg">{err}</div>}
-
-            <div className="flex justify-end gap-2 border-t border-line-subtle pt-3">
-              <Button variant="secondary" size="md" onClick={onClose}>Close</Button>
-              <Button size="md" onClick={start} disabled={!canStart}>
-                {starting ? <Loader2 className="h-4 w-4 animate-spin" /> : <DatabaseZap className="h-4 w-4" />}
-                Start Sync
-              </Button>
-            </div>
           </>
         )}
       </div>

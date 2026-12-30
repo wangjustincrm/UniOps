@@ -6,7 +6,7 @@
  */
 import { Sidebar } from '@uniops/shell'
 import { EPMS_URL } from '@/lib/api'
-import { useBranding } from '@/hooks/useBranding'
+import { usePortalBrand } from '@/hooks/useBranding'
 import { PORTAL_NAV_SECTIONS, isNavItemVisible, resolveNavHref } from './navConfig'
 
 interface PortalSidebarProps {
@@ -35,7 +35,7 @@ export function PortalSidebar({
   userRole, perms, mobileOpen, onClose, collapsed, onToggleCollapse,
 }: PortalSidebarProps) {
   const ctx = { epmsHref, oaHref, vmsHref, financeHref, bookingHref, session, epmsUrl: EPMS_URL }
-  const { data: branding } = useBranding('portal')
+  const brand = usePortalBrand()
 
   // Every entry is a full-page link (as before): Portal pages and the other
   // modules alike, with the session handed off in the URL where needed.
@@ -56,11 +56,7 @@ export function PortalSidebar({
 
   return (
     <Sidebar
-      brand={{
-        name: branding?.name || 'UniOps',
-        tagline: branding?.tagline || 'Admin Portal',
-        logoUrl: branding?.logo_data_url || null,
-      }}
+      brand={brand}
       brandHref="/"
       sections={sections}
       collapsed={collapsed}

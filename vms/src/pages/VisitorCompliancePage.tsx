@@ -10,14 +10,13 @@
 import { useParams } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import {
-  ArrowLeft, AlertCircle, CheckCircle2, ShieldCheck, HardHat, Loader2,
-} from 'lucide-react'
+  ArrowLeft, AlertCircle, CheckCircle2, ShieldCheck, HardHat, } from 'lucide-react'
 import {
   isComplianceFresh, useConfirmPpe, useConfirmTraining, useVisitor,
 } from '@/services/api'
 import { formatDateTime } from '@/lib/utils'
 
-import { Button } from '@uniops/shell'
+import { Button, DetailBackButton, DetailHeader } from '@uniops/shell'
 export default function VisitorCompliancePage() {
   const { visitorId } = useParams<{ visitorId: string }>()
   const { data: visitor, isLoading, error } = useVisitor(visitorId)
@@ -46,15 +45,11 @@ export default function VisitorCompliancePage() {
 
   return (
     <div className="max-w-3xl">
-      <BackLink to="/tasks" className="inline-flex items-center gap-1 text-xs text-fg-muted hover:text-fg-secondary">
-        <ArrowLeft className="h-3 w-3" />
-        Back to task inbox
-      </BackLink>
-
-      <h1 className="mt-2 text-2xl font-semibold text-fg">
-        {visitor.first_name} {visitor.last_name}
-      </h1>
-      <p className="mt-0.5 text-sm text-fg-muted">{visitor.company_name}</p>
+      <DetailHeader
+        back={<BackLink to="/tasks"><DetailBackButton>Back to task inbox</DetailBackButton></BackLink>}
+        title={<>{visitor.first_name} {visitor.last_name}</>}
+        subtitle={visitor.company_name}
+      />
 
       <div className="mt-6 space-y-4">
         <ComplianceCard
@@ -135,10 +130,8 @@ function ComplianceCard({
           disabled={isPending || fresh}
           title={fresh ? 'Already fresh — no action needed' : undefined}
           className="shrink-0"
+          loading={isPending} icon={<CheckCircle2 className="h-4 w-4" />}
         >
-          {isPending
-            ? <Loader2 className="h-4 w-4 animate-spin" />
-            : <CheckCircle2 className="h-4 w-4" />}
           {fresh ? 'Confirmed' : 'Confirm now'}
         </Button>
       </div>

@@ -21,7 +21,43 @@ export interface CheckedLine {
   _file?: File | null
 }
 
-const ASK: Record<LineField, string> = {
+// ── Mileage trips ────────────────────────────────────────────────────────────
+// Date, From, To, Purpose and the distance are required (OA.md §5.1). A trip
+// without From used to be left out of the save with no message (ISS-0390).
+
+export type TripField = 'trip_date' | 'from_location' | 'to_location' | 'purpose' | 'distance_km'
+
+export type CheckedTrip = Record<TripField, string> & {
+  /** Fields that were already empty on the saved claim: an old claim without
+   *  them can still be opened and saved. */
+  _emptyWhenSaved?: TripField[]
+}
+
+const TRIP_FIELDS: TripField[] = ['trip_date', 'from_location', 'to_location', 'purpose', 'distance_km']
+
+/** A trip nobody has started: left out of the save, like a blank line. */
+export function isBlankTrip(t: CheckedTrip): boolean {
+  return !t.from_location.trim() && !t.to_location.trim() && !t.purpose.trim() && !t.distance_km.trim()
+}
+
+/** The empty fields of a trip. 0 km counts as filled in: a draft may hold it,
+ *  submitting it is refused by the server (ISS-0404). */
+export function emptyTripFields(t: Record<TripField, string>): TripField[] {
+  return TRIP_FIELDS.filter((f) =>
+    f === 'distance_km' ? isNaN(parseFloat(t.distance_km)) : !t[f].trim())
+}
+
+/** The required fields the user still has to fill in. */
+export function missingTripFields(t: CheckedTrip): TripField[] {
+  return emptyTripFields(t).filter((f) => !t._emptyWhenSaved?.includes(f))
+}
+
+const ASK: Record<LineField | TripField, string> = {
+  trip_date: 'enter the Date',
+  from_location: 'enter From',
+  to_location: 'enter To',
+  purpose: 'enter the Purpose',
+  distance_km: 'enter the km',
   description: 'enter a Description',
   budget_account_id: 'select a Budget Account',
   net_amount: 'enter the Net amount',
@@ -45,9 +81,21 @@ export function missingFields(l: CheckedLine, required: LineField[]): LineField[
   })
 }
 
-/** "Line 2: select a Budget Account and enter the Net amount" */
-export function lineMessage(where: string, fields: LineField[]): string {
-  const asks = fields.map((f) => ASK[f])
+/** Longest line description the claim can hold (OA.md §2.2). */
+export const MAX_DESCRIPTION = 200
+
+/** What to ask when a description is too long to be saved, else null.
+ *  `prefix` is what the form stores in front of it (a TRV line's category).
+ *  Counted in characters, like the server: an emoji is one (ISS-0404). */
+export function descriptionTooLong(description: string, prefix = ''): string | null {
+  if ([...`${prefix}${description}`.trim()].length <= MAX_DESCRIPTION) return null
+  return `shorten the Description to ${MAX_DESCRIPTION - prefix.length} characters (it has ${[...description].length})`
+}
+
+/** "Line 2: select a Budget Account and enter the Net amount". `more` = asks
+ *  that are not about an empty field. */
+export function lineMessage(where: string, fields: (LineField | TripField)[], more: string[] = []): string {
+  const asks = [...fields.map((f) => ASK[f]), ...more]
   const said = asks.length > 1 ? `${asks.slice(0, -1).join(', ')} and ${asks[asks.length - 1]}` : asks[0]
   return `${where}: ${said}`
 }

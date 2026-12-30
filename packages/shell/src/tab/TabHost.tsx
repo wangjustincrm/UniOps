@@ -1,5 +1,6 @@
 import { useTabStore } from './TabStoreContext'
 import { RouteRenderer } from './RouteRenderer'
+import { TabPane } from './TabPane'
 import type { RouteDef } from './types'
 
 interface TabHostProps {
@@ -62,11 +63,13 @@ export function TabHost({ routes, pageClassName }: TabHostProps) {
               // which pins this tab to its own path independent of the browser URL
               // without nesting a Router — this preserves all app-level React context
               // (QueryClientProvider, zustand stores, etc.) inside the tab.
-              <div className={pageClassName}>
+              // TabPane: the page's own div, which also marks a form tab dirty
+              // on the user's first edit (guardUnsaved, UI-TAB-002, ISS-0392).
+              <TabPane tabKey={t.key} guardUnsaved={t.guardUnsaved} className={pageClassName}>
                 {/* reloadOnQuery: a new path is a new page instance, so its
                     state initialises from the new query (ISS-0150). */}
                 <RouteRenderer key={t.reloadOnQuery ? t.path : undefined} routes={routes} path={t.path!} />
-              </div>
+              </TabPane>
             )}
           </div>
         ))}

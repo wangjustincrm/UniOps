@@ -118,6 +118,60 @@ async def test_documents_the_realignment_approved_get_epms_post_approval_work(
 
 
 @pytest.mark.asyncio
+async def test_oa_claims_the_realignment_approved_get_their_pdf(admin_client, engine, monkeypatch):
+    """ISS-0420 / WF-P-009 (e): an OA claim approved by the edit gets its PDF,
+    asked of expense-api with this service's token; one that only moved does not."""
+    import app.core.background as background
+    from app.services import workflow_realign
+    asked = []
+
+    async def fake_claim_pdf(doc_id, number):
+        asked.append(number)
+
+    def run_now(coro, *, name=None):
+        import asyncio
+        return asyncio.ensure_future(coro)
+
+    monkeypatch.setattr(workflow_realign, "_claim_pdf", fake_claim_pdf)
+    monkeypatch.setattr(background, "spawn", run_now)
+    engine["result"] = {"changed_workflows": ["exp", "cfm"], "errors": [], "realigned": [
+        {"doc_type": "exp", "doc_id": str(uuid.uuid4()), "number": "EXP-DONE", "workflow_key": "exp",
+         "from": "Finance BP", "to": "Approved", "completed": True, "actions": []},
+        {"doc_type": "cfm_trip", "doc_id": str(uuid.uuid4()), "number": "CFM-DONE",
+         "workflow_key": "cfm", "from": "GM", "to": "Approved", "completed": True, "actions": []},
+        {"doc_type": "mil", "doc_id": str(uuid.uuid4()), "number": "MIL-MOVED", "workflow_key": "mil",
+         "from": "GM", "to": "Finance BP", "completed": False, "actions": []}]}
+
+    r = await admin_client.patch(CONFIG_URL, json={"workflow_defs": {"exp": [FM]}})
+    import asyncio
+    await asyncio.sleep(0)
+
+    assert r.status_code == 200
+    assert sorted(asked) == ["CFM-DONE", "EXP-DONE"]
+
+
+@pytest.mark.asyncio
+async def test_claim_pdf_calls_expense_api_as_epms(monkeypatch):
+    import httpx
+    from jose import jwt
+    from app.core.config import settings
+    from app.services import workflow_realign
+    sent = {}
+
+    async def fake_post(self, url, headers=None, **kw):
+        sent["url"], sent["auth"] = url, headers["Authorization"]
+        return httpx.Response(200, json={}, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    doc_id = uuid.uuid4()
+    await workflow_realign._claim_pdf(doc_id, "EXP-1")
+    assert sent["url"] == f"{settings.EXPENSE_API_URL}/api/v1/expenses/{doc_id}/regenerate-pdf"
+    claims = jwt.decode(sent["auth"].split()[1], settings.JWT_SECRET_KEY,
+                        algorithms=[settings.JWT_ALGORITHM])
+    assert claims["type"] == "service" and claims["service"] == "epms"
+
+
+@pytest.mark.asyncio
 async def test_preview_sends_the_proposed_chains_and_saves_nothing(admin_client, engine):
     await admin_client.patch(CONFIG_URL, json={"workflow_defs": {"pa_dir": [FM, BP]}})
     engine["calls"].clear()

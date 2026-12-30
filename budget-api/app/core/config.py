@@ -26,6 +26,7 @@ class Settings(BaseSettings):
         "http://localhost:5177",  # Finance frontend
         "http://localhost:5178",  # Booking frontend
         "http://localhost:3000",
+        "http://localhost:5182",  # Sales frontend
     ]
 
     # ── Database ─────────────────────────────────────────────────────────────
@@ -58,6 +59,10 @@ class Settings(BaseSettings):
     APPROVAL_API_URL: str = "http://localhost:8003/approval/v1"
     EPMS_API_URL: str = "http://localhost:8000"
     FINANCE_API_URL: str = "http://localhost:8004"
+
+    # ── Assistant ─────────────────────────────────────────────────────────────
+    #    Whether this service answers POST /assistant-data/answer/{name} at all.
+    ASSISTANT_ANSWERS_ENABLED: bool = False
 
 
 @lru_cache

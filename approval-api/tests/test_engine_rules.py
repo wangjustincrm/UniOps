@@ -120,7 +120,7 @@ async def test_rules_and_pa_conditions_are_served(engine_db_session, _api):
         {"id": "dept_manager", "role": "dept_manager", "label": "Department Manager"},
         {"id": "gm_or_opm", "role": "gm_or_opm", "label": "GM/OPM"}]}, budget_admin_config={}))
     await db.flush()
-    token = jose_jwt.encode({"sub": str(uuid.uuid4()), "role": "requester"},
+    token = jose_jwt.encode({"type": "access", "sub": str(uuid.uuid4()), "role": "requester"},
                             settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test",
                            headers={"Authorization": f"Bearer {token}"}) as c:

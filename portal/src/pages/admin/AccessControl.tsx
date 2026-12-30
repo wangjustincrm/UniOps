@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react'
-import { Lock, Loader2, Search, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { Lock, Search, AlertCircle, CheckCircle2 } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Checkbox, Chip, Input, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useSortableRows, Card } from '@uniops/shell'
+import { Button, Checkbox, Chip, Input, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useSortableRows, Card, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { epmsApi } from '@/lib/api'
+import { userResyncMessage } from '@/lib/routingResync'
 import { cn } from '@/lib/utils'
+import { acronymCase } from '@/lib/labels'
 import { PortalPageLayout } from '@/components/layout/PortalPageLayout'
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -47,8 +49,13 @@ type Matrix = Record<string, Record<string, boolean>>
  * patch_matrix couples them), so showing it as a separate toggle would let an
  * admin desync the two. See
  * docs/superpowers/specs/2026-08-01-vendor-master-authz-coupling-design.md
+ *
+ * `create_gr` ("Create GR") decides nothing: recording a receipt is gated by
+ * Receive Goods (`epms.gr.receive`), so ticking it promised something the
+ * server refused (ISS-0370). Only the row is hidden — the stored values stay
+ * as they are, because Save sends changed cells only.
  */
-const HIDDEN_PERMISSION_KEYS = new Set<string>(['mdm.vendor.write'])
+const HIDDEN_PERMISSION_KEYS = new Set<string>(['mdm.vendor.write', 'create_gr'])
 
 interface ApiUser {
   id: string
@@ -84,6 +91,8 @@ function useAuthzMatrix() {
   })
 }
 
+const FINANCE_BP = 'finance_bp'
+
 /** user_id (string UUID) → additional role codes. From GET /config/user-roles. */
 function useUserRoles() {
   return useQuery<{ user_roles: Record<string, string[]> }>({
@@ -111,14 +120,6 @@ function useAllUsers() {
 }
 
 // ── Shared UI bits ───────────────────────────────────────────────────────────
-
-function LoadingBlock() {
-  return (
-    <div className="flex items-center justify-center gap-2 py-16 text-sm text-fg-muted">
-      <Loader2 className="h-4 w-4 animate-spin" />Loading…
-    </div>
-  )
-}
 
 function ErrorBlock({ message }: { message: string }) {
   return (
@@ -207,18 +208,15 @@ function PermissionMatrixTab() {
     [defsQ.data],
   )
 
-  // Group permissions by module, preserving the backend-defined sort order.
+  // One group per module (PORTAL.md 4.1): modules in the order of their first
+  // permission, permissions in the backend-defined sort order (ISS-0405).
   const groups = useMemo(() => {
-    const out: { module: string; perms: AuthzPermission[] }[] = []
-    for (const p of permissions) {
-      const last = out[out.length - 1]
-      if (last && last.module === p.module) last.perms.push(p)
-      else out.push({ module: p.module, perms: [p] })
-    }
-    return out
+    const byModule = new Map<string, AuthzPermission[]>()
+    for (const p of permissions) byModule.set(p.module, [...(byModule.get(p.module) ?? []), p])
+    return [...byModule].map(([module, perms]) => ({ module, perms }))
   }, [permissions])
 
-  if (defsQ.isLoading || matrixQ.isLoading) return <LoadingBlock />
+  if (defsQ.isLoading || matrixQ.isLoading) return <LoadingState />
   if (defsQ.isError || matrixQ.isError) {
     return <ErrorBlock message="Failed to load the permission matrix. Please refresh and try again." />
   }
@@ -308,7 +306,9 @@ function PermissionMatrixTab() {
                     )}
                   >
                     <Td className="sticky left-0 whitespace-nowrap bg-surface text-fg-secondary">
-                      {perm.label}
+                      {/* permission_defs labels are worded from the key ("View Pr"); the
+                          short forms are capitalised for display only, data unchanged (ISS-0307). */}
+                      {acronymCase(perm.label)}
                     </Td>
                     {roles.map((r) => {
                       const locked = isLocked(r.code, perm)
@@ -355,8 +355,8 @@ function PermissionMatrixTab() {
             onClick={handleSave}
             disabled={save.isPending}
            
+            loading={save.isPending}
           >
-            {save.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Save
           </Button>
         </div>
@@ -395,7 +395,7 @@ function UserRolesTab() {
   const [filter, setFilter] = useState('')
   const [edits, setEdits] = useState<Record<string, RowEdit>>({})
   const [saving, setSaving] = useState<Record<string, boolean>>({})
-  const [rowMsg, setRowMsg] = useState<Record<string, { ok: boolean; msg: string } | undefined>>({})
+  const [rowMsg, setRowMsg] = useState<Record<string, { tone: 'success' | 'warning' | 'error'; msg: string } | undefined>>({})
 
   const activeRoles = useMemo(
     () => [...(defsQ.data?.roles ?? [])].filter((r) => r.is_active).sort((a, b) => a.sort - b.sort),
@@ -435,8 +435,12 @@ function UserRolesTab() {
     setSaving((s) => ({ ...s, [u.id]: true }))
     setRowMsg((m) => ({ ...m, [u.id]: undefined }))
     try {
-      await epmsApi.put(`/config/users/${u.id}/roles`, { primary: row.primary, additional: row.additional })
-      setRowMsg((m) => ({ ...m, [u.id]: { ok: true, msg: 'Saved' } }))
+      const res = await epmsApi.put<{ routing_resync?: string | null }>(`/config/users/${u.id}/roles`, { primary: row.primary, additional: row.additional })
+      // A primary-role change re-routes the user's documents awaiting approval;
+      // say how many, or warn when that failed (PORTAL ROLE-004, ISS-0433).
+      // Null = only additional roles changed, nothing was re-routed.
+      const resync = userResyncMessage(res?.routing_resync)
+      setRowMsg((m) => ({ ...m, [u.id]: resync ? { tone: resync.tone, msg: resync.text } : { tone: 'success', msg: 'Saved' } }))
       setEdits((prev) => {
         const next = { ...prev }
         delete next[u.id]
@@ -446,7 +450,7 @@ function UserRolesTab() {
       qc.invalidateQueries({ queryKey: ['authz-user-roles'] })
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Save failed'
-      setRowMsg((m) => ({ ...m, [u.id]: { ok: false, msg } }))
+      setRowMsg((m) => ({ ...m, [u.id]: { tone: 'error', msg } }))
     } finally {
       setSaving((s) => ({ ...s, [u.id]: false }))
     }
@@ -466,7 +470,7 @@ function UserRolesTab() {
     primary: (u) => roleLabel(u.role),
   })
 
-  if (defsQ.isLoading || usersQ.isLoading || userRolesQ.isLoading) return <LoadingBlock />
+  if (defsQ.isLoading || usersQ.isLoading || userRolesQ.isLoading) return <LoadingState />
   if (defsQ.isError || usersQ.isError || userRolesQ.isError) {
     return <ErrorBlock message="Failed to load users. Please refresh and try again." />
   }
@@ -482,6 +486,9 @@ function UserRolesTab() {
           onChange={(e) => setFilter(e.target.value)}
         />
       </Card>
+      <p className="text-xs text-fg-muted">
+        Finance BP approves documents only when it is given as an additional role.
+      </p>
 
       <Card className="overflow-x-auto">
         {filtered.length === 0 ? (
@@ -545,6 +552,13 @@ function UserRolesTab() {
                           )
                         })}
                       </div>
+                      {/* PORTAL.md 4.2: Finance BP approves only as an additional role (ISS-0391). */}
+                      {row.primary === FINANCE_BP && (
+                        <p className="mt-1.5 max-w-sm text-xs text-warning-fg">
+                          With Finance BP as the primary role this user gets no approval tasks.
+                          To let them approve, choose another primary role and add Finance BP here.
+                        </p>
+                      )}
                     </Td>
                     <Td>
                       <div className="flex items-center gap-2">
@@ -552,13 +566,14 @@ function UserRolesTab() {
                           onClick={() => handleSave(u)}
                           disabled={!row.touched || isSaving}
                          
+                          loading={isSaving}
                         >
-                          {isSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                           Save
                         </Button>
                         {msg && (
-                          <span className={cn('flex items-center gap-1 text-xs', msg.ok ? 'text-success-fg' : 'text-danger-fg')}>
-                            {msg.ok ? <CheckCircle2 className="h-3.5 w-3.5" /> : <AlertCircle className="h-3.5 w-3.5" />}
+                          <span className={cn('flex max-w-xs items-start gap-1 text-xs',
+                            msg.tone === 'success' ? 'text-success-fg' : msg.tone === 'warning' ? 'text-warning-fg' : 'text-danger-fg')}>
+                            {msg.tone === 'success' ? <CheckCircle2 className="mt-px h-3.5 w-3.5 shrink-0" /> : <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" />}
                             {msg.msg}
                           </span>
                         )}

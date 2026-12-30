@@ -1,14 +1,39 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Pencil } from 'lucide-react'
+import { Pencil } from 'lucide-react'
 import { epmsApi, mdmApi } from '@/lib/api'
+import { userResyncMessage } from '@/lib/routingResync'
 import { formatDate } from '@/lib/utils'
-import { useConfirmDialog } from '@/components/ConfirmDialog'
-import { Checkbox, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, Card } from '@uniops/shell'
+import { useConfirmDialog } from '@uniops/shell'
+import { ActionMessage, Checkbox, FormField, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, Card, ClampText, TableScroll, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 import {
   FIELD_LABEL, NcPill, PAY_TYPE_LABEL, SOURCE_LABEL, STATUS_LABEL, StaffShell, fieldValue, StatusPill, TODO_LABEL, targetText, useStaffPerm, type Department, type NcTodoRow, type StaffRow,
 } from './shared'
+
+/** A history entry in words (ISS-0405). The server stores the field's own name,
+ *  " (kept)" behind it for a Keep Current decision, and the declined ADP value
+ *  inside that decision's reason. */
+function historyText(h: { field: string; old_value: string | null; new_value: string | null; reason: string | null }) {
+  const name = h.field.replace(/ \(kept\)$/, '')
+  const kept = /^(Keep Current; ADP has )(.+)$/.exec(h.reason ?? '')
+  const reason = kept && kept[2] !== 'empty' ? kept[1] + fieldValue(name, kept[2]) : h.reason
+  return {
+    field: (FIELD_LABEL[name] ?? name) + (name === h.field ? '' : ' (kept)') + (reason ? ` (${reason})` : ''),
+    from: fieldValue(name, h.old_value),
+    to: fieldValue(name, h.new_value),
+  }
+}
+
+/** History "By": the person who made the change (EMPLOYEES.md §3 History), with
+ * where it came from. Follow ADP and an applied import are recorded as import
+ * changes but carry the HR user who clicked (ISS-0420); "ADP import" alone only
+ * when no user is recorded. */
+function historyBy(h: { from_import: boolean; by: string | null; reason: string | null }): string {
+  if (!h.from_import) return h.by ?? '—'
+  if (!h.by) return 'ADP import'
+  return `${h.by} (${h.reason?.startsWith('Follow ADP') ? 'Follow ADP' : 'ADP import'})`
+}
 
 interface Difference { field: string; label: string; employee: string | null; user: string | null; value: unknown }
 interface HistoryRow {
@@ -29,15 +54,6 @@ function Line({ label, children }: { label: string; children: React.ReactNode })
       <dt className="text-xs text-fg-muted">{label}</dt>
       <dd className="text-sm text-fg">{children || '—'}</dd>
     </div>
-  )
-}
-
-function Field({ label, wide, children }: { label: string; wide?: boolean; children: React.ReactNode }) {
-  return (
-    <label className={wide ? 'col-span-2 block' : 'block'}>
-      <span className="mb-1 block text-xs text-fg-muted">{label}</span>
-      {children}
-    </label>
   )
 }
 
@@ -93,6 +109,9 @@ export default function StaffDetail() {
   // Edit mode holds every field here until Save, so nobody changes a record without knowing it.
   const [draft, setDraft] = useState<Draft | null>(null)
   const [saved, setSaved] = useState(false)
+  // Result of "Apply to user": how many documents awaiting approval were
+  // re-routed, or a warning when that failed (PORTAL ROLE-004, ISS-0433).
+  const [userNotice, setUserNotice] = useState<ReturnType<typeof userResyncMessage>>(null)
 
   const run = async (action: () => Promise<unknown>) => {
     if (busy) return
@@ -116,7 +135,11 @@ export default function StaffDetail() {
       confirmLabel: 'Continue',
       tone: 'primary',
     }))) return
-    run(() => epmsApi.patch(`/users/${e.user!.id}`, { [d.field]: d.value }))
+    setUserNotice(null)
+    run(async () => {
+      const res = await epmsApi.patch<{ routing_resync?: string | null }>(`/users/${e.user!.id}`, { [d.field]: d.value })
+      setUserNotice(userResyncMessage(res?.routing_resync))
+    })
   }
   const markLeft = () => run(async () => {
     await mdmApi.post(`/staff/${e.id}/leave`, { left_on: leftOn })
@@ -127,32 +150,32 @@ export default function StaffDetail() {
 
   return (
     <StaffShell permission="employee.view">
-      <Link to="/mdm/staff" className="mb-3 inline-flex items-center gap-1 text-sm text-fg-muted hover:text-fg">
-        <ArrowLeft className="h-4 w-4" />Staff
-      </Link>
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold text-fg">{e.display_name}</h1>
-        <span className="font-mono text-sm text-fg-muted">{e.employee_number}</span>
-        <StatusPill status={e.status} />
-        <div className="ml-auto flex gap-2">
+      <DetailHeader
+        className="mb-4"
+        back={<Link to="/mdm/staff"><DetailBackButton>Back to Staff</DetailBackButton></Link>}
+        title={e.display_name}
+        status={<>
+          <span className="font-mono text-sm text-fg-muted">{e.employee_number}</span>
+          <StatusPill status={e.status} />
+        </>}
+        actions={<>
           {admin && !e.user && e.status !== 'left' && (
-            <Button size="md" onClick={() => navigate(`/mdm/users?from_employee=${e.id}`)}>Create user</Button>
+            <DocAction action="create" onClick={() => navigate(`/mdm/users?from_employee=${e.id}`)}>Create user</DocAction>
           )}
-          {editable && e.status !== 'left' && <Button variant="secondary" size="md" onClick={() => setLeaving(true)}>Mark as Left</Button>}
+          {editable && e.status !== 'left' && <DocAction action="deactivate" onClick={() => setLeaving(true)}>Mark as Left</DocAction>}
           {editable && e.status === 'left' && (
-            <Button variant="secondary" size="md" disabled={busy} onClick={() => run(() => mdmApi.post(`/staff/${e.id}/reinstate`))}>Reinstate</Button>
+            <DocAction action="activate" disabled={busy} onClick={() => run(() => mdmApi.post(`/staff/${e.id}/reinstate`))}>Reinstate</DocAction>
           )}
-          {admin && <Button variant="secondary" size="md" onClick={() => setCorrecting(true)}>Correct number</Button>}
-        </div>
-      </div>
-
-      {error && <p className="mb-3 text-sm text-danger-fg">{error}</p>}
+          {admin && <DocAction action="edit" onClick={() => setCorrecting(true)}>Correct number</DocAction>}
+        </>}
+        error={error}
+      />
 
       {leaving && (
-        <Card inset className="mb-4 flex flex-wrap items-center gap-3 p-3">
-          <label className="text-sm text-fg-secondary">Left on <Input type="date" className="ml-1" value={leftOn} onChange={(ev) => setLeftOn(ev.target.value)} /></label>
+        <Card inset className="mb-4 flex flex-wrap items-end gap-3 p-3">
+          <FormField label="Left on"><Input type="date" value={leftOn} onChange={(ev) => setLeftOn(ev.target.value)} /></FormField>
           {e.user?.is_active && (
-            <label className="flex items-center gap-1.5 text-sm text-fg-secondary">
+            <label className="flex items-center gap-1.5 pb-2 text-sm text-fg-secondary">
               <Checkbox checked={deactivate} onChange={(ev) => setDeactivate(ev.target.checked)} />
               Also deactivate their user ({e.user.email})
             </label>
@@ -190,18 +213,20 @@ export default function StaffDetail() {
               </span>
             )}
           </div>
-          <Table density="compact">
-            <THead><Tr className="text-left text-xs text-fg-muted"><Th>Field</Th><Th>Now in UniOps</Th><Th>In ADP</Th></Tr></THead>
+          <TableScroll scroll="x" bare>
+          <Table fit density="compact">
+            <THead><Tr><Th>Field</Th><Th>Now in UniOps</Th><Th>In ADP</Th></Tr></THead>
             <TBody>
               {e.adp_pending.map((d) => (
                 <Tr key={d.field}>
                   <Td>{FIELD_LABEL[d.field] ?? d.field}</Td>
-                  <Td>{fieldValue(d.field, d.current)}</Td>
-                  <Td className="font-medium">{fieldValue(d.field, d.adp)}</Td>
+                  <Td><ClampText>{fieldValue(d.field, d.current)}</ClampText></Td>
+                  <Td className="font-medium"><ClampText>{fieldValue(d.field, d.adp)}</ClampText></Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
+          </TableScroll>
           <p className="mt-2 text-xs text-info-fg">
             Follow ADP writes the ADP values. Keep Current leaves the record as it is and is not asked again until ADP changes these fields once more.
           </p>
@@ -221,40 +246,40 @@ export default function StaffDetail() {
           </div>
           {draft ? (
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Name"><Input className="w-full" value={draft.display_name} disabled={busy} onChange={(ev) => set('display_name')(ev.target.value)} /></Field>
-              <Field label="Payroll name"><Input className="w-full" value={draft.payroll_name} disabled={busy} onChange={(ev) => set('payroll_name')(ev.target.value)} /></Field>
-              <Field label="Work email"><Input className="w-full" type="email" value={draft.work_email} disabled={busy} onChange={(ev) => set('work_email')(ev.target.value)} /></Field>
-              <Field label="Job title"><Input className="w-full" value={draft.job_title} disabled={busy} onChange={(ev) => set('job_title')(ev.target.value)} /></Field>
-              <Field label="ADP department"><Input className="w-full" value={draft.adp_department} disabled={busy} onChange={(ev) => set('adp_department')(ev.target.value)} /></Field>
-              <Field label="UniOps department">
+              <FormField label="Name"><Input className="w-full" value={draft.display_name} disabled={busy} onChange={(ev) => set('display_name')(ev.target.value)} /></FormField>
+              <FormField label="Payroll name"><Input className="w-full" value={draft.payroll_name} disabled={busy} onChange={(ev) => set('payroll_name')(ev.target.value)} /></FormField>
+              <FormField label="Work email"><Input className="w-full" type="email" value={draft.work_email} disabled={busy} onChange={(ev) => set('work_email')(ev.target.value)} /></FormField>
+              <FormField label="Job title"><Input className="w-full" value={draft.job_title} disabled={busy} onChange={(ev) => set('job_title')(ev.target.value)} /></FormField>
+              <FormField label="ADP department"><Input className="w-full" value={draft.adp_department} disabled={busy} onChange={(ev) => set('adp_department')(ev.target.value)} /></FormField>
+              <FormField label="UniOps department">
                 <Select className="w-full" value={draft.department_id} disabled={busy} onChange={(ev) => set('department_id')(ev.target.value)}>
                   <option value="">Not set</option>
                   {depts?.items.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                 </Select>
-              </Field>
+              </FormField>
               {e.status === 'left' ? (
-                <Field label="Left on"><Input className="w-full" type="date" value={draft.left_on} disabled={busy} onChange={(ev) => set('left_on')(ev.target.value)} /></Field>
+                <FormField label="Left on"><Input className="w-full" type="date" value={draft.left_on} disabled={busy} onChange={(ev) => set('left_on')(ev.target.value)} /></FormField>
               ) : (
-                <Field label="Status">
+                <FormField label="Status">
                   <Select className="w-full" value={draft.status} disabled={busy} onChange={(ev) => set('status')(ev.target.value as Draft['status'])}>
                     <option value="active">Active</option>
                     <option value="on_leave">On Leave</option>
                   </Select>
-                </Field>
+                </FormField>
               )}
-              <Field label="Hire date"><Input className="w-full" type="date" value={draft.hire_date} disabled={busy} onChange={(ev) => set('hire_date')(ev.target.value)} /></Field>
-              <Field label="Pay type">
+              <FormField label="Hire date"><Input className="w-full" type="date" value={draft.hire_date} disabled={busy} onChange={(ev) => set('hire_date')(ev.target.value)} /></FormField>
+              <FormField label="Pay type">
                 <Select className="w-full" value={draft.pay_type} disabled={busy} onChange={(ev) => set('pay_type')(ev.target.value)}>
                   <option value="">Not set</option>
                   <option value="hourly">Hourly</option>
                   <option value="salaried">Salaried</option>
                 </Select>
-              </Field>
+              </FormField>
               <label className="flex items-center gap-1.5 self-end pb-2 text-sm text-fg">
                 <Checkbox checked={draft.is_manager} disabled={busy} onChange={(ev) => set('is_manager')(ev.target.checked)} />
                 Manager
               </label>
-              <Field label="Notes" wide><Textarea className="w-full" rows={2} value={draft.notes} disabled={busy} onChange={(ev) => set('notes')(ev.target.value)} /></Field>
+              <FormField label="Notes" className="col-span-2"><Textarea className="w-full" rows={2} value={draft.notes} disabled={busy} onChange={(ev) => set('notes')(ev.target.value)} /></FormField>
               {e.source === 'adp' && (
                 <p className="col-span-2 rounded-md bg-warning-soft px-3 py-2 text-xs text-warning-fg">
                   If a later ADP roster has a different value for name, payroll name, email, job title, ADP department or status
@@ -301,15 +326,16 @@ export default function StaffDetail() {
               <>
                 <p className="text-sm text-fg">{e.user.full_name} · {e.user.email} {!e.user.is_active && '(inactive)'}</p>
                 {e.differences.length > 0 && (
-                  <Table density="compact" className="mt-3">
-                    <THead><Tr className="text-left text-xs text-fg-muted"><Th>Field</Th><Th>Employee</Th><Th>User</Th><Th /></Tr></THead>
+                  <TableScroll scroll="x" bare className="mt-3">
+                  <Table fit density="compact">
+                    <THead><Tr><Th>Field</Th><Th>Employee</Th><Th>User</Th><Th pin="end" /></Tr></THead>
                     <TBody>
                       {e.differences.map((d) => (
                         <Tr key={d.field}>
                           <Td>{d.label}</Td>
-                          <Td>{d.employee ?? '—'}</Td>
-                          <Td>{d.user ?? '—'}</Td>
-                          <Td align="right">
+                          <Td><ClampText>{d.employee ?? '—'}</ClampText></Td>
+                          <Td><ClampText>{d.user ?? '—'}</ClampText></Td>
+                          <Td pin="end" align="right">
                             {admin && <Button variant="link" className="text-xs" disabled={busy}
                               onClick={() => applyDifference(d)}>Apply to user</Button>}
                           </Td>
@@ -317,6 +343,12 @@ export default function StaffDetail() {
                       ))}
                     </TBody>
                   </Table>
+                  </TableScroll>
+                )}
+                {userNotice && (
+                  <div className="mt-3">
+                    <ActionMessage tone={userNotice.tone} onDismiss={() => setUserNotice(null)}>{userNotice.text}</ActionMessage>
+                  </div>
                 )}
               </>
             ) : <p className="text-sm text-fg-muted">No user account.</p>}
@@ -341,22 +373,25 @@ export default function StaffDetail() {
 
       <Card as="section" className="mt-4 overflow-hidden">
         <h2 className="px-4 pt-4 text-sm font-semibold text-fg">History</h2>
-        <div className="mt-2 max-h-80 overflow-auto">
-          <Table>
+        <TableScroll bare maxHeight="max-h-80" className="mt-2">
+          <Table fit>
             <THead><Tr><Th>When</Th><Th>Field</Th><Th>Old</Th><Th>New</Th><Th>By</Th></Tr></THead>
             <TBody>
-              {e.history.map((h, i) => (
-                <Tr key={i}>
-                  <Td>{formatDate(h.at)}</Td>
-                  <Td>{h.field}{h.reason ? ` (${h.reason})` : ''}</Td>
-                  <Td>{h.old_value ?? '—'}</Td>
-                  <Td>{h.new_value ?? '—'}</Td>
-                  <Td>{h.from_import ? 'ADP import' : h.by ?? '—'}</Td>
-                </Tr>
-              ))}
+              {e.history.map((h, i) => {
+                const text = historyText(h)
+                return (
+                  <Tr key={i}>
+                    <Td>{formatDate(h.at)}</Td>
+                    <Td><ClampText>{text.field}</ClampText></Td>
+                    <Td><ClampText>{text.from}</ClampText></Td>
+                    <Td><ClampText>{text.to}</ClampText></Td>
+                    <Td><ClampText>{historyBy(h)}</ClampText></Td>
+                  </Tr>
+                )
+              })}
             </TBody>
           </Table>
-        </div>
+        </TableScroll>
       </Card>
       {dlg.dialog}
     </StaffShell>

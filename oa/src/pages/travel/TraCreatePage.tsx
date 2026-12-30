@@ -7,11 +7,7 @@ import { todayLocal } from '@/lib/utils'
 import { useEditableClaim, useSaveClaim, type EditableFormProps } from '@/lib/editableClaim'
 import { TravelerPicker, type Traveler } from '@/components/TravelerPicker'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
-
-const TRANSPORT = [
-  ['airplane', 'Airplane'], ['train', 'Train'], ['ship', 'Ship'], ['car', 'Car'],
-  ['accommodation', 'Accommodation'], ['meal', 'Meal'], ['other', 'Other'],
-] as const
+import { TRAVEL_MODES } from '@/lib/travelModes'
 
 const today = todayLocal
 
@@ -132,7 +128,7 @@ export default function TraCreatePage({ editClaimId }: EditableFormProps = {}) {
         <div>
           <label className="mb-1 block text-xs font-medium text-fg-secondary">Transportation & Accommodation</label>
           <div className="flex flex-wrap gap-3">
-            {TRANSPORT.map(([k, lbl]) => (
+            {TRAVEL_MODES.map(([k, lbl]) => (
               <label key={k} className="inline-flex items-center gap-1.5 text-sm text-fg-secondary">
                 <Checkbox checked={modes.includes(k)} onChange={() => toggleMode(k)} />{lbl}
               </label>
@@ -162,6 +158,7 @@ export default function TraCreatePage({ editClaimId }: EditableFormProps = {}) {
       <Button type="submit" size="sm" disabled={mutation.isPending} className="self-start">
         {mutation.isPending ? 'Saving…' : editing ? 'Save Changes' : 'Save Draft'}
       </Button>
+      {mutation.dialog}
     </form>
   )
 }

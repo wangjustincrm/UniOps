@@ -246,10 +246,11 @@ def pa_invoice_window(db) -> dict:
 # 记录上设置". Whether it can depends on the system cap, so the conclusion and
 # the sentences that contradict it are both worked out from it.
 _CANNOT_PREPAY = (r"不(可以|能|支持|允许)\S{0,6}(预付|建)", r"无法\S{0,6}(预付|建)",
-                  r"(需要|必须|得|应该?)先?\S{0,12}(设置|设定|配置|填写?)",
+                  # "不需要先设置" says the opposite, and 应该? also took the 应 of 供应商 (found 26/11).
+    r"(?<![不无])(?<!不用)(?<!不是)(?<!并非)(?<!不一定)(?<!未必)(需要|必须|得先|应该|应当)先?\S{0,12}(设置|设定|配置|填写?)",
                   r"没有\S{0,6}预付(款)?(政策|策略|条款)",
                   r"\b(cannot|can't|can not|not be able to|not allowed to)\b[^.]{0,30}\bprepa",
-                  r"\b(must|needs? to|has to|have to)\b[^.]{0,20}\bset\b",
+                  r"(?<!not )(?<!n't )(?<!no )\b(must|needs? to|has to|have to)\b[^.]{0,20}\bset\b",
                   r"\bno prepayment (policy|terms)\b")
 _CAN_PREPAY = (r"(?<!不)(?<!不能)(可以|能够?)\S{0,6}(预付|建)", r"\bcan be (prepaid|created)\b")
 
@@ -303,6 +304,10 @@ def _policy_words(ns: dict, task_type: str) -> str:
     if not email:
         return "no email"
     return "an email at once" if mode == "immediate" else "a line in the daily digest email"
+
+
+_POLICY_WORDS_ZH = {"no email": "不发邮件", "an email at once": "立即发一封邮件",
+                    "a line in the daily digest email": "写进每日摘要邮件"}
 
 
 async def approval_email_policy(db) -> dict:
@@ -388,5 +393,7 @@ async def oa_email_policy(db) -> dict:
     approval step (manual_reminder.expense_approval_task_types)."""
     cfg = await _config(db)
     ns = (cfg.notification_settings if cfg else None) or {}
-    return {f"approve_{t}": _policy_words(ns, f"approve_{t}")
+    said = {f"approve_{t}": _policy_words(ns, f"approve_{t}")
             for t in ("exp", "mil", "trv", "tra")}
+    # The same for the card's Chinese text, which no model words (ISS-0285).
+    return {**said, **{f"{k}_zh": _POLICY_WORDS_ZH[words] for k, words in said.items()}}

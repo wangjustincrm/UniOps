@@ -29,6 +29,8 @@ export type TaskType =
   // PO sign-off (NC imports). document_type is 'posign', not 'po'.
   | 'sign_po'
   | 'revise_po_signoff'
+  // Sales (sales-api, document_type 'sales'): sales_<event>, labelled in lib/taskTypes.ts.
+  | `sales_${string}`
 
 export interface ApiTask {
   id: string
@@ -44,6 +46,8 @@ export interface ApiTask {
   description?: string
   due_date?: string
   amount?: number
+  // The document's currency (ISS-0315); null for non-EPMS documents = CAD.
+  currency?: string | null
   vendor?: string
   is_completed: boolean
   created_at: string

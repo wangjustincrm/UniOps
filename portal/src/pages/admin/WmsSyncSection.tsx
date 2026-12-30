@@ -20,7 +20,7 @@
  */
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Loader2, RefreshCw, Warehouse } from 'lucide-react'
+import { AlertTriangle, RefreshCw, Warehouse } from 'lucide-react'
 import { mrpApi } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
 
@@ -192,15 +192,11 @@ export function WmsSyncSection() {
             className="w-24"
           />
         </label>
-        <Button size="md" type="button" onClick={saveInterval} disabled={saving}>
-          {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Warehouse className="h-4 w-4" />}
+        <Button size="md" type="button" onClick={saveInterval} disabled={saving} loading={saving} icon={<Warehouse className="h-4 w-4" />}>
           Save
         </Button>
         <Button variant="secondary" size="md" type="button" onClick={syncNow}
-                disabled={syncing || status?.running || status?.configured === false}>
-          {syncing || status?.running
-            ? <Loader2 className="h-4 w-4 animate-spin" />
-            : <RefreshCw className="h-4 w-4" />}
+                disabled={syncing || status?.running || status?.configured === false} loading={syncing || status?.running} icon={<RefreshCw className="h-4 w-4" />}>
           Sync now
         </Button>
       </div>

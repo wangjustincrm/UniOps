@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
 import { displayTimeZone, formatAmount, formatDate, todayISO } from '@/lib/utils'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, Badge } from '@uniops/shell'
+import { SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, Badge, ClampText } from '@uniops/shell'
 
 function PaTypeBadge({ type }: { type: string }) {
   return type === 'prepayment' ? (
@@ -43,7 +43,7 @@ export default function FinanceBpDashboard() {
         <StatCard
           title="PAs In Review"
           value={kpi('PAs In Review')?.value ?? '—'}
-          subtitle="Awaiting your review"
+          subtitle="All PAs in review"
           alert={kpi('PAs In Review')?.alert}
         />
         <StatCard title="Approved Today" value={kpi('Approved Today')?.value ?? '—'} subtitle={todayStr} />
@@ -76,32 +76,32 @@ export default function FinanceBpDashboard() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <Table density="compact">
+            <Table fit>
               <THead>
-                <Tr className="text-left">
+                <Tr>
                   <SortTh label="PA #" sortKey="pa_number" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                   <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                   <SortTh label="PO #" sortKey="po_number" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                   <SortTh label="Type" sortKey="pa_type" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                   <SortTh label="Amount" sortKey="payment_amount" sort={sort} onSort={onSort} align="right" className="pb-2 font-medium text-fg-muted" />
                   <SortTh label="Created" sortKey="created_at" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
-                  <Th></Th>
+                  <Th pin="end"></Th>
                 </Tr>
               </THead>
               <TBody>
                 {inReview.map((pa) => (
-                  <Tr key={pa.id} className="hover:bg-surface-subtle">
+                  <Tr key={pa.id} className="group hover:bg-surface-subtle">
                     <Td className="pr-3">
-                      <Link to={`/pa/${pa.id}`} className="font-mono text-xs text-primary-600 hover:underline">
+                      <Link to={`/pa/${pa.id}`} className="font-mono text-xs text-primary-600 hover:underline whitespace-nowrap">
                         {pa.pa_number}
                       </Link>
                     </Td>
-                    <Td className="pr-3 max-w-[150px] truncate text-fg-secondary">{pa.vendor_name}</Td>
+                    <Td className="pr-3 text-fg-secondary"><ClampText>{pa.vendor_name}</ClampText></Td>
                     <Td className="pr-3">
                       {/* A payment may settle several POs. The row has space for
                           one, so it names the primary and counts the rest —
                           showing the primary alone reads as the whole payment. */}
-                      <span className="font-mono text-xs text-fg-secondary">
+                      <span className="font-mono text-xs text-fg-secondary whitespace-nowrap">
                         {pa.po_number ?? '—'}
                         {(pa.po_numbers?.length ?? 0) > 1 && (
                           <span className="ml-1 text-fg-muted">+{(pa.po_numbers?.length ?? 1) - 1}</span>
@@ -109,11 +109,11 @@ export default function FinanceBpDashboard() {
                       </span>
                     </Td>
                     <Td className="pr-3"><PaTypeBadge type={pa.pa_type} /></Td>
-                    <Td align="right" className="pr-3 font-mono text-fg">
+                    <Td align="right" className="pr-3 font-mono text-fg whitespace-nowrap">
                       {formatAmount(Number(pa.payment_amount), pa.currency)}
                     </Td>
-                    <Td className="pr-3 text-fg-muted">{formatDate(pa.created_at)}</Td>
-                    <Td>
+                    <Td className="pr-3 text-fg-muted whitespace-nowrap">{formatDate(pa.created_at)}</Td>
+                    <Td pin="end" className="group-hover:bg-surface-subtle">
                       <Link to={`/pa/${pa.id}`} className="text-xs text-primary-600 hover:underline whitespace-nowrap">
                         Review →
                       </Link>

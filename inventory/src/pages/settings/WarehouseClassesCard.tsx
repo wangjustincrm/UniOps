@@ -4,11 +4,10 @@
 // unclassified warehouse never takes part in the WMS comparison.
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Loader2 } from 'lucide-react'
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, SortTh, useSortableRows, Select, TBody, THead, Table, Td, Th, Tr } from '@uniops/shell'
+import { AlertTriangle } from 'lucide-react'
+import { ActionMessages, useActionMessages, Badge, Button, Card, CardContent, CardHeader, CardTitle, ClampText, Input, SortTh, useSortableRows, Select, TBody, THead, Table, TableScroll, Td, Th, Tr } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 import { formatNumber } from '@/lib/time'
-import type { useToasts } from '@/hooks/useToasts'
 import { settingsApi, type WarehouseClass, type WarehouseClassRow } from './settingsApi'
 
 const CLASS_LABELS: Record<WarehouseClass, string> = {
@@ -22,10 +21,10 @@ const CLASS_LABELS: Record<WarehouseClass, string> = {
 const CLASS_ORDER: WarehouseClass[] = ['wms', 'external', 'production', 'transient', 'other']
 
 
-function Row({ row, canAdmin, toasts }: {
+function Row({ row, canAdmin, msgs }: {
   row: WarehouseClassRow
   canAdmin: boolean
-  toasts: ReturnType<typeof useToasts>
+  msgs: ReturnType<typeof useActionMessages>
 }) {
   const queryClient = useQueryClient()
   const original = { cls: row.warehouse_class, note: row.note ?? '' }
@@ -37,7 +36,7 @@ function Row({ row, canAdmin, toasts }: {
   const save = useMutation({
     mutationFn: () => settingsApi.putWarehouseClass(row.code, cls as WarehouseClass, note.trim() || null),
     onMutate: () => setError(null),
-    onSuccess: () => toasts.success(`${row.code} saved.`),
+    onSuccess: () => msgs.success(`${row.code} saved.`),
     onError: (err) => setError(err instanceof Error ? err.message : 'Save failed.'),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['inv-warehouse-classes'] }),
   })
@@ -51,10 +50,10 @@ function Row({ row, canAdmin, toasts }: {
         {!row.in_nc && <Badge variant="neutral" className="ml-2">Not in NC</Badge>}
       </Td>
       <Td>
-        {row.name ?? '—'}
+        <ClampText className="min-w-32">{row.name ?? '—'}</ClampText>
         {row.costed === false && <Badge variant="warning" className="ml-2">Not costed</Badge>}
       </Td>
-      <Td align="right" className="tabular-nums">{formatNumber(row.on_hand_qty)}</Td>
+      <Td align="right" className="whitespace-nowrap tabular-nums">{formatNumber(row.on_hand_qty)}</Td>
       <Td>
         {canAdmin ? (
           <Select
@@ -73,21 +72,22 @@ function Row({ row, canAdmin, toasts }: {
       <Td>
         {canAdmin ? (
           <Input value={note} maxLength={500} aria-label={`Note for ${row.code}`}
+            title={note || undefined}
             onChange={(e) => setNote(e.target.value)}
           />
         ) : (
-          <span className="text-fg-secondary">{row.note || '—'}</span>
+          <ClampText className="min-w-32 text-fg-secondary">{row.note || '—'}</ClampText>
         )}
         {error && <p role="alert" className="mt-1 text-xs text-danger-fg">{error}</p>}
       </Td>
       {canAdmin && (
-        <Td align="right">
+        <Td align="right" pin="end" className={cn(unclassified && 'bg-warning-50')}>
           <Button
             size="sm" variant="secondary"
             disabled={!dirty || cls === 'unclassified' || save.isPending}
             onClick={() => { if (!save.isPending) save.mutate() }}
+            loading={save.isPending}
           >
-            {save.isPending && <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />}
             Save
           </Button>
         </Td>
@@ -96,10 +96,10 @@ function Row({ row, canAdmin, toasts }: {
   )
 }
 
-export function WarehouseClassesCard({ canAdmin, toasts }: {
+export function WarehouseClassesCard({ canAdmin }: {
   canAdmin: boolean
-  toasts: ReturnType<typeof useToasts>
 }) {
+  const msgs = useActionMessages()
   const q = useQuery({ queryKey: ['inv-warehouse-classes'], queryFn: settingsApi.warehouseClasses })
   const data = q.data
   // Sorted on the SAVED values, so a row being edited does not jump away.
@@ -111,7 +111,7 @@ export function WarehouseClassesCard({ canAdmin, toasts }: {
       ? 'Unclassified' : CLASS_LABELS[r.warehouse_class as WarehouseClass] ?? r.warehouse_class),
     note: (r) => r.note,
   })
-  const th = 'px-3 py-2 font-medium'
+  const th = 'py-2 font-medium'
 
   return (
     <Card>
@@ -141,17 +141,18 @@ export function WarehouseClassesCard({ canAdmin, toasts }: {
         {data && data.items.length === 0 && (
           <p className="text-sm text-fg-muted">No NC warehouses yet — run a sync first.</p>
         )}
+        <ActionMessages {...msgs.props} />
         {data && data.items.length > 0 && (
-          <div className="overflow-x-auto rounded-lg border border-line">
-            <Table density="compact">
+          <TableScroll scroll="x" bare className="rounded-lg border border-line">
+            <Table fit density="compact">
               <THead>
-                <Tr className="text-left text-xs text-fg-muted">
+                <Tr>
                   <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className={th} />
                   <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className={th} />
                   <SortTh label="On-hand qty" sortKey="qty" sort={sort} onSort={onSort} align="right" className={th} />
                   <SortTh label="Class" sortKey="cls" sort={sort} onSort={onSort} className={th} />
                   <SortTh label="Note" sortKey="note" sort={sort} onSort={onSort} className={th} />
-                  {canAdmin && <Th />}
+                  {canAdmin && <Th pin="end" />}
                 </Tr>
               </THead>
               <TBody>
@@ -160,12 +161,12 @@ export function WarehouseClassesCard({ canAdmin, toasts }: {
                   // re-seeds the row's local edit state from the server.
                   <Row
                     key={`${row.code}|${row.warehouse_class}|${row.note ?? ''}`}
-                    row={row} canAdmin={canAdmin} toasts={toasts}
+                    row={row} canAdmin={canAdmin} msgs={msgs}
                   />
                 ))}
               </TBody>
             </Table>
-          </div>
+          </TableScroll>
         )}
       </CardContent>
     </Card>

@@ -141,7 +141,7 @@ function HouseAccountReceiptPanel({ invoice }: { invoice: ApiInvoice }): JSX.Ele
           <div className="overflow-x-auto rounded-lg border border-line">
             <Table density="compact" className="min-w-[480px]">
               <THead>
-                <Tr className="bg-surface-subtle">
+                <Tr>
                   <Th>Reference</Th>
                   <Th>Date</Th>
                   <Th>Type</Th>
@@ -297,7 +297,7 @@ function PoRouteVariancePanel({
               <div className="overflow-x-auto">
                 <Table density="compact" className="min-w-[720px]">
                   <THead>
-                    <Tr className="bg-surface-subtle">
+                    <Tr>
                       <Th>Invoice Line</Th>
                       {/* Whole-branch review (finding 6): one invoice can span several
                           POs, but the caller only has ONE PO's line items on hand
@@ -369,7 +369,7 @@ function PoRouteVariancePanel({
                 <div className="overflow-x-auto rounded-lg border border-line">
                   <Table density="compact" className="min-w-[480px]">
                     <THead>
-                      <Tr className="bg-surface-subtle">
+                      <Tr>
                         <Th>Description</Th>
                         <Th align="right">Qty</Th>
                         <Th align="right">Unit Price</Th>
@@ -407,7 +407,7 @@ function PoRouteVariancePanel({
                 <div className="overflow-x-auto rounded-lg border border-line">
                   <Table density="compact" className="min-w-[420px]">
                     <THead>
-                      <Tr className="bg-surface-subtle">
+                      <Tr>
                         <Th>PO</Th>
                         <Th align="right">Allocated</Th>
                         <Th align="right">PO variance (all invoices)</Th>

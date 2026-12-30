@@ -2,14 +2,14 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Search, Plus, ExternalLink, RefreshCw, Package } from 'lucide-react'
-import { SortTh, sortParams, useSort, Select, TBody, THead, Table, Td, Th, Tr, Badge } from '@uniops/shell'
+import { ActionMessage, SortTh, sortParams, useSort, Select, TBody, THead, Table, Td, Th, Tr, Badge } from '@uniops/shell'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { StatusBadge } from '@/components/ui/badge'
 import { CurrentStepHint } from '@/components/ui/CurrentStepHint'
 import { Pagination } from '@/components/ui/Pagination'
-import { formatCAD, formatDate, cn } from '@/lib/utils'
+import { formatAmount, formatDate } from '@/lib/utils'
 import { SkeletonRow } from '@/components/ui/skeleton'
 import { usePos } from '@/hooks/usePos'
 import { useDepartments } from '@/hooks/useDepartments'
@@ -57,6 +57,8 @@ export default function PoListPage() {
   const [deptFilter, setDeptFilter] = useState('all')
   const [typeFilter, setTypeFilter] = useState('all')
   const [prepaidFilter, setPrepaidFilter] = useState('all')
+  // 'not_sent' = only POs whose vendor email was not sent (ISS-0386).
+  const [emailFilter, setEmailFilter] = useState('all')
   const [page, setPage] = useState(1)
   // Paged by the API, so the API sorts; a new order starts again at page 1.
   // Starts on Created ↓ — the API's own default order.
@@ -72,6 +74,7 @@ export default function PoListPage() {
     department_id: deptFilter !== 'all' ? deptFilter : undefined,
     pr_type: typeFilter !== 'all' ? Number(typeFilter) : undefined,
     is_prepaid: prepaidFilter === 'all' ? undefined : prepaidFilter === 'yes',
+    email_not_sent: emailFilter === 'not_sent' ? true : undefined,
     ...sortParams(sort),
     page,
     page_size: pageSize,
@@ -97,19 +100,19 @@ export default function PoListPage() {
   const canSyncNc = ncStatus?.can_sync === true
 
   const [ncSyncing, setNcSyncing] = useState(false)
-  const [ncMsg, setNcMsg] = useState<string | null>(null)
+  const [ncMsg, setNcMsg] = useState<{ ok: boolean; msg: string } | null>(null)
 
   async function handleSyncNc() {
     setNcSyncing(true)
     setNcMsg(null)
     try {
       await api.post('/admin/nc-purchase-sync', { mode: 'incremental' })
-      setNcMsg('NC sync started — refreshing shortly…')
+      setNcMsg({ ok: true, msg: 'NC sync started — the list refreshes in a few seconds.' })
       // the worker runs in the background (a few seconds); refresh the list after.
-      setTimeout(() => { refetch(); setNcMsg(null) }, 8000)
+      // The message stays until closed (UI-MSG-001).
+      setTimeout(() => { refetch() }, 8000)
     } catch (e) {
-      setNcMsg(e instanceof Error ? e.message : 'NC sync failed')
-      setTimeout(() => setNcMsg(null), 6000)
+      setNcMsg({ ok: false, msg: e instanceof Error ? e.message : 'NC sync failed' })
     } finally {
       setNcSyncing(false)
     }
@@ -121,11 +124,9 @@ export default function PoListPage() {
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold text-fg">Purchase Orders</h1>
         <div className="flex items-center gap-2">
-          {ncMsg && <span className="text-xs text-fg-muted">{ncMsg}</span>}
           {canSyncNc && (
-            <Button variant="secondary" onClick={handleSyncNc} disabled={ncSyncing}>
-              <RefreshCw className={cn('h-4 w-4', ncSyncing && 'animate-spin')} />
-              {ncSyncing ? 'Syncing…' : 'Sync NC'}
+            <Button variant="secondary" onClick={handleSyncNc} loading={ncSyncing} icon={<RefreshCw className="h-4 w-4" />}>
+              Sync NC
             </Button>
           )}
           {canCreate && (
@@ -138,6 +139,7 @@ export default function PoListPage() {
           )}
         </div>
       </div>
+      {ncMsg && <ActionMessage tone={ncMsg.ok ? 'success' : 'error'} onDismiss={() => setNcMsg(null)}>{ncMsg.msg}</ActionMessage>}
 
       {/* Filters */}
       <div className="rounded-xl bg-surface shadow-sm p-4">
@@ -189,33 +191,42 @@ export default function PoListPage() {
             <option value="yes">Prepaid</option>
             <option value="no">Not Prepaid</option>
           </Select>
+          <Select
+            value={emailFilter}
+            onChange={(e) => { setEmailFilter(e.target.value); setPage(1) }}
+          >
+            <option value="all">All (Vendor Email)</option>
+            <option value="not_sent">Email Not Sent</option>
+          </Select>
           <span className="text-sm text-fg-muted">{isLoading ? 'Loading…' : `${total} result${total !== 1 ? 's' : ''}`}</span>
         </div>
       </div>
 
       {/* Table */}
+      {/* Fits the card at desktop width (ISS-0322): <Table fit>, headers and
+          the approval-step hint may wrap, View pinned on the right when a
+          narrower window scrolls. */}
       <div className="rounded-xl bg-surface shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
-          <Table>
+          <Table fit>
             <THead>
-              <Tr className="bg-surface-subtle">
-                <SortTh label="PO Number" sortKey="number" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-fg-muted" />
-                <SortTh label="PR Ref." sortKey="pr_number" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-fg-muted" />
-                <SortTh label="Title / Vendor" sortKey="title" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-fg-muted" />
-                <SortTh label="Type" sortKey="type" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-fg-muted" />
-                <SortTh label="Total (CAD)" sortKey="total" sort={sort} onSort={onSort} align="right"
-                  className="px-4 py-3 text-right text-xs font-semibold text-fg-muted" />
-                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-fg-muted" />
+              <Tr>
+                <SortTh label="PO Number" sortKey="number" sort={sort} onSort={onSort} />
+                <SortTh label="PR Ref." sortKey="pr_number" sort={sort} onSort={onSort} />
+                <SortTh label="Title / Vendor" sortKey="title" sort={sort} onSort={onSort} />
+                <SortTh label="Type" sortKey="type" sort={sort} onSort={onSort} />
+                <SortTh label="Total (CAD)" sortKey="total" sort={sort} onSort={onSort} align="right" />
+                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} />
                 {/* Freight / customs invoices of an NC order against its Incoterms: every
                     raw-material order, a milk order once it has Incoterms; blank otherwise. */}
                 <Th
                     title="Freight & customs invoices against what the PO's Incoterms expect (NC orders; milk orders only once they have Incoterms)">
                   Fees
                 </Th>
-                <SortTh label="Created" sortKey="created_at" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-fg-muted" />
-                <SortTh label="Prepaid" sortKey="is_prepaid" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-fg-muted" />
-                <SortTh label="Exp. Delivery" sortKey="expected_delivery" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-fg-muted" />
-                <Th />
+                <SortTh label="Created" sortKey="created_at" sort={sort} onSort={onSort} />
+                <SortTh label="Prepaid" sortKey="is_prepaid" sort={sort} onSort={onSort} />
+                <SortTh label="Exp. Delivery" sortKey="expected_delivery" sort={sort} onSort={onSort} />
+                <Th pin="end" />
               </Tr>
             </THead>
             <TBody>
@@ -234,10 +245,10 @@ export default function PoListPage() {
               {pos.map((po) => (
                 <Tr
                   key={po.id}
-                  className="bg-surface hover:bg-primary-50/60 transition-colors"
+                  className="group bg-surface hover:bg-primary-50/60 transition-colors"
                 >
                   <Td>
-                    <Link to={`/po/${po.id}`} className="font-mono text-sm font-medium text-primary-700 hover:text-primary-900">
+                    <Link to={`/po/${po.id}`} className="font-mono text-sm font-medium text-primary-700 hover:text-primary-900 whitespace-nowrap">
                       {po.number}
                     </Link>
                   </Td>
@@ -245,7 +256,7 @@ export default function PoListPage() {
                     {po.pr_id ? (
                       <Link
                         to={`/pr/${po.pr_id}`}
-                        className="inline-flex items-center gap-1 font-mono text-xs text-fg-muted hover:text-primary-600"
+                        className="inline-flex items-center gap-1 font-mono text-xs text-fg-muted hover:text-primary-600 whitespace-nowrap"
                       >
                         {po.pr_number}
                         <ExternalLink className="h-3 w-3" />
@@ -262,16 +273,22 @@ export default function PoListPage() {
                     <span className="text-xs text-fg-muted">{TYPE_LABELS[po.type]}</span>
                   </Td>
                   <Td align="right">
-                    <span className="amount font-medium text-fg">{formatCAD(po.total)}</span>
+                    <span className="amount font-medium text-fg">{formatAmount(po.total, po.currency)}</span>
                   </Td>
                   <Td>
                     <StatusBadge status={po.status as DocumentStatus} />
                     <CurrentStepHint current_step={po.current_step} />
+                    {/* The vendor has not got the PO email (ISS-0386). */}
+                    {po.vendor_email_failed_at && (
+                      <div className="mt-1">
+                        <Badge variant="danger" size="sm">Email not sent</Badge>
+                      </div>
+                    )}
                   </Td>
                   <Td>
                     {po.fee_status && <FeeStatusBadge status={po.fee_status} />}
                   </Td>
-                  <Td className="text-xs text-fg-muted">{formatDate(po.created_at)}</Td>
+                  <Td className="text-xs text-fg-muted whitespace-nowrap">{formatDate(po.created_at)}</Td>
                   <Td>
                     {po.is_prepaid && (
                       <Badge variant="warning" size="sm">
@@ -279,8 +296,8 @@ export default function PoListPage() {
                       </Badge>
                     )}
                   </Td>
-                  <Td className="text-xs text-fg-muted">{formatDate(po.expected_delivery ?? '')}</Td>
-                  <Td>
+                  <Td className="text-xs text-fg-muted whitespace-nowrap">{formatDate(po.expected_delivery ?? '')}</Td>
+                  <Td pin="end" className="group-hover:bg-primary-50">
                     <Link to={`/po/${po.id}`}>
                       <Button variant="ghost" size="sm">View</Button>
                     </Link>

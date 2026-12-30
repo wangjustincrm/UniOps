@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { Loader2 } from 'lucide-react'
 import {
   useAreaRules, useUpdateVisit,
   type AccessArea, type Visit, type VisitPurpose,
@@ -67,6 +66,18 @@ export function EditVisitModal({ visit, onClose }: { visit: Visit; onClose: () =
       closeOnEscape={false}
       size="full"
       className="max-w-lg"
+      footer={<>
+        <Button variant="secondary" size="sm" type="button" onClick={onClose} disabled={update.isPending}>
+          Cancel
+        </Button>
+        <Button size="sm" type="button"
+          onClick={save}
+          disabled={update.isPending || !visitDate || !arrival}
+          loading={update.isPending}
+        >
+          Save changes
+        </Button>
+      </>}
     >
       <div>
         <p className="mt-1 text-xs text-fg-muted">
@@ -105,20 +116,6 @@ export function EditVisitModal({ visit, onClose }: { visit: Visit; onClose: () =
         </label>
 
         {update.error && <p className="mt-3 text-xs text-danger-fg">{update.error.message}</p>}
-
-        <div className="mt-4 flex justify-end gap-2">
-          <Button variant="secondary" size="sm" onClick={onClose} disabled={update.isPending}>
-            Cancel
-          </Button>
-          <Button size="sm"
-            onClick={save}
-            disabled={update.isPending || !visitDate || !arrival}
-           
-          >
-            {update.isPending && <Loader2 className="h-3 w-3 animate-spin" />}
-            Save changes
-          </Button>
-        </div>
       </div>
     </Modal>
   )

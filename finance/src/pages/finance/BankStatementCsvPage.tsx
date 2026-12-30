@@ -22,11 +22,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, Check, Landmark, Link2, Loader2, Plus, RefreshCw, Undo2, Upload } from 'lucide-react'
-import { SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal as ShellModal, Badge, type BadgeTone, Card } from '@uniops/shell'
+import { Ban, Check, Landmark, Link2, Plus, RefreshCw, Undo2, Upload } from 'lucide-react'
+import { ActionMessage, SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, financeUploadFields } from '@/lib/api'
-import { cn, formatDate } from '@/lib/utils'
+import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
 interface Account {
@@ -64,10 +64,10 @@ const DATE_FORMATS: { value: string; label: string }[] = [
   { value: '%d/%m/%Y', label: 'DD/MM/YYYY (06/05/2026)' },
 ]
 
-function fmtMoney(v: string, ccy?: string): string {
-  const n = Number(v)
-  const s = n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-  return ccy ? `${s} ${ccy}` : s
+// On screen an amount carries its currency before the number, "CA$1,234.00"
+// (ISS-0307); no currency given = the company currency, CAD.
+function fmtMoney(v: string, ccy?: string | null): string {
+  return formatAmount(Number(v), ccy || 'CAD')
 }
 
 function StatusPill({ status }: { status: string }) {
@@ -144,7 +144,7 @@ export default function BankStatementCsvPage() {
     qc.invalidateQueries({ queryKey: ['bank-recon', accountId] })
   }
   const flash = (kind: 'ok' | 'err', text: string) => {
-    setBanner({ kind, text }); setTimeout(() => setBanner(null), 5000)
+    setBanner({ kind, text })
   }
 
   const autoMatch = useMutation({
@@ -178,14 +178,13 @@ export default function BankStatementCsvPage() {
     <PortalChromeLayout
       activeKey="portal:/finance/bank"
       title="Statement Import (CSV)"
-      subtitle="Map a bank\u2019s CSV export once, then reuse it — for accounts whose PDF statement cannot be read yet"
+      subtitle="Map a bank's CSV export once, then reuse it — for accounts whose PDF statement cannot be read yet"
     >
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-7xl">
         {banner && (
-          <div className={cn('mb-3 rounded-md px-3 py-2 text-sm',
-            banner.kind === 'err' ? 'bg-danger-soft text-danger-fg' : 'bg-success-soft text-success-fg')}>
+          <ActionMessage tone={banner.kind === 'err' ? 'error' : 'success'} onDismiss={() => setBanner(null)} className="mb-3">
             {banner.text}
-          </div>
+          </ActionMessage>
         )}
 
         {/* account bar */}
@@ -253,9 +252,7 @@ export default function BankStatementCsvPage() {
               <div className="ml-auto flex gap-2">
                 {canManage && (
                   <>
-                    <Button variant="secondary" size="md" onClick={() => autoMatch.mutate()} disabled={autoMatch.isPending}
-                            >
-                      {autoMatch.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                    <Button variant="secondary" size="md" onClick={() => autoMatch.mutate()} disabled={autoMatch.isPending} loading={autoMatch.isPending} icon={<RefreshCw className="h-4 w-4" />}>
                       Auto-match
                     </Button>
                     <FileInput ref={fileInput} accept=".csv,text/csv" className="hidden"
@@ -269,8 +266,8 @@ export default function BankStatementCsvPage() {
             </div>
 
             {/* transactions */}
-            <div className="overflow-hidden rounded-lg border border-line">
-              <Table density="compact">
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit>
                 <THead>
                   <Tr>
                     <SortTh label="Date" sortKey="date" sort={txnSort.sort} onSort={txnSort.onSort} className="px-3 py-2 w-28" />
@@ -278,13 +275,13 @@ export default function BankStatementCsvPage() {
                     <SortTh label="Reference" sortKey="reference" sort={txnSort.sort} onSort={txnSort.onSort} className="px-3 py-2 w-40" />
                     <SortTh label="Amount" sortKey="amount" sort={txnSort.sort} onSort={txnSort.onSort} align="right" className="px-3 py-2 w-36" />
                     <SortTh label="Status" sortKey="status" sort={txnSort.sort} onSort={txnSort.onSort} className="px-3 py-2 w-24" />
-                    <Th className="w-44" />
+                    <Th pin="end" className="w-44" />
                   </Tr>
                 </THead>
                 <TBody>
                   {txnsLoading && (
                     <Tr><Td align="center" colSpan={6} className="text-fg-muted">
-                      <Loader2 className="mx-auto h-5 w-5 animate-spin" /></Td></Tr>
+                      <LoadingState className="py-0" /></Td></Tr>
                   )}
                   {!txnsLoading && txns.length === 0 && (
                     <Tr><Td align="center" colSpan={6} className="text-fg-muted">
@@ -294,16 +291,16 @@ export default function BankStatementCsvPage() {
                     const amt = Number(t.amount)
                     return (
                       <Tr key={t.id} className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
-                        <Td className="font-mono text-xs text-fg-secondary">{formatDate(t.txn_date)}</Td>
-                        <Td>{t.description}</Td>
-                        <Td className="text-xs text-fg-muted">{t.reference || '—'}</Td>
+                        <Td className="whitespace-nowrap font-mono text-xs text-fg-secondary">{formatDate(t.txn_date)}</Td>
+                        <Td><ClampText className="min-w-40">{t.description}</ClampText></Td>
+                        <Td className="whitespace-nowrap text-xs text-fg-muted">{t.reference || '—'}</Td>
                         <Td className={cn('px-3 py-2 text-right font-mono', amt < 0 ? 'text-danger-fg' : 'text-success-fg')}>
-                          {fmtMoney(t.amount)}
+                          {fmtMoney(t.amount, t.currency)}
                         </Td>
                         <Td><StatusPill status={t.status} /></Td>
-                        <Td>
+                        <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
                           {canManage && (
-                            <div className="flex justify-end gap-1.5">
+                            <TableActions align="end" className="gap-1.5">
                               {t.status === 'matched' ? (
                                 <Button aria-label="Unmatch" variant="subtle" size="icon-xs" onClick={() => unmatch.mutate(t.id)} title="Unmatch"
                                        >
@@ -325,7 +322,7 @@ export default function BankStatementCsvPage() {
                                     <Ban className="h-4 w-4" /></Button>
                                 </>
                               )}
-                            </div>
+                            </TableActions>
                           )}
                         </Td>
                       </Tr>
@@ -333,7 +330,7 @@ export default function BankStatementCsvPage() {
                   })}
                 </TBody>
               </Table>
-            </div>
+            </TableScroll>
 
             {/* discrepancy: payments not seen on the bank */}
             {recon && recon.unreconciled_payments.length > 0 && (
@@ -341,8 +338,8 @@ export default function BankStatementCsvPage() {
                 <h3 className="mb-2 text-sm font-semibold text-fg-secondary">
                   Payments not yet seen on any statement ({recon.unreconciled_payments.length})
                 </h3>
-                <div className="overflow-hidden rounded-lg border border-line">
-                  <Table density="compact">
+                <TableScroll scroll="x" bare className="rounded-lg border border-line">
+                  <Table density="compact" fit>
                     <THead>
                       <Tr>
                         <SortTh label="Date" sortKey="date" sort={unrecSort.sort} onSort={unrecSort.onSort} className="px-3 py-2 w-28" />
@@ -353,14 +350,14 @@ export default function BankStatementCsvPage() {
                     <TBody>
                       {unrecSort.rows.map((p) => (
                         <Tr key={p.payment_record_id}>
-                          <Td className="font-mono text-xs text-fg-secondary">{formatDate(p.payment_date)}</Td>
-                          <Td>{p.doc_number || p.payment_record_id.slice(0, 8)}</Td>
+                          <Td className="whitespace-nowrap font-mono text-xs text-fg-secondary">{formatDate(p.payment_date)}</Td>
+                          <Td className="whitespace-nowrap">{p.doc_number || p.payment_record_id.slice(0, 8)}</Td>
                           <Td align="right" className="font-mono">{fmtMoney(p.amount, p.currency)}</Td>
                         </Tr>
                       ))}
                     </TBody>
                   </Table>
-                </div>
+                </TableScroll>
               </div>
             )}
           </>
@@ -466,7 +463,15 @@ function ImportMappingModal({ account, file, onClose, onDone, onError }: {
   }
 
   return (
-    <Modal title={`Import statement — ${account.name}`} onClose={onClose} wide>
+    // A form: closes by its buttons only, no backdrop, no Escape (ISS-0348).
+    <Modal open onClose={onClose} title={`Import statement — ${account.name}`} closeOnEscape={false}
+      size="full" className="max-w-2xl"
+      footer={<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" onClick={submit} disabled={busy || headers.length === 0} loading={busy} icon={<Upload className="h-4 w-4" />}>
+          Import
+        </Button>
+      </>}>
       <p className="mb-3 text-xs text-fg-muted">
         File: <span className="font-mono">{file.name}</span> · map the columns from this bank's export.
         {saved && ' Pre-filled from this account’s saved mapping.'}
@@ -511,13 +516,6 @@ function ImportMappingModal({ account, file, onClose, onDone, onError }: {
           </div>
         )}
       </div>
-
-      <div className="mt-5 flex justify-end gap-2">
-        <Button variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-        <Button size="md" onClick={submit} disabled={busy || headers.length === 0}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />} Import
-        </Button>
-      </div>
     </Modal>
   )
 }
@@ -547,7 +545,15 @@ function AccountModal({ initial, onClose, onSaved, onError }: {
   }
 
   return (
-    <Modal title={isNew ? 'New bank account' : 'Edit bank account'} onClose={onClose}>
+    // A form: closes by its buttons only, no backdrop, no Escape (ISS-0348).
+    <Modal open onClose={onClose} title={isNew ? 'New bank account' : 'Edit bank account'} closeOnEscape={false}
+      size="full" className="max-w-md"
+      footer={<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" onClick={save} disabled={busy} loading={busy} icon={<Check className="h-4 w-4" />}>
+          Save
+        </Button>
+      </>}>
       <div className="grid gap-3">
         <label className="flex flex-col gap-1 text-sm">
           <span className="text-fg-secondary">Name</span>
@@ -579,12 +585,6 @@ function AccountModal({ initial, onClose, onSaved, onError }: {
           Active
         </label>
       </div>
-      <div className="mt-5 flex justify-end gap-2">
-        <Button variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-        <Button size="md" onClick={save} disabled={busy}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Save
-        </Button>
-      </div>
     </Modal>
   )
 }
@@ -609,33 +609,33 @@ function ManualMatchModal({ txn, candidates, onClose, onMatched, onError }: {
   }
 
   return (
-    <Modal title="Match statement line to a payment" onClose={onClose} wide>
+    // A pick list, nothing typed: closes on Escape (ISS-0347).
+    <Modal open onClose={onClose} title="Match statement line to a payment" size="full" className="max-w-2xl">
       <div className="mb-3 rounded-md bg-surface-subtle px-3 py-2 text-sm">
         <span className="font-mono text-xs text-fg-muted">{formatDate(txn.txn_date)}</span> · {txn.description} ·
-        <span className="ml-1 font-mono text-danger-fg">{fmtMoney(txn.amount)} {txn.currency}</span>
+        <span className="ml-1 font-mono text-danger-fg">{fmtMoney(txn.amount, txn.currency)}</span>
       </div>
       {sorted.length === 0 ? (
         <p className="py-6 text-center text-sm text-fg-muted">
           No unreconciled {txn.currency} payments to match. Use Exclude if this is a fee or internal transfer.
         </p>
       ) : (
-        <div className="max-h-80 overflow-y-auto rounded-lg border border-line">
-          <Table density="compact">
+        <TableScroll bare maxHeight="max-h-80" className="rounded-lg border border-line">
+          <Table density="compact" fit>
             <TBody>
               {sorted.map((c) => {
                 const exact = Math.abs(Number(c.amount) - target) < 0.005
                 return (
                   <Tr key={c.payment_record_id} className="first:border-t-0">
-                    <Td className="font-mono text-xs text-fg-muted">{formatDate(c.payment_date)}</Td>
-                    <Td>{c.doc_number || c.payment_record_id.slice(0, 8)}</Td>
+                    <Td className="whitespace-nowrap font-mono text-xs text-fg-muted">{formatDate(c.payment_date)}</Td>
+                    <Td className="whitespace-nowrap">{c.doc_number || c.payment_record_id.slice(0, 8)}</Td>
                     <Td align="right" className="font-mono">
                       {fmtMoney(c.amount, c.currency)}
                       {exact && <Badge variant="success" className="ml-2">exact</Badge>}
                     </Td>
-                    <Td align="right">
+                    <Td align="right" pin="end">
                       <Button variant="secondary" size="md" onClick={() => match(c.payment_record_id)} disabled={!!busy}
-                              className={cn('ml-auto')}>
-                        {busy === c.payment_record_id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
+                              className={cn('ml-auto')} loading={busy === c.payment_record_id} icon={<Link2 className="h-4 w-4" />}>
                         Match
                       </Button>
                     </Td>
@@ -644,24 +644,11 @@ function ManualMatchModal({ txn, candidates, onClose, onMatched, onError }: {
               })}
             </TBody>
           </Table>
-        </div>
+        </TableScroll>
       )}
       <p className="mt-3 text-xs text-fg-muted">
         Amount mismatches are allowed (bank fees etc.) — the actor is recorded on the match.
       </p>
     </Modal>
-  )
-}
-
-// ── shared modal shell ───────────────────────────────────────────────────────────
-function Modal({ title, children, onClose, wide }: {
-  title: string; children: React.ReactNode; onClose: () => void; wide?: boolean
-}) {
-  // Backdrop click closes, Escape does not — as before.
-  return (
-    <ShellModal open onClose={onClose} title={title} closeOnBackdrop closeOnEscape={false}
-      size="full" className={wide ? 'max-w-2xl' : 'max-w-md'}>
-      {children}
-    </ShellModal>
   )
 }

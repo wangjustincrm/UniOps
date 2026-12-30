@@ -6,7 +6,7 @@ import { AiBadge } from '@/components/ui/AiBadge'
 import { DropdownPortal, useAnchorRect } from '@/components/ui/DropdownPortal'
 import type { ApiVendor } from '@/services/vendors'
 
-import { Input, MenuItem, Button, Badge } from '@uniops/shell'
+import { Input, MenuItem, Button, Badge, usePickerKeys } from '@uniops/shell'
 // The merchant on a receipt, as the two things it actually is: a row in the
 // vendor master (or not), and the text that gets stored either way.
 export interface ReceiptVendorValue {
@@ -232,6 +232,16 @@ export function ReceiptVendorPicker({
     setOpen(false)
   }
 
+  // Arrows move a highlight and Enter picks it (ISS-0336). Enter alone never
+  // picks the first row: the typed text is a valid answer here (a merchant
+  // not in the vendor list), and a wrong binding is worse than none.
+  const keys = usePickerKeys(options, pick, {
+    open: open && !disabled && !isFetching && pending === null,
+    onOpen: () => { if (!disabled) setOpen(true) },
+    onClose: () => setOpen(false),
+    arrowsFirst: true,
+  })
+
   const clear = () => {
     onChange({ vendorId: null, vendorName: '' })
     setQuery('')
@@ -256,6 +266,8 @@ export function ReceiptVendorPicker({
           value={value.vendorName}
           onFocus={() => { if (!disabled) setOpen(true) }}
           onChange={(e) => typed(e.target.value)}
+          onKeyDown={keys.onKeyDown}
+          onClick={keys.onClick}
           className="pl-9 pr-9"
         />
         {value.vendorName !== '' && !disabled && (
@@ -271,12 +283,12 @@ export function ReceiptVendorPicker({
       </div>
 
       {open && !disabled && anchorRect && (
-        <DropdownPortal anchorRect={anchorRect} onClose={() => setOpen(false)}>
-          {options.map((v) => (
+        <DropdownPortal panelRef={keys.listRef} anchorRect={anchorRect} onClose={() => setOpen(false)}>
+          {options.map((v, i) => (
             <MenuItem
               key={v.id}
               type="button"
-             
+              active={i === keys.active}
               onClick={() => pick(v)}
             >
               <Badge className="font-mono">{v.code}</Badge>

@@ -1,10 +1,11 @@
-import { formatCAD } from '@/lib/utils'
+import { formatAmount } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/badge'
 import { Link } from 'react-router-dom'
 import { CheckCircle2, XCircle, RotateCcw } from 'lucide-react'
 import type { DocumentStatus } from '@/types'
 import { Badge } from '@uniops/shell'
+import { moreApprovalsText } from '@/lib/pendingApprovals'
 
 export interface ApprovalItem {
   id: string
@@ -14,6 +15,8 @@ export interface ApprovalItem {
   requester?: string
   department?: string
   amount: number
+  /** The document's currency (ISS-0307: amounts showed as CAD whatever they were). */
+  currency?: string
   status: DocumentStatus
   submittedDaysAgo: number
   extraBadge?: string
@@ -22,6 +25,8 @@ export interface ApprovalItem {
 
 interface PendingApprovalsProps {
   items: ApprovalItem[]
+  /** Everything waiting for the viewer, as the Pending Approvals card. */
+  total?: number
   onApprove?: (id: string) => void
   onReject?: (id: string) => void
   onReturn?: (id: string) => void
@@ -29,6 +34,7 @@ interface PendingApprovalsProps {
 
 export function PendingApprovals({
   items,
+  total,
   onApprove,
   onReject,
   onReturn,
@@ -39,13 +45,20 @@ export function PendingApprovals({
         <h2 className="text-base font-semibold text-fg">
           Pending Approvals
           <span className="ml-1.5 font-mono text-sm font-normal tabular-nums text-fg-muted">
-            {items.length}
+            {Math.max(total ?? 0, items.length)}
           </span>
         </h2>
         <div className="flex items-center gap-2 text-xs text-fg-muted">
           Sort: Oldest first
         </div>
       </div>
+
+      {moreApprovalsText(items.length, total) && (
+        <p className="text-xs text-fg-muted">
+          {moreApprovalsText(items.length, total)} —{' '}
+          <Link to="/tasks" className="text-primary-600 hover:underline">see all in the Task Inbox</Link>
+        </p>
+      )}
 
       {items.length === 0 && (
         <div className="rounded-xl bg-surface shadow-sm py-10 text-center">
@@ -84,7 +97,7 @@ export function PendingApprovals({
               </div>
               <div className="shrink-0 text-right">
                 <p className="amount text-sm font-semibold text-fg">
-                  {formatCAD(item.amount)}
+                  {formatAmount(item.amount, item.currency ?? 'CAD')}
                 </p>
                 <p className="text-xs text-fg-muted">
                   {item.submittedDaysAgo === 0
@@ -105,7 +118,7 @@ export function PendingApprovals({
                 Approve
               </Button>
               <Button
-                variant="secondary"
+                variant="warning-outline"
                 size="sm"
                 onClick={() => onReturn?.(item.id)}
                 className="flex-1 sm:flex-none"
@@ -114,7 +127,7 @@ export function PendingApprovals({
                 Return
               </Button>
               <Button
-                variant="destructive"
+                variant="danger-outline"
                 size="sm"
                 onClick={() => onReject?.(item.id)}
                 className="flex-1 sm:flex-none"

@@ -19,7 +19,7 @@ def _quiet_notification_email(monkeypatch):
 
 async def test_assistant_groups_a_service_gr_task_as_the_inbox_does():
     """The owner's task on a service GR is raised as acknowledge_gr titled
-    "Confirm Service Completion: GR-…" (crud/gr.py _create_ack_task); the
+    "Confirm Service Completion — GR-…" (crud/gr.py _create_ack_task); the
     Task Inbox lists it under Confirm Service Receipt (taskTypes.ts
     taskGroupType), so the assistant's counts must too."""
     from app.services import guide_view
@@ -29,11 +29,13 @@ async def test_assistant_groups_a_service_gr_task_as_the_inbox_does():
                 "document_number": "GR-1", "assigned_to_me_personally": True}
 
     s = guide_view.task_summary([
-        task("acknowledge_gr", "Confirm Service Completion: GR-20261105-0019 — Cleaning"),
-        task("acknowledge_gr", "Acknowledge GR: GR-20261105-0020 — Tape"),
+        task("acknowledge_gr", "Confirm Service Completion — GR-20261105-0019 — Cleaning"),
+        task("acknowledge_gr", "Acknowledge Goods Receipt — GR-20261105-0020 — Tape"),
+        # A row raised before ISS-0272 keeps its old title and is grouped the same way.
+        task("acknowledge_gr", "Confirm Service Completion: GR-20261105-0021 — Old row"),
     ])
     assert {(g["type"], g["label"], g["count"]) for g in s["groups"]} == {
-        ("confirm_service_gr", "Confirm Service Receipt", 1),
+        ("confirm_service_gr", "Confirm Service Receipt", 2),
         ("acknowledge_gr", "Acknowledge Goods Receipt", 1)}
 
 
@@ -42,7 +44,7 @@ async def test_the_service_gr_task_title_is_the_one_the_inbox_looks_for():
     from app.crud import gr as gr_crud
 
     src = inspect.getsource(gr_crud._create_ack_task)
-    assert 'f"Confirm Service Completion: {gr.number}' in src
+    assert 'task_title("Confirm Service Completion" if gr.gr_type == "service"' in src
 
 
 # ── ISS-0185: line conditions at collection go into the collection notes ────

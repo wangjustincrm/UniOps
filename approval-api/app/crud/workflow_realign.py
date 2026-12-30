@@ -39,6 +39,7 @@ Nothing here commits. The endpoint commits, or rolls back for a preview.
 from __future__ import annotations
 
 import copy
+import logging
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -54,9 +55,13 @@ from app.models.expense import ExpenseClaim
 from app.models.routing import WorkflowSnapshot
 from app.models.task import Task
 
+_log = logging.getLogger(__name__)
+
 WAIVED_REASON = ("Auto-skipped (step added to the approval workflow after this "
                  "document had already passed it)")
 REMOVED_STEP_IDX = -1
+_UNEXPECTED = ("This document could not be moved to the new steps because of an unexpected "
+               "error. It stays where it was. Please contact IT.")
 
 # ── Pure planning ────────────────────────────────────────────────────────────
 
@@ -377,9 +382,13 @@ async def realign_after_workflow_change(
                     out["realigned"].append(summary)
             except LookupError:
                 continue
-            except Exception as exc:  # noqa: BLE001 — report it, keep the batch going
+            except ValueError as exc:  # the engine's own refusal, written for people
+                out["errors"].append({"doc_type": doc_type, "doc_id": str(doc_id), "error": str(exc)})
+            except Exception:  # noqa: BLE001 — report it, keep the batch going
+                # Shown in the workflow editor: the detail goes to the log (ISS-0356).
+                _log.exception("realign of %s %s failed", doc_type, doc_id)
                 out["errors"].append({"doc_type": doc_type, "doc_id": str(doc_id),
-                                      "error": f"{type(exc).__name__}: {exc}"})
+                                      "error": _UNEXPECTED})
         out["realigned"].sort(key=lambda r: (r["workflow_key"], r["number"]))
 
     if snap.workflow_defs != current:

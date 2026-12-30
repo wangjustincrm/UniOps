@@ -120,3 +120,50 @@ async def nc_actuals_by_account(
             cost_center_id, fiscal_year, e,
         )
         return None
+
+
+async def budget_actual_lineage(*, bearer_token: str | None) -> dict | None:
+    """How the NC-posted figures on the Budget Dashboard are arrived at, as
+    finance-api states it: rules, not rows. None when it cannot be had — the
+    assistant says that part is unavailable rather than filling it in."""
+    return await _read(
+        "GET", "/gl/budget-actual/lineage", bearer_token=bearer_token)
+
+
+async def nc_actuals_by_cost_center(
+    *, bearer_token: str | None, fiscal_year: int, through_month: int,
+    include_unposted: bool = True,
+) -> dict | None:
+    """NC actual per cost centre for a year, through a month — the actual half
+    of a plan-vs-actual comparison (assistant). finance-api clamps it to the
+    caller's budget scope. ``include_unposted`` is on: the Budget Dashboard's
+    default and the PR budget widget's basis (ISS-0014). None when it cannot be
+    had — never read as "nothing spent"."""
+    return await _read(
+        "GET", "/gl/nc-actuals-by-cost-center", bearer_token=bearer_token,
+        params={"fiscal_year": fiscal_year, "through_month": through_month,
+                "include_unposted": str(include_unposted).lower()})
+
+
+async def nc_cost_center_map(*, bearer_token: str | None) -> dict | None:
+    """The live NC cost-centre map, as finance-api's controlled query answers
+    it ({rows, truncated, denied, ...}) — who may see it is decided there. None
+    when it cannot be had."""
+    return await _read(
+        "POST", "/assistant-data/query", bearer_token=bearer_token,
+        json={"entity": "nc_cost_center_map", "limit": 100,
+              "select": ["account_code", "dept_code", "nc_cc_code", "uniops_cc_code"],
+              "order_by": {"field": "account_code"}})
+
+
+async def _read(method: str, path: str, *, bearer_token: str | None, **kw) -> dict | None:
+    url = f"{settings.FINANCE_API_URL}/finance/v1{path}"
+    try:
+        async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+            r = await client.request(method, url, headers=_auth_headers(bearer_token), **kw)
+        r.raise_for_status()
+        data = r.json()
+    except (httpx.HTTPError, ValueError) as e:
+        logger.warning("finance-api %s unavailable: %s", path, e)
+        return None
+    return data if isinstance(data, dict) else None

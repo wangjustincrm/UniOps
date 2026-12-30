@@ -1,3 +1,7 @@
+import { detailText } from '@uniops/shell'
+
+/** The Shell helper, re-exported for the booking services that import it from here. */
+export { detailText }
 // In dev: Vite proxy routes /api → http://localhost:8010 (no CORS).
 // In prod: set VITE_API_URL to the absolute booking-api URL.
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) || ''
@@ -19,6 +23,7 @@ export class ApiError extends Error {
     this.body = body
   }
 }
+
 
 export function getToken(): string | null {
   try {
@@ -54,7 +59,7 @@ async function request<T>(base: string, method: string, path: string, body?: unk
   }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new ApiError(err.detail ?? `HTTP ${res.status}`, res.status, err)
+    throw new ApiError(detailText(err.detail, `HTTP ${res.status}`), res.status, err)
   }
   if (res.status === 204) return undefined as T
   return res.json()

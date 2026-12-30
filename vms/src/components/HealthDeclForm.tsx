@@ -8,9 +8,9 @@
  * Designed as a modal-style overlay (caller controls open/close).
  */
 import { useRef, useState } from 'react'
-import { AlertCircle, CheckCircle2, Loader2, RotateCw } from 'lucide-react'
+import { AlertCircle, CheckCircle2, RotateCw } from 'lucide-react'
 import SignatureCanvas from 'react-signature-canvas'
-import { Checkbox, Radio, Button, Modal } from '@uniops/shell'
+import { Checkbox, Radio, Button, Modal, Spinner } from '@uniops/shell'
 import {
   useHealthQuestions, useSubmitHealthDeclaration,
 } from '@/services/api'
@@ -73,6 +73,28 @@ export function HealthDeclForm({ visitId, visitorId, visitorName, onClose, onSub
       size="full"
       className="max-w-2xl"
       bodyClassName="flex min-h-0 flex-col p-0"
+      footer={result ? (
+        <Button size="sm" type="button" onClick={onClose}>
+          Done
+        </Button>
+      ) : (
+        <>
+          <Button variant="secondary" size="sm" type="button"
+            onClick={onClose}
+            disabled={submit.isPending}
+          >
+            Cancel
+          </Button>
+          <Button size="sm" type="button"
+            onClick={submitForm}
+            disabled={!ready || submit.isPending}
+            loading={submit.isPending}
+            icon={<CheckCircle2 className="h-4 w-4" />}
+          >
+            Submit declaration
+          </Button>
+        </>
+      )}
     >
         {/* Result banner (only after a submit completes) */}
         {result === 'passed' && (
@@ -100,7 +122,7 @@ export function HealthDeclForm({ visitId, visitorId, visitorName, onClose, onSub
         <div className="overflow-y-auto px-5 py-4">
           {tplLoading && (
             <p className="text-sm text-fg-muted">
-              <Loader2 className="inline h-4 w-4 animate-spin" /> Loading questionnaire…
+              <Spinner className="inline" /> Loading questionnaire…
             </p>
           )}
 
@@ -185,38 +207,6 @@ export function HealthDeclForm({ visitId, visitorId, visitorName, onClose, onSub
             <p className="mt-3 rounded-md bg-danger-soft px-3 py-2 text-xs text-danger-fg">
               {submit.error.message}
             </p>
-          )}
-        </div>
-
-        {/* Footer */}
-        <div className="flex justify-end gap-2 border-t border-line-subtle px-5 py-3">
-          {result ? (
-            <Button size="sm"
-              onClick={onClose}
-             
-            >
-              Done
-            </Button>
-          ) : (
-            <>
-              <Button variant="secondary" size="sm"
-                onClick={onClose}
-                disabled={submit.isPending}
-               
-              >
-                Cancel
-              </Button>
-              <Button size="sm"
-                onClick={submitForm}
-                disabled={!ready || submit.isPending}
-               
-              >
-                {submit.isPending
-                  ? <Loader2 className="h-4 w-4 animate-spin" />
-                  : <CheckCircle2 className="h-4 w-4" />}
-                Submit declaration
-              </Button>
-            </>
           )}
         </div>
     </Modal>

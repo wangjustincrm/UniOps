@@ -1,14 +1,16 @@
+import { poOffersNewPa } from '@/lib/paCreateScope'
+import { ApprovalButtonIcon } from '@/components/shared/ApprovalButtonIcon'
 import { useState, useRef } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import {
-  ArrowLeft, CheckCircle2, XCircle, RotateCcw, Pencil, ChevronDown, MessageSquare, Send, ExternalLink, FileText, Mail, ShoppingCart, Warehouse, Globe, Loader2, CreditCard, SearchX, Factory,
+  AlertTriangle, CheckCircle2, XCircle, RotateCcw, ChevronDown, MessageSquare, Send, ExternalLink, FileText, Mail, ShoppingCart, Warehouse, Globe, SearchX, Factory,
 } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Badge, StatusBadge } from '@/components/ui/badge'
 import { ApprovalTimeline } from '@/components/pr/ApprovalTimeline'
-import { formatAmount, formatDate, formatQty, formatUnitPrice, cn } from '@/lib/utils'
+import { formatAmount, formatDate, formatDateTime, formatQty, formatUnitPrice, cn } from '@/lib/utils'
 import type { ApprovalStep, CurrentStep, DocumentStatus, WorkflowNodeDef } from '@/types'
 import { useAuthStore } from '@/stores/auth.store'
 import { DocumentChainTree } from '@/components/shared/DocumentChainTree'
@@ -18,14 +20,13 @@ import { generatePoHtml } from '@/lib/po-document'
 import { buildEmailVars, renderTemplate } from '@/lib/email-template'
 import { useConfig, useRolePermissions } from '@/hooks/useConfig'
 import { downloadPdf } from '@/lib/pdf-utils'
-import { usePo, usePoAction, usePoAttachments, useUploadPoAttachment, useDeletePoAttachment, usePoEvents, usePlaceOrder, usePoWorkflowSteps, useRegeneratePoPdf } from '@/hooks/usePos'
+import { usePo, usePoAction, usePoAttachments, useUploadPoAttachment, useDeletePoAttachment, usePoEvents, usePlaceOrder, useResendPoEmail, usePoWorkflowSteps, useRegeneratePoPdf, usePoSignoff } from '@/hooks/usePos'
 import { AttachmentsEditor } from '@/components/shared/AttachmentsEditor'
 import { useGrs } from '@/hooks/useGrs'
 
 import { useTasks } from '@/hooks/useTasks'
 import { useCloseOnEscape } from '@/hooks/useCloseOnEscape'
-import { useConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { errorMessage } from '@/lib/submitFailure'
+import { useConfirmDialog, LoadingState, errorText } from '@uniops/shell'
 import { poService } from '@/services/po'
 import type { ApiPo, ApiPoLineItem } from '@/services/po'
 import { useApprovalReminder } from '@/hooks/useApprovalReminder'
@@ -35,10 +36,12 @@ import { buildApprovalNodes } from '@/lib/approvalTimeline'
 import type { GrStatus } from '@/services/gr'
 import { vendorService } from '@/services/vendors'
 import { isImportedEditablePo } from '@/lib/importedPoEdit'
-import { canWithdrawDocument } from '@/lib/documentActions'
+import { canCreateGrForPo, canRecallDocument, canWithdrawDocument, mayReceiveGoods } from '@/lib/documentActions'
 import { formatPaymentTerms } from '@/lib/paymentTerms'
+import { canResendPoEmail, placeOrderResult } from '@/lib/placeOrderResult'
+import { poCreatorLabel, signoffHistoryRows, signoffTimelineSteps } from '@/lib/poTimeline'
 
-import { Alert, ChoiceCard, FormField, Input, MenuItem, Modal, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
+import { Alert, ChoiceCard, FormField, Input, MenuItem, Modal, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, Card, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 const TYPE_LABELS: Record<number, string> = {
   1: 'Raw Mat./Pack.',
   2: 'Consumables',
@@ -82,14 +85,16 @@ const GR_STATUS_DOC: Record<GrStatus, DocumentStatus> = {
 function buildWorkflowSteps(
   nodes: WorkflowNodeDef[], status: string, stepIdx: number, events: ApiEvent[] = [],
   currentStep?: CurrentStep | null,
+  creator?: { name?: string | null; fromNc?: boolean },
 ): ApprovalStep[] {
+  // The creation step names who created the PO (product decision 18/11/2026,
+  // ISS-0273), as the PR / PA / agreement timelines do. A PO mirrored from NC
+  // reads "NC import"; a PO from the PMS history import keeps the role only —
+  // its creator was reconstructed, not recorded (its approvals are 'imported').
   const created: ApprovalStep = {
     id: 'created',
     role: 'Procurement Officer',
-    // Per product decision the Procurement Officer creation step shows the role
-    // only, no name (imported POs carry no reliable creator). Later workflow
-    // steps still show their actor.
-    actorName: undefined,
+    actorName: poCreatorLabel(creator, events),
     status: 'completed',
     action: 'Created',
     channel: 'Web',
@@ -116,19 +121,26 @@ type PlaceOrderDoneMethod = 'email' | 'online'
 interface PlaceOrderModalProps {
   po: ApiPo
   onClose: () => void
+  /** Resend Email (ISS-0386): the same composer on a PO already placed by
+   *  email; sends the email again and does not place the order. */
+  resend?: boolean
 }
 
-function PlaceOrderModal({ po, onClose }: PlaceOrderModalProps) {
+function PlaceOrderModal({ po, onClose, resend = false }: PlaceOrderModalProps) {
   const { data: config } = useConfig()
   const { user } = useAuthStore()
   const placeOrder = usePlaceOrder(po.id)
-  const [step, setStep] = useState<PlaceOrderStep>('choose')
-  const [doneMethod, setDoneMethod] = useState<PlaceOrderDoneMethod>('online')
+  const resendEmail = useResendPoEmail(po.id)
+  const pending = placeOrder.isPending || resendEmail.isPending
+  const [step, setStep] = useState<PlaceOrderStep>(resend ? 'email_compose' : 'choose')
+  const [doneMethod, setDoneMethod] = useState<PlaceOrderDoneMethod>(resend ? 'email' : 'online')
+  const [emailSent, setEmailSent] = useState<boolean | null>(null)
+  const [emailError, setEmailError] = useState<string | null>(null)
   const [reference, setReference] = useState('')
   const [error, setError] = useState('')
 
   // Fetch vendor contact email
-  const { data: vendor } = useQuery({
+  const { data: vendor, isFetched: vendorFetched } = useQuery({
     queryKey: ['vendors', po.vendor_id],
     queryFn: () => vendorService.get(po.vendor_id),
     enabled: Boolean(po.vendor_id),
@@ -145,11 +157,22 @@ function PlaceOrderModal({ po, onClose }: PlaceOrderModalProps) {
   const [emailBody, setEmailBody] = useState('')
 
   // Pre-fill email fields when vendor loads or user opens email step
-  const initEmail = () => {
-    setEmailTo(vendorEmail)
+  const fillEmail = (to: string) => {
+    setEmailTo(to)
     setEmailSubject(renderTemplate(config?.po_email_subject ?? '', emailVars ?? {} as any))
     setEmailBody(renderTemplate(config?.po_email_body ?? '', emailVars ?? {} as any))
+  }
+  const initEmail = () => {
+    fillEmail(vendorEmail)
     setStep('email_compose')
+  }
+
+  // Resend opens on the composer: filled once the template and the vendor are
+  // in, To = where the order was emailed (set while rendering, not in an effect).
+  const [resendFilled, setResendFilled] = useState(false)
+  if (resend && !resendFilled && config && vendorFetched) {
+    setResendFilled(true)
+    fillEmail(po.place_order_email_to || vendorEmail)
   }
 
   const handleOnlineConfirm = () => {
@@ -169,8 +192,31 @@ function PlaceOrderModal({ po, onClose }: PlaceOrderModalProps) {
     placeOrder.mutate(
       { method: 'email', to: emailTo, cc: emailCc.trim() || undefined, subject: emailSubject, body: emailBody },
       {
-        onSuccess: () => { setDoneMethod('email'); setStep('done') },
+        onSuccess: (placed) => {
+          setEmailSent(placed.place_order_email_sent ?? null)
+          setEmailError(placed.vendor_email_error ?? null)
+          setDoneMethod('email')
+          setStep('done')
+        },
         onError: (e) => setError(e instanceof Error ? e.message : 'Failed to place order'),
+      }
+    )
+  }
+
+  // Resend Email: sent → done; not sent → stays on the composer with the
+  // reason, the PO keeps its "not sent" notice (ISS-0386).
+  const handleResend = () => {
+    if (!emailTo.trim()) { setError('Recipient email is required'); return }
+    if (!emailSubject.trim() || !emailBody.trim()) { setError('Subject and body are required'); return }
+    setError('')
+    resendEmail.mutate(
+      { to: emailTo, cc: emailCc.trim() || undefined, subject: emailSubject, body: emailBody },
+      {
+        onSuccess: (po) => {
+          if (po.place_order_email_sent) { setEmailSent(true); setStep('done') }
+          else setError(`The email was not sent: ${po.vendor_email_error ?? 'unknown error'}`)
+        },
+        onError: (e) => setError(e instanceof Error ? e.message : 'Failed to resend the email'),
       }
     )
   }
@@ -180,27 +226,41 @@ function PlaceOrderModal({ po, onClose }: PlaceOrderModalProps) {
       open
       onClose={onClose}
       dismissible={step !== 'done'}
-      busy={placeOrder.isPending}
+      busy={pending}
       // Closed only by its buttons, as before: Escape must not drop what was typed.
       closeOnEscape={false}
       size="lg"
       icon={<ShoppingCart />}
-      title="Place Order"
+      title={resend ? 'Resend Email' : 'Place Order'}
       description={`${po.number} · ${po.vendor_name}`}
       footer={<>
           {step === 'choose' && (
             <Button variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
           )}
-          {step === 'email_compose' && (
+          {step === 'email_compose' && resend && (
+            <>
+              <Button variant="secondary" size="sm" onClick={onClose} disabled={pending}>Cancel</Button>
+              <Button size="sm"
+                onClick={handleResend}
+                loading={resendEmail.isPending}
+                icon={<Send className="h-3.5 w-3.5" />}
+                disabled={pending || !resendFilled}
+              >
+                Resend Email
+              </Button>
+            </>
+          )}
+          {step === 'email_compose' && !resend && (
             <>
               <Button variant="secondary" size="sm" onClick={() => setStep('choose')}>Back</Button>
               <Button size="sm"
                 onClick={handleSendEmail}
-                disabled={placeOrder.isPending}
+                loading={placeOrder.isPending}
+                icon={<Send className="h-3.5 w-3.5" />}
+disabled={placeOrder.isPending}
                
               >
-                {placeOrder.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                Send &amp; Issue PO
+Send &amp; Issue PO
               </Button>
             </>
           )}
@@ -209,11 +269,12 @@ function PlaceOrderModal({ po, onClose }: PlaceOrderModalProps) {
               <Button variant="secondary" size="sm" onClick={() => setStep('choose')}>Back</Button>
               <Button variant="success" size="sm"
                 onClick={handleOnlineConfirm}
-                disabled={placeOrder.isPending}
+                loading={placeOrder.isPending}
+                icon={<CheckCircle2 className="h-3.5 w-3.5" />}
+disabled={placeOrder.isPending}
                
               >
-                {placeOrder.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-                Confirm Order Placed
+Confirm Order Placed
               </Button>
             </>
           )}
@@ -322,7 +383,9 @@ function PlaceOrderModal({ po, onClose }: PlaceOrderModalProps) {
                 <span className="text-xs text-fg-muted">Auto-attached · cannot remove</span>
               </div>
               <p className="text-xs text-fg-muted">
-                Template customisable in Admin Panel → Email Templates. PO will be marked <strong>Issued</strong> on send.
+                Template customisable in Admin Panel → Email Templates.{resend
+                  ? ' The order is already placed; this sends the email again.'
+                  : <> PO will be marked <strong>Issued</strong> on send.</>}
               </p>
             </div>
           )}
@@ -349,22 +412,29 @@ function PlaceOrderModal({ po, onClose }: PlaceOrderModalProps) {
           )}
 
           {/* Step: Done */}
-          {step === 'done' && (
-            <div className="flex flex-col items-center gap-4 py-8 text-center">
-              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-success-soft">
-                <CheckCircle2 className="h-7 w-7 text-success-fg" />
+          {step === 'done' && (() => {
+            // The order is placed either way; a failed email is said (ISS-0386).
+            const result = resend
+              ? { tone: 'success' as const, title: 'Email Sent', lines: [`PO email sent to ${emailTo}.`] }
+              : placeOrderResult(doneMethod, emailSent, emailTo, emailError)
+            const warn = result.tone === 'warning'
+            return (
+              <div className="flex flex-col items-center gap-4 py-8 text-center">
+                <div className={cn('flex h-14 w-14 items-center justify-center rounded-full',
+                  warn ? 'bg-warning-soft' : 'bg-success-soft')}>
+                  {warn
+                    ? <AlertTriangle className="h-7 w-7 text-warning-fg" />
+                    : <CheckCircle2 className="h-7 w-7 text-success-fg" />}
+                </div>
+                <div role={warn ? 'alert' : undefined}>
+                  <p className="text-base font-semibold text-fg">{result.title}</p>
+                  {result.lines.map((line) => (
+                    <p key={line} className={cn('mt-1 text-sm', warn ? 'text-warning-fg' : 'text-fg-muted')}>{line}</p>
+                  ))}
+                </div>
               </div>
-              <div>
-                <p className="text-base font-semibold text-fg">
-                  {doneMethod === 'email' ? 'Email Sent — Order Placed' : 'Order Confirmed'}
-                </p>
-                {doneMethod === 'email' && (
-                  <p className="mt-1 text-sm text-fg-muted">PO email sent to <span className="font-mono">{emailTo}</span>.</p>
-                )}
-                <p className="mt-0.5 text-sm text-fg-muted">PO status updated to <strong>Issued</strong>.</p>
-              </div>
-            </div>
-          )}
+            )
+          })()}
 
           {error && <Alert tone="danger" className="mt-3">{error}</Alert>}
     </Modal>
@@ -440,7 +510,7 @@ function ApprovalModal({ action, poNumber, onConfirm, onClose, isPending, error 
       footer={<>
         <Button variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
         <Button variant={config.variant} size="sm" disabled={!canSubmit || isPending} onClick={() => onConfirm(comment)}>
-          {config.icon}
+          <ApprovalButtonIcon action={action} />
           {isPending ? 'Working…' : config.label}
         </Button>
       </>}
@@ -474,6 +544,9 @@ export default function PoDetailPage() {
   const { data: po, isLoading } = usePo(id ?? '')
   useDocTabTitle(po?.number)
   const { data: events } = usePoEvents(id ?? '')
+  // ISS-0235: an NC-mirrored PO is signed off, not approved; its timeline and
+  // History show the sign-off (same query as the Sign-off panel, so one fetch).
+  const { data: signoff } = usePoSignoff(id ?? '', po?.source === 'nc')
   const { data: poAttachments = [] } = usePoAttachments(id ?? '')
   const uploadAttachment = useUploadPoAttachment(id ?? '')
   const deleteAttachment = useDeletePoAttachment(id ?? '')
@@ -483,6 +556,8 @@ export default function PoDetailPage() {
   const poAction = usePoAction(id ?? '')
   // Withdraw shows its refusal in the header rather than in an alert().
   const poWithdraw = usePoAction(id ?? '')
+  // Recall (PRD 3.3.3, ISS-0384): its refusal shows in the header too.
+  const poRecall = usePoAction(id ?? '')
   const confirmDlg = useConfirmDialog()
   const { reminder, sendReminder } = useApprovalReminder(() => poService.remind(id ?? ''))
   const { user } = useAuthStore()
@@ -492,6 +567,7 @@ export default function PoDetailPage() {
   const [activeTab, setActiveTab] = useState<Tab>('Details')
   const [pendingAction, setPendingAction] = useState<ApprovalAction | null>(null)
   const [showPlaceOrder, setShowPlaceOrder] = useState(false)
+  const [showResendEmail, setShowResendEmail] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
   const moreRef = useRef<HTMLDivElement>(null)
   useCloseOnEscape(moreOpen, () => setMoreOpen(false))
@@ -534,6 +610,9 @@ export default function PoDetailPage() {
     APPROVABLE_STATUSES.includes(po.status) &&
     hasApproveTask
   const canPlaceOrder = isProcurementOfficer && po?.status === 'approved'
+  // Resend Email (ISS-0386): Place Order's people, on an order placed by email
+  // that has not ended; the API checks epms.po.write as for Place Order.
+  const canResendEmail = isProcurementOfficer && !!po && canResendPoEmail(po)
   const canEdit = isProcurementOfficer && po && ['draft', 'returned'].includes(po.status)
   // NC-imported POs never reach draft/returned, so canEdit above can never fire
   // for them. Buyer detail (supplier item IDs, samples, Incoterms, delivery,
@@ -548,6 +627,8 @@ export default function PoDetailPage() {
   // draft / returned / submitted, by the creator, a System Admin or the
   // approver holding it — not "any procurement role" (ISS-0082).
   const canWithdraw = !!po && canWithdrawDocument('po', po, user ?? {}, hasApproveTask)
+  // The creator or a System Admin, while submitted / in_review (PRD 3.3.3).
+  const canRecall = !!po && canRecallDocument(po, user ?? {})
   // PA creation is permission-driven, exactly like the PA list's Create button
   // (PaListPage): the Access Control matrix decides, not a hard-coded role list.
   // A hard-coded list also read only the JWT's primary role, so an ADDITIONAL
@@ -568,16 +649,16 @@ export default function PoDetailPage() {
   const canCreatePa =
     po &&
     ['issued', 'partially_received', 'fully_received', 'nc_milk'].includes(po.status) &&
-    (po.is_prepaid || po.has_unpaid_invoice) &&
+    poOffersNewPa(po) &&
     (user?.role === 'system_admin' || !!paPerms?.['epms.pa.write'])
   // Types 4 (Service) and 6 (Project-Related) both run the service GR flow —
   // api/v1/gr.py has always admitted the pair. Checking only type 4 here left
   // project POs reachable from GR List but not from their own PO page.
   const isServicePo = po?.type === 4 || po?.type === 6
-  // Physical PO: warehouse/procurement roles, PO must be issued or partially received
+  // Physical PO: holders of Receive Goods, PO must be issued or partially received
   // Service PO: the *owner or requester of the linked PR* (not the PO creator,
   // not a generic 'requester' role) can confirm delivery / create the GR, from
-  // approved onwards.
+  // approved onwards — or a holder of Receive Goods (ISS-0370).
   //
   // The UNION of pr_owner_id and pr_requester_id, matching POST /gr's own gate
   // (epms-api api/v1/gr.py). The two differ whenever a service/project PR named
@@ -591,11 +672,8 @@ export default function PoDetailPage() {
   // A service PO confirmed while still approved keeps that status (PT-008),
   // so the status alone cannot tell that nothing is left to confirm (ISS-0108).
   const hasOpenQty = (po?.line_items ?? []).some((li) => Number(li.received_qty ?? 0) < Number(li.qty))
-  const canCreateGr = (!isServicePo || hasOpenQty) && (
-    (['warehouse_staff', 'procurement_officer', 'procurement_manager', 'system_admin'].includes(user?.role ?? '') &&
-      ['issued', 'partially_received'].includes(po?.status ?? '')) ||
-    (isServicePo && canConfirmService &&
-      ['approved', 'issued', 'partially_received'].includes(po?.status ?? '')))
+  const canCreateGr = !!po && (!isServicePo || hasOpenQty) &&
+    canCreateGrForPo(po, mayReceiveGoods(user ?? {}, perms), canConfirmService)
 
   const handleDownloadPdf = () => {
     if (!po || !config) return
@@ -627,7 +705,14 @@ export default function PoDetailPage() {
     )
   }
 
-  const approvalSteps = buildWorkflowSteps(workflowSteps ?? [], po.status, po.approval_step_idx ?? 0, events ?? [], po.current_step)
+  const poSteps = buildWorkflowSteps(workflowSteps ?? [], po.status, po.approval_step_idx ?? 0, events ?? [], po.current_step,
+    { name: po.created_by_name, fromNc: po.source === 'nc' })
+  const approvalSteps = po.source === 'nc' && signoff ? signoffTimelineSteps(signoff, poSteps[0]) : poSteps
+  // History: the PO's own events and, on an NC PO, its sign-off actions, by time.
+  const historyRows = [
+    ...(events ?? []).map((e) => ({ id: e.id, at: e.created_at, ...historyLine(e, workflowSteps) })),
+    ...(po.source === 'nc' && signoff ? signoffHistoryRows(signoff.thread) : []),
+  ].sort((a, b) => a.at.localeCompare(b.at))
   // Mirrors the PDF: the Sample column only appears when some line carries one,
   // so POs without samples keep their existing layout.
   const showSample = po.line_items.some((li) => li.sample)
@@ -655,32 +740,31 @@ export default function PoDetailPage() {
   return (
     <div className={cn('flex flex-col gap-6', canApprove && 'pb-16')}>
       {/* Page header */}
-      <Card inset className="px-6 py-4">
-        <div className="flex items-center gap-3 mb-3">
+      <DetailHeader
+        back={
           <BackLink to="/po">
-            <Button variant="ghost" size="sm">
-              <ArrowLeft className="h-4 w-4" />
-              Back to PO List
-            </Button>
+            <DetailBackButton>Back to PO List</DetailBackButton>
           </BackLink>
-        </div>
-        <div className="flex items-start justify-between flex-wrap gap-4">
-          <div>
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-xl font-semibold text-fg">{po.number}</h1>
-              <StatusBadge status={po.status as DocumentStatus} />
-              {po.source === 'nc' && (
-                <span title="This PO was mirrored from NC ERP — read-only origin context">
-                  <Badge variant="neutral">Synced from NC ERP</Badge>
-                </span>
-              )}
-              {po.is_prepaid && (
-                <Badge variant="warning">
-                  Prepayment
-                </Badge>
-              )}
-            </div>
-            <p className="mt-1 text-fg-secondary">{po.title} — {po.vendor_name}</p>
+        }
+        title={po.number}
+        status={
+          <>
+            <StatusBadge status={po.status as DocumentStatus} />
+            {po.source === 'nc' && (
+              <span title="This PO was mirrored from NC ERP — read-only origin context">
+                <Badge variant="neutral">Synced from NC ERP</Badge>
+              </span>
+            )}
+            {po.is_prepaid && (
+              <Badge variant="warning">
+                Prepayment
+              </Badge>
+            )}
+          </>
+        }
+        subtitle={
+          <>
+            <p>{po.title} — {po.vendor_name}</p>
             {po.pr_number && (
               <Link
                 to={`/pr/${po.pr_id}`}
@@ -690,74 +774,99 @@ export default function PoDetailPage() {
                 <ExternalLink className="h-3 w-3" />
               </Link>
             )}
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap">
+          </>
+        }
+        error={[
+          poWithdraw.isError
+            ? (poWithdraw.error instanceof Error ? poWithdraw.error.message : 'Could not withdraw the PO')
+            : null,
+          poRecall.isError
+            ? (poRecall.error instanceof Error ? poRecall.error.message : 'Could not recall the PO')
+            : null,
+        ].filter(Boolean).join('\n') || null}
+        actions={
+          <>
             {canEdit && (
-              <Button variant="secondary" size="sm" onClick={() => navigate(`/po/${po.id}/edit`)}>
-                <Pencil className="h-3.5 w-3.5" />
+              <DocAction action="edit" onClick={() => navigate(`/po/${po.id}/edit`)}>
                 Edit
-              </Button>
+              </DocAction>
             )}
             {canEditImported && (
-              <Button variant="secondary" size="sm" onClick={() => navigate(`/po/${po.id}/edit-imported`)}>
-                <Pencil className="h-3.5 w-3.5" />
+              <DocAction action="edit" onClick={() => navigate(`/po/${po.id}/edit-imported`)}>
                 Edit Details
-              </Button>
+              </DocAction>
             )}
             {canWithdraw && (
-              <Button
-                variant="secondary"
-                size="sm"
-                className="border-danger-line text-danger-fg hover:bg-danger-soft"
+              <DocAction
+                action="withdraw"
                 onClick={() => confirmDlg.ask({
                   title: 'Withdraw PO',
                   subtitle: po.number,
                   message: `Withdraw ${po.number}? This will cancel the PO.`,
                   confirmLabel: 'Withdraw',
-                  // Closes at once; a refusal shows beside the button.
+                  // Closes at once; a refusal shows under the header.
                   onConfirm: () => poWithdraw.mutate({ action: 'cancel' }),
                 })}
                 disabled={poWithdraw.isPending}
               >
                 Withdraw
-              </Button>
+              </DocAction>
             )}
-            {poWithdraw.isError && (
-              <span className="text-xs text-danger-fg">
-                {poWithdraw.error instanceof Error ? poWithdraw.error.message : 'Could not withdraw the PO'}
-              </span>
+            {canRecall && (
+              <DocAction
+                action="recall"
+                onClick={() => confirmDlg.ask({
+                  title: 'Recall PO',
+                  subtitle: po.number,
+                  message: `Recall ${po.number}? It will be moved back to Draft; the next submit starts from the first approval step.`,
+                  confirmLabel: 'Recall',
+                  tone: 'primary',
+                  // Closes at once; a refusal shows under the header.
+                  onConfirm: () => poRecall.mutate({ action: 'recall' }),
+                })}
+                disabled={poRecall.isPending}
+              >
+                Recall
+              </DocAction>
             )}
             {canPlaceOrder && (
-              <Button size="sm"
+              <DocAction action="order" variant="primary"
                 onClick={() => setShowPlaceOrder(true)}
-               
               >
-                <ShoppingCart className="h-3.5 w-3.5" />
                 Place Order
-              </Button>
+              </DocAction>
+            )}
+            {canResendEmail && (
+              <DocAction action="send" onClick={() => setShowResendEmail(true)}>
+                Resend Email
+              </DocAction>
             )}
             {canCreateGr && (
-              <Button variant="success" size="sm"
+              <DocAction action="receive" variant="primary"
                 onClick={() => navigate(`/gr/new?poId=${po.id}`)}
-               
               >
-                <Warehouse className="h-3.5 w-3.5" />
                 {po.type === 4 ? 'Confirm Service' : po.type === 6 ? 'Confirm Completion' : 'Create GR'}
-              </Button>
+              </DocAction>
             )}
             {canCreatePa && (
-              <Button variant="outline" size="sm"
+              <DocAction action="create" variant="secondary"
                 onClick={() => navigate(`/pa/new?poId=${po.id}`)}
-               
               >
-                <CreditCard className="h-3.5 w-3.5" />
                 Create PA
-              </Button>
+              </DocAction>
             )}
-          </div>
-        </div>
-      </Card>
+          </>
+        }
+      />
+
+      {/* The vendor has not got the PO email (ISS-0386) — until one is sent. */}
+      {po.vendor_email_failed_at && (
+        <Alert tone="danger" title="Email to vendor not sent">
+          {`The PO email to ${po.place_order_email_to ?? 'the vendor'} was not sent, so the vendor may not have this order.`}
+          {`\nReason: ${po.vendor_email_error ?? 'not known'} · ${formatDateTime(po.vendor_email_failed_at)}`}
+          {canResendEmail ? '\nUse Resend Email to send it again.' : ''}
+        </Alert>
+      )}
 
       {/* Main content + timeline */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -888,7 +997,7 @@ export default function PoDetailPage() {
                   <div className="overflow-x-auto">
                     <Table>
                       <THead>
-                        <Tr className="bg-surface-subtle">
+                        <Tr>
                           <Th className="w-10">#</Th>
                           <Th>Description</Th>
                           {hasMaterial && (
@@ -980,9 +1089,7 @@ export default function PoDetailPage() {
             <div className="rounded-xl bg-surface shadow-sm p-6">
               <h2 className="text-sm font-semibold text-fg-muted mb-4">Linked Goods Receipts</h2>
               {grsLoading ? (
-                <div className="flex items-center justify-center py-12 text-fg-muted">
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                </div>
+                <LoadingState className="py-12" />
               ) : linkedGrs.length > 0 ? (
                 <ul className="flex flex-col gap-2">
                   {linkedGrs.map((gr) => (
@@ -1042,7 +1149,7 @@ export default function PoDetailPage() {
                 isUploading={uploadAttachment.isPending}
                 isDeleting={deleteAttachment.isPending}
                 onUpload={(file) => uploadAttachment.mutateAsync(file)}
-                onDelete={(attId) => deleteAttachment.mutate(attId)}
+                onDelete={(attId) => deleteAttachment.mutateAsync(attId)}
                 onDownload={(att) => downloadPoAttachment(att.id, att.filename)}
               />
               {poAttachments.length === 0 && (
@@ -1064,13 +1171,12 @@ export default function PoDetailPage() {
           {activeTab === 'History' && (
             <div className="rounded-xl bg-surface shadow-sm p-6">
               <h2 className="text-sm font-semibold text-fg-muted mb-4">Audit History</h2>
-              {events && events.length > 0 ? (
+              {historyRows.length > 0 ? (
                 <ul className="flex flex-col gap-3">
-                  {events.map((e) => {
-                    const line = historyLine(e, workflowSteps)
+                  {historyRows.map((line) => {
                     return (
-                      <li key={e.id} className="flex gap-3 text-sm">
-                        <span className="text-xs text-fg-muted whitespace-nowrap pt-0.5">{formatDate(e.created_at)}</span>
+                      <li key={line.id} className="flex gap-3 text-sm">
+                        <span className="text-xs text-fg-muted whitespace-nowrap pt-0.5">{formatDate(line.at)}</span>
                         <div>
                           <span className="font-medium text-fg capitalize">{line.action}</span>
                           <span className="text-fg-muted ml-1">{line.role}</span>
@@ -1091,7 +1197,7 @@ export default function PoDetailPage() {
         {/* Right: approval timeline */}
         <div className="lg:col-span-4">
           <div className="rounded-xl bg-surface shadow-sm p-5 sticky top-6">
-            <h2 className="text-sm font-semibold text-fg-muted mb-4">Approval Timeline</h2>
+            <h2 className="text-sm font-semibold text-fg-muted mb-4">{po.source === 'nc' ? 'Sign-off Timeline' : 'Approval Timeline'}</h2>
             <ApprovalTimeline
               steps={approvalSteps}
               // See PrDetailPage: a draft's step 0 also renders as "current".
@@ -1172,7 +1278,7 @@ export default function PoDetailPage() {
           onConfirm={(comment) => handleConfirm(pendingAction, comment)}
           onClose={() => { setPendingAction(null); poAction.reset() }}
           isPending={poAction.isPending}
-          error={poAction.isError ? errorMessage(poAction.error, 'Purchase order action failed') : null}
+          error={poAction.isError ? errorText(poAction.error, 'Purchase order action failed', (e) => e instanceof Error) : null}
         />
       )}
 
@@ -1181,6 +1287,13 @@ export default function PoDetailPage() {
         <PlaceOrderModal
           po={po}
           onClose={() => setShowPlaceOrder(false)}
+        />
+      )}
+      {showResendEmail && (
+        <PlaceOrderModal
+          po={po}
+          resend
+          onClose={() => setShowResendEmail(false)}
         />
       )}
     </div>

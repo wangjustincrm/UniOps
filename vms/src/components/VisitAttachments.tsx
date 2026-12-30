@@ -4,14 +4,14 @@
  * (server enforces 403 on POST).
  */
 import { useRef, useState } from 'react'
-import { Paperclip, Upload, Loader2, FileText, AlertCircle } from 'lucide-react'
+import { Paperclip, Upload, FileText, AlertCircle } from 'lucide-react'
 import {
   useUploadVisitAttachment, useVisitAttachments, type VisitAttachment,
   openAttachment,
 } from '@/services/api'
 import { formatDateTime } from '@/lib/utils'
 
-import { FileInput, Button, Card } from '@uniops/shell'
+import { FileInput, Button, Card, CardContent, CardHeader, CardTitle } from '@uniops/shell'
 interface Props {
   visitId: string
   readOnly?: boolean
@@ -36,13 +36,8 @@ export function VisitAttachments({ visitId, readOnly }: Props) {
   }
 
   return (
-    <Card inset className="p-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-fg-muted">
-          <Paperclip className="h-4 w-4" />
-          Attachments
-        </div>
-        {!readOnly && (
+    <Card inset>
+      <CardHeader className="py-3" actions={!readOnly && (
           <>
             <FileInput
               ref={inputRef}
@@ -56,16 +51,15 @@ export function VisitAttachments({ visitId, readOnly }: Props) {
               onClick={onPick}
               disabled={upload.isPending}
              
+              loading={upload.isPending} icon={<Upload className="h-3 w-3" />}
             >
-              {upload.isPending
-                ? <Loader2 className="h-3 w-3 animate-spin" />
-                : <Upload className="h-3 w-3" />}
               Upload
             </Button>
-          </>
-        )}
-      </div>
-
+        </>
+      )}>
+        <CardTitle icon={<Paperclip className="h-4 w-4" />}>Attachments</CardTitle>
+      </CardHeader>
+      <CardContent className="py-3">
       {error && (
         <p className="mt-2 flex items-center gap-1 text-xs text-danger-fg">
           <AlertCircle className="h-3 w-3" />
@@ -84,15 +78,16 @@ export function VisitAttachments({ visitId, readOnly }: Props) {
       {!!data?.length && (
         <ul className="mt-2 divide-y divide-line-subtle">
           {data.map((att) => (
-            <AttachmentRow key={att.id} att={att} />
+            <AttachmentRow key={att.id} att={att} onError={setError} />
           ))}
         </ul>
       )}
+      </CardContent>
     </Card>
   )
 }
 
-function AttachmentRow({ att }: { att: VisitAttachment }) {
+function AttachmentRow({ att, onError }: { att: VisitAttachment; onError: (message: string) => void }) {
   return (
     <li className="flex items-center justify-between gap-3 py-2 text-sm">
       <div className="flex min-w-0 items-center gap-2">
@@ -100,7 +95,7 @@ function AttachmentRow({ att }: { att: VisitAttachment }) {
         <div className="min-w-0">
           <Button variant="link"
             type="button"
-            onClick={() => openAttachment(att).catch((e: Error) => alert(`Could not open the file: ${e.message}`))}
+            onClick={() => { onError(''); openAttachment(att).catch((e: Error) => onError(`Could not open the file: ${e.message}`)) }}
             className="truncate text-left"
           >
             {att.original_filename}

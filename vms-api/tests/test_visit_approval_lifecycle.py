@@ -110,7 +110,9 @@ async def test_failed_hand_off_keeps_visit_pending_and_resubmit_works(requester,
     body = resp.json()
     assert body["status"] == "pending_approval"
     assert body["approval_status"] == "draft"
-    assert "approval-api unreachable" in body["approval_submit_error"]
+    # ISS-0356: a plain message, never the raw error.
+    assert body["approval_submit_error"] == (
+        "The approval service is not available right now or reported an error.")
 
     # Cannot be badged — the old behaviour confirmed it and let it print.
     pr = await client.post(f"/api/v1/visits/{body['id']}/print-badge", json={})

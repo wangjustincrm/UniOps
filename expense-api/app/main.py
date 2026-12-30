@@ -23,6 +23,7 @@ from app.api.v1.ocr import router as ocr_router
 from app.api.v1.custom_forms import router as custom_forms_router
 from app.api.v1.admin import router as admin_router
 from app.api.v1.travel import router as travel_router
+from app.api.v1.assistant_data import router as assistant_data_router
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
@@ -64,6 +65,7 @@ def create_app() -> FastAPI:
     app.include_router(stats_router)
     app.include_router(admin_router, prefix="/api/v1")
     app.include_router(travel_router, prefix="/api/v1")
+    app.include_router(assistant_data_router, prefix="/api/v1")
 
     @app.on_event("startup")
     async def _startup():

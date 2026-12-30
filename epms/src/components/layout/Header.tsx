@@ -1,7 +1,7 @@
 import { useLocation, Link, useNavigate } from 'react-router-dom'
 import { Bell, User, Settings, KeyRound, Eye, EyeOff } from 'lucide-react'
 import { useState } from 'react'
-import { Alert, FormField, IconButton, Input, Modal, Topbar, UserMenu } from '@uniops/shell'
+import { Alert, FormField, IconButton, Input, Modal, Topbar, UserMenu, roleLabel } from '@uniops/shell'
 import { useQueryClient } from '@tanstack/react-query'
 import { useTasks } from '@/hooks/useTasks'
 import { isEpmsInboxTask } from '@/lib/taskTypes'
@@ -33,6 +33,7 @@ const BREADCRUMB_LABELS: Record<string, string> = {
   report: 'Receiving Report',
   settle: 'Settlement',
   freight: 'Freight',
+  shipments: 'Shipments',
   agreements: 'Agreements',
   receipts: 'Agreement Receipts',
   'service-confirm': 'Confirm Service Completion',
@@ -52,6 +53,13 @@ const DETAIL_LABELS: Record<string, string> = {
   parts: 'Part',
   agreements: 'Agreement Detail',
   receipts: 'Receipt Detail',
+  shipments: 'Shipment',
+}
+
+// A crumb whose own path is no page links to the page that lists those
+// documents instead (ISS-0420: /freight/shipments has no route of its own).
+const CRUMB_HREF: Record<string, string> = {
+  '/freight/shipments': '/freight?tab=shipments',
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -82,7 +90,7 @@ function useBreadcrumbs() {
     } else {
       label = BREADCRUMB_LABELS[part] ?? part
     }
-    crumbs.push({ label, href: path })
+    crumbs.push({ label, href: CRUMB_HREF[path] ?? path })
   }
   return crumbs
 }
@@ -207,13 +215,6 @@ export function ForcedChangePasswordModal({ onDone }: { onDone: () => void }) {
 
 interface HeaderProps {
   onMobileMenuToggle?: () => void
-}
-
-/** "procurement_officer" -> "Procurement officer" (what the old menu showed). */
-function roleLabel(role?: string) {
-  if (!role) return null
-  const t = role.replace(/_/g, ' ')
-  return t.charAt(0).toUpperCase() + t.slice(1)
 }
 
 export function Header({ onMobileMenuToggle }: HeaderProps) {

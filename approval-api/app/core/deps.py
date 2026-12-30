@@ -14,6 +14,11 @@ def get_token_payload(
         payload = jwt.decode(credentials.credentials, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
     except JWTError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    # Only access tokens may call the API (ISS-0291), as in epms-api: a refresh
+    # token (longer-lived) or an MFA challenge token (issued before the second
+    # factor) is signed with the same key and must not pass as a session.
+    if payload.get("type") != "access":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token type")
     return payload
 
 

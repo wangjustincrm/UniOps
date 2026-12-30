@@ -29,7 +29,7 @@ interface ProcurementTypeSelectorProps {
 
 export function ProcurementTypeSelector({ value, onChange }: ProcurementTypeSelectorProps) {
   return (
-    <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
+    <div className="grid grid-cols-3 gap-3 lg:grid-cols-6">
       {TYPES.map(({ type, icon: Icon, label, sublabel, noBudget, disabled }) => {
         const selected = value === type
         return (

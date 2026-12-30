@@ -217,13 +217,32 @@ async def test_exception_shift_conflict_is_409_and_changes_nothing(client, auth_
     r = await client.put("/api/v1/params/week_start_dow", json={"value": 5},
                          headers=auth_headers)
     assert r.status_code == 409, r.text
-    assert "2026-08-15" in r.text
+    # ISS-0434: page name, 2026-AUG-15 date format, capital letter, both exceptions named
+    assert r.json()["detail"] == (
+        "Changing the week start day would put two week exceptions into the same week "
+        "(2026-AUG-15): 2026-AUG-17 and 2026-AUG-20. Remove or merge them first; "
+        "nothing was changed.")
 
     # 整个请求回滚：参数没改，例外一条没动
     params = (await client.get("/api/v1/params", headers=auth_headers)).json()
     assert params.get("week_start_dow") in (None, 0)
     rows = (await client.get("/api/v1/capacity/exceptions", headers=auth_headers)).json()
     assert sorted(x["week_start"] for x in rows) == ["2026-08-17", "2026-08-20"]
+
+
+@pytest.mark.asyncio
+async def test_exception_shift_conflict_marks_an_inactive_exception(client, auth_headers):
+    # ISS-0434: an inactive exception still counts, so the message says which one it is
+    await _make_exception(client, auth_headers, "2026-08-17")
+    second = await _make_exception(client, auth_headers, "2026-08-20")
+    r = await client.patch(f"/api/v1/capacity/exceptions/{second['id']}", json={"is_active": False},
+                           headers=auth_headers)
+    assert r.status_code == 200, r.text
+
+    r = await client.put("/api/v1/params/week_start_dow", json={"value": 5},
+                         headers=auth_headers)
+    assert r.status_code == 409, r.text
+    assert "2026-AUG-17 and 2026-AUG-20 (inactive)" in r.json()["detail"]
 
 
 @pytest.mark.asyncio

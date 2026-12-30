@@ -8,9 +8,9 @@
  * (PortalHome / navConfig) — this file is words and icons only.
  */
 import type { LucideIcon } from 'lucide-react'
-import { Briefcase, CalendarClock, Landmark, Network, Receipt, UserCheck, UsersRound, Warehouse } from 'lucide-react'
+import { Briefcase, CalendarClock, Landmark, Network, Receipt, Store, UserCheck, UsersRound, Warehouse } from 'lucide-react'
 
-export type ModuleKey = 'epms' | 'oa' | 'hr' | 'finance' | 'vms' | 'booking' | 'mrp' | 'inventory'
+export type ModuleKey = 'epms' | 'oa' | 'hr' | 'finance' | 'vms' | 'booking' | 'mrp' | 'inventory' | 'sales'
 
 export interface ModuleInfo {
   key: ModuleKey
@@ -41,7 +41,7 @@ export const MODULES: readonly ModuleInfo[] = [
   { key: 'vms', label: 'VMS', icon: UserCheck,
     description: 'Visitor appointments, badge printing, on-site tracking',
     summary: 'Visitors, badges, on-site tracking' },
-  { key: 'booking', label: 'Meeting rooms', icon: CalendarClock,
+  { key: 'booking', label: 'Meeting Rooms', icon: CalendarClock,
     description: 'Find and book meeting rooms',
     summary: 'Find and book a room' },
   { key: 'mrp', label: 'MRP', icon: Network,
@@ -50,6 +50,9 @@ export const MODULES: readonly ModuleInfo[] = [
   { key: 'inventory', label: 'Inventory', icon: Warehouse,
     description: 'WMS and NC stock side by side — reconcile, explain differences, trace batches',
     summary: 'WMS and NC stock side by side' },
+  { key: 'sales', label: 'Sales', icon: Store,
+    description: 'Customer orders from Shopify, Amazon and EDI partners, through shipment to invoice',
+    summary: 'Orders, shipments, invoices' },
 ]
 
 export const MODULE: Record<ModuleKey, ModuleInfo> =

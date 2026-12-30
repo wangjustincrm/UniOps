@@ -29,7 +29,7 @@ BASE = "/approval/v1"
 
 
 def _client(role="system_admin"):
-    token = jose_jwt.encode({"sub": str(uuid.uuid4()), "role": role},
+    token = jose_jwt.encode({"type": "access", "sub": str(uuid.uuid4()), "role": role},
                             settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://test",
                        headers={"Authorization": f"Bearer {token}"})

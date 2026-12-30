@@ -9,14 +9,14 @@
 import { useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { AccessMessage, num, qty, SyncBar, thisMonth, traceLink } from '@/lib/costAnalysis'
 
-import { Input, TBody, THead, Table, Td, Th, Tr, Button, Card } from '@uniops/shell'
+import { Input, TBody, THead, Table, Td, Th, Tr, Button, Card, ClampText, TableScroll, LoadingState, Spinner } from '@uniops/shell'
 interface Node {
   material_code: string; material_name: string | null; period: string; made_in_house: boolean
   qty?: number; amount?: number; unit?: number | null; abnormal?: boolean
@@ -52,7 +52,7 @@ function CompositionSection({ material, period }: { material: string; period: st
     queryFn: () => financeApi.get<Composition>(`/cost-analysis/composition?material=${encodeURIComponent(material)}&period=${period}`),
   })
   if (error) return <AccessMessage error={error} />
-  if (!data) return <p className="flex items-center gap-1 py-3 text-xs text-fg-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Drilling the cost down…</p>
+  if (!data) return <p className="flex items-center gap-1 py-3 text-xs text-fg-muted"><Spinner className="h-3.5 w-3.5" /> Drilling the cost down…</p>
   if (!data.available) return <p className="mb-6 text-sm text-fg-muted">{data.headline}</p>
   const pos = (data.buckets ?? []).filter((b) => b.amount > 0)
   const posTotal = pos.reduce((s, b) => s + b.amount, 0)
@@ -73,8 +73,8 @@ function CompositionSection({ material, period }: { material: string; period: st
         )}
       </Card>
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="overflow-x-auto rounded-lg border border-line">
-          <Table density="compact">
+        <TableScroll scroll="x" bare className="rounded-lg border border-line">
+          <Table density="compact" fit>
             <THead><Tr>
               <Th>Component</Th>
               <Th align="right">Per unit</Th>
@@ -98,9 +98,9 @@ function CompositionSection({ material, period }: { material: string; period: st
               </Tr>
             </TBody>
           </Table>
-        </div>
-        <div className="overflow-x-auto rounded-lg border border-line">
-          <Table density="compact">
+        </TableScroll>
+        <TableScroll scroll="x" bare className="rounded-lg border border-line">
+          <Table density="compact" fit>
             <THead><Tr>
               <Th>Purchased material (all levels)</Th>
               <Th>Component</Th>
@@ -109,14 +109,18 @@ function CompositionSection({ material, period }: { material: string; period: st
             <TBody>
               {(data.leaves ?? []).slice(0, 12).map((l) => (
                 <Tr key={l.material_code}>
-                  <Td><span className="font-mono">{l.material_code}</span> <span className="text-fg-muted">{l.material_name}</span></Td>
+                  <Td>
+                    <ClampText className="min-w-40" title={`${l.material_code} ${l.material_name ?? ''}`.trim()}>
+                      <span className="font-mono">{l.material_code}</span> <span className="text-fg-muted">{l.material_name}</span>
+                    </ClampText>
+                  </Td>
                   <Td className="text-fg-muted">{l.bucket}</Td>
                   <Td align="right" className="font-mono tabular-nums">{num(l.per_unit_of_product, 4)}</Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
-        </div>
+        </TableScroll>
       </div>
       <p className="mt-2 text-2xs text-fg-muted">{data.note} Ties out to NC within {num(Math.abs(data.tie_out ?? 0), 2)}.{data.a9 ? ' A9: part of the cost could not be traced (see above).' : ''}</p>
     </div>
@@ -143,12 +147,12 @@ function TreeNode({ n, depth, onPath }: { n: Node; depth: number; onPath: Set<st
               </Button>
             ) : <span className="inline-block w-3.5" />}
             <Link to={traceLink(n.material_code, prevMonth(n.period), n.period)} className="font-mono text-primary-700 underline">{n.material_code}</Link>
-            <span className="text-fg-muted">{n.material_name}</span>
+            {n.material_name && <ClampText className="min-w-32 text-fg-muted">{n.material_name}</ClampText>}
             {n.abnormal && <span className="rounded border border-danger-line bg-surface px-1 text-2xs font-medium text-danger-fg">abnormal</span>}
             {!n.made_in_house && <span className="text-2xs text-fg-muted">purchased</span>}
           </span>
         </Td>
-        <Td className="font-mono text-fg-muted">{n.made_in_house ? n.period : ''}</Td>
+        <Td className="whitespace-nowrap font-mono text-fg-muted">{n.made_in_house ? n.period : ''}</Td>
         <Td align="right" className="font-mono tabular-nums">{c ? qty(c.qty) : ''}</Td>
         <Td className={cn('px-2 py-1.5 text-right font-mono tabular-nums', (c?.amount ?? 0) < 0 && 'text-danger-fg')}>{c ? num(c.amount) : ''}</Td>
         <Td className={cn('px-2 py-1.5 text-right font-mono tabular-nums', (c?.unit ?? 0) < 0 && 'text-danger-fg')}>{c ? num(c.unit, 4) : ''}</Td>
@@ -159,7 +163,7 @@ function TreeNode({ n, depth, onPath }: { n: Node; depth: number; onPath: Set<st
         <Td className={cn('px-2 py-1.5 text-right font-mono tabular-nums font-semibold', (n.unit ?? 0) <= 0 && n.unit != null && 'text-danger-fg')}>
           {n.unit != null ? num(n.unit, 4) : ''}
         </Td>
-        <Td align="right" className="font-mono text-fg-muted">{n.previous_unit != null ? `${num(n.previous_unit, 4)} (${n.previous_period})` : ''}</Td>
+        <Td align="right" className="whitespace-nowrap font-mono text-fg-muted">{n.previous_unit != null ? `${num(n.previous_unit, 4)} (${n.previous_period})` : ''}</Td>
         <Td className="text-2xs text-fg-muted">
           {n.breakdown && Object.entries(n.breakdown).filter(([, v]) => Math.abs(v) >= 0.5).map(([k, v]) => (
             <span key={k} className={cn('mr-2', v < 0 && 'text-danger-fg')}>{BREAK_LABELS[k]} {num(v, 0)}</span>
@@ -195,30 +199,30 @@ export default function CostChainPage() {
                         subtitle="AI Financial Analysis · a product's cost, level by level, down to purchased materials">
       <div className="mx-auto max-w-7xl">
         <SyncBar />
-        <form className="mb-5 flex flex-wrap items-center gap-2 text-sm"
+        <form role="search" className="mb-5 flex flex-wrap items-center gap-2 text-sm"
               onSubmit={(e) => { e.preventDefault(); const c = draft.trim().toUpperCase(); if (c) navigate(`/finance/analysis/chain/${encodeURIComponent(c)}?period=${dPeriod}`) }}>
           <Input inputSize="sm" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Finished good, e.g. S0104"
                  className="w-56 font-mono" />
-          <Input inputSize="sm" type="month" value={dPeriod} onChange={(e) => setDPeriod(e.target.value)} />
+          <Input inputSize="sm" type="month" value={dPeriod} onChange={(e) => setDPeriod(e.target.value)} className="w-40" />
           <Button size="xs" type="submit" disabled={!draft.trim()}>Show chain</Button>
-          {isFetching && <Loader2 className="h-4 w-4 animate-spin text-fg-muted" />}
+          {isFetching && <Spinner className="h-4 w-4 text-fg-muted" />}
         </form>
 
         {!material ? (
           <div className="rounded-lg border border-line px-4 py-10 text-center text-sm text-fg-muted">Pick a product and a month.</div>
         ) : error ? <AccessMessage error={error} /> : !data ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+          <LoadingState className="py-10" />
         ) : (
           <>
             <div className={cn('mb-6 rounded-lg border p-4', data.abnormal.length ? 'border-primary-700/30 bg-primary-50/40' : 'border-line bg-surface-subtle')}>
               <p className="text-xs font-semibold text-primary-700">Summary</p>
               <p className="mt-1 text-sm font-semibold leading-relaxed text-fg">{data.headline}</p>
             </div>
-            <h2 className="mb-3 border-b border-line pb-1 text-xs font-semibold text-fg-muted">Supporting data</h2>
+            <h2 className="mb-3 border-b border-line pb-1 text-xs font-semibold text-fg-muted">Supporting Data</h2>
             <CompositionSection material={material} period={period} />
             <p className="mb-2 text-sm font-semibold text-fg">The chain, level by level</p>
-            <div className="overflow-x-auto rounded-lg border border-line">
-              <Table density="compact">
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit>
                 <THead><Tr>
                   <Th>Material</Th>
                   <Th>Made in</Th>
@@ -232,7 +236,7 @@ export default function CostChainPage() {
                 </Tr></THead>
                 <TBody><TreeNode n={data.tree} depth={0} onPath={onPath} /></TBody>
               </Table>
-            </div>
+            </TableScroll>
             <p className="mt-2 text-2xs text-fg-muted">{data.note}</p>
           </>
         )}

@@ -12,6 +12,8 @@ import { formatAmount } from '@/lib/utils'
 import { useDepartments } from '@/hooks/useDepartments'
 import { useUpdatePa } from '@/hooks/usePas'
 import { paService, type ApiPa } from '@/services/pa'
+import { useAuthStore } from '@/stores/auth.store'
+import { canSubmitDocument } from '@/lib/documentActions'
 
 /** Direct PA: amounts and invoices come from the invoices it pays (epms-api
  *  rejects them on PATCH); what it is charged to, the reason and the title are
@@ -21,6 +23,9 @@ export function DirectPaEditForm({ pa }: { pa: ApiPa }) {
   const queryClient = useQueryClient()
   useDocTabTitle(`Edit ${pa.pa_number}`)
   const updatePa = useUpdatePa()
+  // Save & Submit only for the creator or a System Admin (ISS-0245).
+  const { user } = useAuthStore()
+  const maySubmit = canSubmitDocument(pa, user ?? {})
   const { data: deptData } = useDepartments()
   const departments = (deptData?.items ?? []).filter((d) => d.is_active || d.id === pa.department_id)
   const [title, setTitle] = useState(pa.title)
@@ -71,7 +76,7 @@ export function DirectPaEditForm({ pa }: { pa: ApiPa }) {
   }
 
   return (
-    <div className="flex flex-col gap-6 p-6 max-w-3xl mx-auto">
+    <div className="flex flex-col gap-6 max-w-3xl">
       <div className="flex items-center gap-3">
         <Button aria-label="Back" variant="subtle" size="icon-sm" onClick={() => replaceTab(`/pa/${pa.id}`)}>
           <ArrowLeft className="h-5 w-5" />
@@ -122,15 +127,22 @@ export function DirectPaEditForm({ pa }: { pa: ApiPa }) {
           amount={Number(pa.subtotal)} currency={pa.currency} />
       </Card>
 
-      <div className="flex justify-end gap-2">
+      <div data-assistant-clear className="flex justify-end gap-2">
         <Button variant="secondary" onClick={() => replaceTab(`/pa/${pa.id}`)} disabled={busy}>Cancel</Button>
         <Button variant="secondary" onClick={() => save(false)} disabled={busy || !complete}>
           {updatePa.isPending && !submitting ? 'Saving…' : 'Save Draft'}
         </Button>
-        <Button onClick={() => save(true)} disabled={busy || !complete}>
-          {submitting ? 'Submitting…' : 'Save & Submit'}
-        </Button>
+        {maySubmit && (
+          <Button onClick={() => save(true)} disabled={busy || !complete}>
+            {submitting ? 'Submitting…' : 'Save & Submit'}
+          </Button>
+        )}
       </div>
+      {!maySubmit && (
+        <p className="text-right text-xs text-fg-muted">
+          Only {pa.created_by_name ?? 'the creator'} or a System Admin can submit this PA.
+        </p>
+      )}
       {updatePa.isError && (
         <p role="alert" className="text-right text-sm text-danger-fg">
           {updatePa.error instanceof Error && updatePa.error.message

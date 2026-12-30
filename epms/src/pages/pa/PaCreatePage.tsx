@@ -2,32 +2,37 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { FreightPaCreate } from './FreightPaCreate'
 import { DirectPaCreate } from './DirectPaCreate'
-import { Checkbox, ChoiceCard, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Badge, Card } from '@uniops/shell'
+import { Checkbox, ChoiceCard, FileInput, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Badge, Card, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, AlertTriangle, CreditCard, Info, Package, FileText, CircleDot } from 'lucide-react'
+import { ArrowLeft, AlertTriangle, CreditCard, Info, Package, FileText, CircleDot, Upload, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/badge'
-import { cn, formatAmount, formatDate, formatQty } from '@/lib/utils'
+import { cn, formatAmount, formatBytes, formatDate, formatQty } from '@/lib/utils'
+import { invoiceStatusCfg } from '@/lib/invoiceStatus'
 import { useCreatePa, usePas, usePasForPos, usePa } from '@/hooks/usePas'
 import { paService } from '@/services/pa'
+import { paAttachmentService } from '@/services/paAttachments'
+import { ATTACHMENT_RULE, partitionUploads } from '@/lib/uploadLimits'
 import { usePos } from '@/hooks/usePos'
 import { useAuthStore } from '@/stores/auth.store'
 import { useInvoices, useInvoicesForPos } from '@/hooks/useInvoices'
 import { useGrsForPos } from '@/hooks/useGrs'
 import { useAgreement } from '@/hooks/useAgreements'
 import { useConfig, useRolePermissions } from '@/hooks/useConfig'
-import { errorMessage, rememberSubmitFailure } from '@/lib/submitFailure'
-import { isPaRequesterScoped, scopedRequesterMayPay } from '@/lib/paCreateScope'
+import { rememberSubmitFailure } from '@/lib/submitFailure'
+import { isPaRequesterScoped, poOffersNewPa, scopedRequesterMayPay } from '@/lib/paCreateScope'
 import type { ApiPo } from '@/services/po'
 import type { ApiInvoice } from '@/services/invoices'
 import type { DocumentStatus } from '@/types'
 import { DueWindowNotice } from './DueWindowNotice'
+import { UnmatchedInvoiceNotice } from './UnmatchedInvoiceNotice'
+import { OverInvoiceNotice } from './OverInvoiceNotice'
 import { DerivedPaLinesTable } from './DerivedPaLinesTable'
 import { derivePaLines, derivedLinesTotal, invoiceOwnLines } from '@/lib/paLinesFromInvoices'
 import { dueWindowViolation, earliestDueGroup, PA_INVOICE_DUE_WINDOW_DAYS } from './invoiceDueWindow'
 import { invoiceClaims } from './invoiceClaims'
-import { defaultPrepaymentApplied, isSettlementOverpaid } from './settlementApplied'
+import { defaultPrepaymentApplied, isAppliedAbovePrepaid, isSettlementOverpaid } from './settlementApplied'
 
 // Invoice multi-select list — shared by the PO route (the PO's invoices) and
 // the agreement route (matched-but-unpaid invoices only). Both routes hand it
@@ -126,7 +131,7 @@ function InvoiceSelectList({
                 <span className="font-mono text-xs font-semibold text-fg">{formatAmount(inv.total_amount, inv.currency)}</span>
               </div>
               <div className="text-xs text-fg-muted mt-0.5">
-                #{inv.vendor_invoice_number} · {formatDate(inv.invoice_date)} · Due {formatDate(inv.due_date)} · <span className="capitalize">{inv.status}</span>
+                #{inv.vendor_invoice_number} · {formatDate(inv.invoice_date)} · Due {formatDate(inv.due_date)} · <span>{invoiceStatusCfg(inv.status).label}</span>
               </div>
               <div className="flex items-center gap-3 mt-1 text-2xs text-fg-muted">
                 <span>Pre-tax <span className="font-mono text-fg-secondary">{formatAmount(inv.amount, inv.currency)}</span></span>
@@ -139,6 +144,7 @@ function InvoiceSelectList({
       })}
     </div>
     {enforceDueWindow && <DueWindowNotice invoices={invoices.filter((inv) => selectedIds.has(inv.id))} />}
+    {enforceDueWindow && <UnmatchedInvoiceNotice invoices={invoices.filter((inv) => selectedIds.has(inv.id))} />}
     </div>
   )
 }
@@ -231,6 +237,11 @@ function PoPaCreate() {
   // Typed by the user — the default below then stops following the final value.
   const [appliedEdited, setAppliedEdited] = useState(false)
   const [notes, setNotes]               = useState('')
+  // ISS-0231 (PRD §3.15.2): files picked before the PA exists, uploaded once it
+  // has an id; and whether the click was Save as Draft or Submit.
+  const [attachments, setAttachments]   = useState<File[]>([])
+  const [attachmentError, setAttachmentError] = useState<string | null>(null)
+  const saveModeRef = useRef<'submit' | 'draft'>('submit')
   const [submitted, setSubmitted]       = useState(false)
   const [receiptOverride, setReceiptOverride]             = useState(false)
   const [receiptOverrideReason, setReceiptOverrideReason] = useState('')
@@ -245,7 +256,7 @@ function PoPaCreate() {
   const requesterScoped = isPaRequesterScoped(user?.role, myAuthz?.roles)
   const eligiblePos = allPos.filter((p) =>
     ['approved', 'issued', 'partially_received', 'fully_received', 'closed', 'nc_milk'].includes(p.status) &&
-    (p.is_prepaid || p.has_unpaid_invoice) &&
+    poOffersNewPa(p) &&
     (!requesterScoped || scopedRequesterMayPay(p, user?.id, myAuthz?.roles))
   )
 
@@ -335,8 +346,11 @@ function PoPaCreate() {
   // The agreement route has no goods receipt, ever (Phase 1A has no pickup
   // receipts) — the matched invoice(s) required below are the only evidence, so
   // this gate and its override never apply there.
+  // A settlement pays the rest of an invoice its prepayment already paid part
+  // of, so a partially paid one counts there (PA-012, ISS-0383; same as epms-api pa.py).
   const hasThreeWay = docInvoices.some(
-    (inv) => inv.status === 'matched' && (!!inv.gr_id || (inv.gr_ids?.length ?? 0) > 0),
+    (inv) => (inv.status === 'matched' || (paType === 'settlement' && inv.status === 'partially_paid'))
+      && (!!inv.gr_id || (inv.gr_ids?.length ?? 0) > 0),
   )
   const isPrepayment = paType === 'prepayment'
   const canOverride = user?.role === 'system_admin' || !!perms?.pa_override_receipt
@@ -476,6 +490,11 @@ function PoPaCreate() {
     ? linkablePrepayments.filter((p) => p.id !== selectedPrepaymentPa.id && p.status !== 'processed')
     : []
   const prepaidAmount = settlementPool.reduce((sum, p) => sum + Number(p.payment_amount ?? 0), 0)
+  // PP-012: no more than was actually prepaid may be applied. Refused here, with
+  // the limit shown under the field — the amount sent is the amount on screen
+  // (ISS-0430: it used to be lowered quietly on submit).
+  const appliedAbovePrepaid = isSettlementType && settlementPool.length > 0
+    && isAppliedAbovePrepaid(appliedNum, prepaidAmount)
   // Net payable = 全额 − 预付抵扣(余款);非 settlement 类型即全额
   const netPayable   = isSettlementType ? Math.max(grossTotal - appliedNum, 0) : grossTotal
   // Overpaid = more was prepaid than the final value (PP-013) — the applied
@@ -772,6 +791,8 @@ function PoPaCreate() {
         errors.push('Total payment amount must be greater than zero')
       if (isSettlementType && appliedNum > grossTotal + 0.01)
         errors.push('Prepayment applied cannot exceed the invoice total')
+      if (appliedAbovePrepaid)
+        errors.push(`Prepayment applied cannot exceed the amount prepaid on this PO (${formatAmount(prepaidAmount, formCurrency)})`)
       if (receiptOverrideMissing)
         errors.push(
           blockedByCollection
@@ -786,7 +807,7 @@ function PoPaCreate() {
   }
 
   const shownErrors = createPa.isError
-    ? [...errors, errorMessage(createPa.error, 'Failed to create payment application')]
+    ? [...errors, errorText(createPa.error, 'Failed to create payment application', (e) => e instanceof Error)]
     : errors
 
   // Drives the red styling on the invoice block — same condition the validation
@@ -830,9 +851,21 @@ function PoPaCreate() {
   // that may fail, and when it does the operator lands on the PA that exists —
   // which carries its own Submit action — with the reason stated.
   const finishCreate = async (newPa: { id: string; status: string }) => {
+    // ISS-0231: the picked files go up first, so approvers see them from the
+    // start. A file that fails leaves the PA a draft (not submitted) and says
+    // which, so it can be attached on the PA before submitting.
+    const failedUploads: string[] = []
+    for (const file of attachments) {
+      try {
+        await paAttachmentService.upload(newPa.id, file)
+      } catch {
+        failedUploads.push(file.name)
+      }
+    }
+    const asDraft = saveModeRef.current === 'draft'
     let submitError: string | null = null
     try {
-      if (newPa.status === 'draft') {
+      if (newPa.status === 'draft' && !asDraft && failedUploads.length === 0) {
         await paService.action(newPa.id, { action: 'submit' })
       }
     } catch (err) {
@@ -840,6 +873,21 @@ function PoPaCreate() {
     }
     await queryClient.invalidateQueries({ queryKey: ['pas'] })
     if (isAgreementMode) await queryClient.invalidateQueries({ queryKey: ['agreements'] })
+    if (failedUploads.length > 0) {
+      rememberSubmitFailure(
+        newPa.id,
+        `Payment application saved as a draft, but ${failedUploads.length === 1 ? 'this file' : 'these files'} ` +
+        `could not be uploaded: ${failedUploads.join(', ')}. Attach ${failedUploads.length === 1 ? 'it' : 'them'} ` +
+        `under Edit${asDraft ? '' : ', then Submit'}.`,
+      )
+      replaceTab(`/pa/${newPa.id}`)
+      return
+    }
+    // Save as Draft (PRD §3.15.2 "Save Draft"): the draft's own page.
+    if (asDraft) {
+      replaceTab(`/pa/${newPa.id}`)
+      return
+    }
     if (submitError) {
       // Said on the draft's page, not in a browser pop-up (ISS-0188).
       rememberSubmitFailure(
@@ -900,6 +948,7 @@ function PoPaCreate() {
     if (!title.trim() || subtotalNum <= 0 || taxNum < 0 || taxMissing) return
     if (!isSettlementType && netPayable <= 0) return
     if (isSettlementType && (appliedNum > grossTotal + 0.01)) return
+    if (appliedAbovePrepaid) return
     // Same bounds as the on-page message above — sending 120% only bought a
     // second, raw copy of it in a browser pop-up (ISS-0115).
     if (paType === 'prepayment' && (!prepaymentPct || !expectedSettlement || settlementDateInvalid || prepayPctNum <= 0 || prepayPctNum > 100
@@ -951,11 +1000,11 @@ function PoPaCreate() {
         prepayment_pct: paType === 'prepayment' ? parseFloat(prepaymentPct) : undefined,
         expected_settlement_date: paType === 'prepayment' ? expectedSettlement : undefined,
         prepayment_pa_id: isSettlementType ? prepaymentPaId || undefined : undefined,
-        // Cap applied at the actual prepaid amount: you can't apply more prepayment
-        // than the source prepayment PA was worth. Any shortfall (final > prepaid)
+        // Sent as shown: an amount above what was prepaid is refused above
+        // (PP-012, ISS-0430), never lowered here. Any shortfall (final > prepaid)
         // is the remaining balance to pay; any excess prepaid is the overpayment,
         // detected backend-side and routed to a credit-note confirmation.
-        prepayment_applied: isSettlementType ? (Math.min(appliedNum, prepaidAmount) || undefined) : undefined,
+        prepayment_applied: isSettlementType ? (appliedNum || undefined) : undefined,
         line_items: paLineItems,
         notes: notes.trim() || undefined,
         receipt_override: receiptBlocked && receiptOverride,
@@ -972,7 +1021,7 @@ function PoPaCreate() {
   }
 
   return (
-    <div className="flex flex-col gap-6 p-6 max-w-4xl mx-auto">
+    <div className="flex flex-col gap-6 max-w-4xl">
       {/* Header */}
       <div className="flex items-center gap-3">
         <Button aria-label="Back" variant="subtle" size="icon-sm" onClick={() => replaceTab('/pa')}>
@@ -994,7 +1043,7 @@ function PoPaCreate() {
           {isAgreementMode ? (
             <Card className="p-5 flex flex-col gap-4">
               <h2 className="text-sm font-semibold text-fg flex items-center gap-2">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-white text-2xs font-semibold">1</span>
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent-fill text-fg-on-accent-fill text-2xs font-semibold">1</span>
                 Agreement
               </h2>
               {agreementLoadError ? (
@@ -1038,7 +1087,7 @@ function PoPaCreate() {
           ) : (
           <Card className="p-5 flex flex-col gap-4">
             <h2 className="text-sm font-semibold text-fg flex items-center gap-2">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-white text-2xs font-semibold">1</span>
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent-fill text-fg-on-accent-fill text-2xs font-semibold">1</span>
               {lockedFromSettle || (fromTask && !changingPo)
                 ? (isMultiPo ? 'Purchase Orders' : 'Purchase Order')
                 : 'Select Purchase Order(s)'}
@@ -1195,7 +1244,7 @@ function PoPaCreate() {
           {!isAgreementMode && selectedPo && (
             <Card className="p-5 flex flex-col gap-5">
               <h2 className="text-sm font-semibold text-fg flex items-center gap-2">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-white text-2xs font-semibold">2</span>
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent-fill text-fg-on-accent-fill text-2xs font-semibold">2</span>
                 Link Invoices & Goods Receipts
               </h2>
 
@@ -1294,7 +1343,7 @@ function PoPaCreate() {
                 <div className="rounded-lg border border-line overflow-hidden">
                   <Table density="compact">
                     <THead>
-                      <Tr className="bg-surface-subtle">
+                      <Tr>
                         <Th className="w-8"></Th>
                         <Th>Description</Th>
                         <Th align="right" className="w-20">Ordered</Th>
@@ -1520,7 +1569,7 @@ function PoPaCreate() {
           {isAgreementMode && (
             <Card className="p-5 flex flex-col gap-4">
               <h2 className="text-sm font-semibold text-fg flex items-center gap-2">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-white text-2xs font-semibold">2</span>
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent-fill text-fg-on-accent-fill text-2xs font-semibold">2</span>
                 Link Invoices
               </h2>
               <div className="flex flex-col gap-2">
@@ -1573,7 +1622,7 @@ function PoPaCreate() {
           {contextSelected && (
             <Card className="p-5 flex flex-col gap-5">
               <h2 className="text-sm font-semibold text-fg flex items-center gap-2">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-white text-2xs font-semibold">3</span>
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent-fill text-fg-on-accent-fill text-2xs font-semibold">3</span>
                 Charge Breakdown & Details
               </h2>
 
@@ -1700,10 +1749,16 @@ function PoPaCreate() {
                       onChange={(e) => { setPrepaymentApplied(e.target.value); setAppliedEdited(true) }}
                       placeholder="0.00"
                       className="font-mono"
+                      error={appliedAbovePrepaid}
                     />
                     <p className="text-2xs text-fg-muted">
                       Amount already paid via the prepayment PA. Net payable = total − this.
                     </p>
+                    {appliedAbovePrepaid && (
+                      <p className="text-xs text-danger-fg">
+                        Cannot exceed the amount prepaid on this PO: {formatAmount(prepaidAmount, formCurrency)}.
+                      </p>
+                    )}
                     {isOverpaid && (
                       <p className="text-xs text-warning-fg">
                         Total prepaid {formatAmount(prepaidAmount, formCurrency)} exceeds the final amount — only
@@ -1745,6 +1800,13 @@ function PoPaCreate() {
                     </p>
                   )}
                 </div>
+                {!isPrepayment && (
+                  <OverInvoiceNotice
+                    total={grossTotal}
+                    invoices={docInvoices.filter((inv) => selectedInvoiceIds.has(inv.id))}
+                    currency={formCurrency}
+                  />
+                )}
               </div>
 
               {/* Notes */}
@@ -1811,6 +1873,48 @@ function PoPaCreate() {
             </div>
           )}
 
+          {/* Attachments (PRD §3.15.2, ISS-0231): staged here, uploaded once the
+              PA is saved — the same files the edit page lists. */}
+          {contextSelected && (
+            <Card className="p-5 flex flex-col gap-2">
+              <p className="text-sm font-semibold text-fg">Attachments</p>
+              <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-line-strong bg-surface-subtle py-5 text-center transition-colors hover:border-primary-400 hover:bg-primary-50">
+                <Upload className="h-5 w-5 text-fg-muted" />
+                <span className="text-sm text-fg-muted">Drag &amp; drop or click to upload</span>
+                <span className="text-xs text-fg-muted">{ATTACHMENT_RULE.hint}</span>
+                <FileInput
+                  multiple
+                  accept={ATTACHMENT_RULE.accept}
+                  className="hidden"
+                  onChange={(e) => {
+                    const { ok, problems } = partitionUploads(Array.from(e.target.files ?? []), ATTACHMENT_RULE)
+                    e.target.value = ''
+                    setAttachmentError(problems.length ? problems.join(' ') : null)
+                    setAttachments((prev) => [...prev, ...ok])
+                  }}
+                />
+              </label>
+              {attachmentError && <p role="alert" className="text-xs text-danger-fg">{attachmentError}</p>}
+              {attachments.length > 0 && (
+                <ul className="flex flex-col gap-1.5">
+                  {attachments.map((f, i) => (
+                    <Card inset as="li" className="flex items-center justify-between px-3 py-2 text-sm" key={`${f.name}-${i}`}>
+                      <span className="flex items-center gap-2 text-fg-secondary">
+                        <Upload className="h-3.5 w-3.5 text-fg-muted" />
+                        {f.name}
+                        <span className="text-fg-muted">({formatBytes(f.size)})</span>
+                      </span>
+                      <Button variant="danger-ghost" size="icon-xs" aria-label={`Remove ${f.name}`} type="button"
+                        onClick={() => setAttachments((a) => a.filter((_, j) => j !== i))}>
+                        <X className="h-3.5 w-3.5" />
+                      </Button>
+                    </Card>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          )}
+
           {/* Errors — the form's own checks, then the server's refusal of the
               last Submit (shown here, not as a browser pop-up — ISS-0188) */}
           {shownErrors.length > 0 && (
@@ -1824,10 +1928,20 @@ function PoPaCreate() {
           )}
 
           {/* Actions */}
-          <div className="flex justify-end gap-3">
+          <div data-assistant-clear className="flex justify-end gap-3">
             <Button variant="secondary" onClick={() => replaceTab('/pa')}>Cancel</Button>
+            {/* PRD §3.15.2 "Save Draft" (ISS-0231): same checks, not submitted. */}
+            {!isReconcileOnly && (
+              <Button
+                variant="secondary"
+                onClick={() => { saveModeRef.current = 'draft'; void handleSubmit() }}
+                disabled={!contextSelected || receiptOverrideMissing || createPa.isPending}
+              >
+                Save as Draft
+              </Button>
+            )}
             <Button
-              onClick={handleSubmit}
+              onClick={() => { saveModeRef.current = 'submit'; void handleSubmit() }}
               disabled={!contextSelected || receiptOverrideMissing || createPa.isPending}
               className="gap-2"
             >

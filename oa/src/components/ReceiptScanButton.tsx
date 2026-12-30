@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { ScanLine, Loader2 } from 'lucide-react'
+import { ScanLine } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { api, ApiError } from '@/lib/api'
 
@@ -66,14 +66,16 @@ export function ReceiptScanButton({
   return (
     <span className={cn('inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5', className)}>
       <Button
+        type="button"
         variant={err ? 'danger-outline' : 'secondary'}
         size="xs"
         disabled={loading}
         title={err || 'Scan a receipt image/PDF to auto-fill this line'}
         onClick={() => ref.current?.click()}
         className="h-6 gap-1 px-1.5 text-2xs"
+        loading={loading}
+        icon={<ScanLine className="h-3 w-3" />}
       >
-        {loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <ScanLine className="h-3 w-3" />}
         {loading ? 'Scanning…' : 'Scan'}
       </Button>
       <FileInput

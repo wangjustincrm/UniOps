@@ -1,3 +1,4 @@
+import { ApprovalButtonIcon } from '@/components/shared/ApprovalButtonIcon'
 import { useState, useRef, useEffect } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { DirectPaBudgetPanel } from '@/components/pa/DirectPaBudgetPanel'
@@ -6,9 +7,9 @@ import { NotFoundState } from '@/components/shared/NotFoundState'
 import { useQuery } from '@tanstack/react-query'
 import { financeApi } from '@/lib/api'
 import {
-  ArrowLeft, CheckCircle2, Clock, AlertTriangle, ChevronDown,
-  CreditCard, FileText, ExternalLink, Landmark, X,
-  RotateCcw, XCircle, Pencil, MessageSquare, SkipForward,
+  CheckCircle2, Clock, AlertTriangle, ChevronDown,
+  CreditCard, ExternalLink, X,
+  RotateCcw, XCircle, MessageSquare, SkipForward,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -31,16 +32,20 @@ import {
   planApplications, plannedTotal, suggestCredits,
   type CreditSuggestResponse,
 } from '@/services/vendorCredits'
+import { OverInvoiceNotice } from './OverInvoiceNotice'
 import { InvoiceMatchVariancePanel } from '@/components/invoices/InvoiceMatchVariancePanel'
-import { canRecallDocument, canWithdrawDocument } from '@/lib/documentActions'
+import { canRecallDocument, canSubmitDocument, canWithdrawDocument } from '@/lib/documentActions'
 import { useConfig, useRolePermissions } from '@/hooks/useConfig'
 import { isPaRequesterScoped, scopedRequesterMayPay } from '@/lib/paCreateScope'
 import { clearSubmitFailure, peekSubmitFailure } from '@/lib/submitFailure'
+import { useNotEditableNotice } from '@/hooks/useNotEditable'
+import { notEditableText } from '@/lib/notEditable'
 import type { ApiPa } from '@/services/pa'
 import { historyLine } from '@/lib/approvalHistory'
 import { approvalNodeStates } from '@/lib/approvalTimeline'
+import { DEPOSIT_SETTLED_STEP, depositRefundSteps } from '@/lib/depositSteps'
 
-import { Alert, Checkbox, FormField, MenuItem, Modal, Select, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, type BadgeTone, Card } from '@uniops/shell'
+import { Alert, Checkbox, FormField, MenuItem, Modal, Select, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, type BadgeTone, Card, DetailHeader, DetailBackButton, DocAction, useConfirmDialog } from '@uniops/shell'
 // ─── Status config ────────────────────────────────────────────────────────────
 
 const STATUS_CFG: Record<PaStatus, { label: string; variant: BadgeTone }> = {
@@ -63,11 +68,14 @@ function PaStatusBadge({ status }: { status: PaStatus }) {
 // ─── Approval timeline ────────────────────────────────────────────────────────
 
 function TimelineStep({
-  label, actor, date, dateOnly, status, note,
+  label, actor, date, dateOnly, status, note, badge,
 }: {
   label: string; actor?: string; date?: string;
   /** `date` is a calendar date with no time of day (the payment date). */
   dateOnly?: boolean;
+  /** Badge text of a rejected step when it is not "Rejected" — a deposit
+   *  refund Finance returned (ISS-0270). */
+  badge?: string;
   status: 'done' | 'active' | 'pending' | 'skipped' | 'returned' | 'rejected';
   note?: string;
 }) {
@@ -78,7 +86,7 @@ function TimelineStep({
         <div className={cn('h-7 w-7 rounded-full flex items-center justify-center shrink-0', {
           'bg-success-solid':  status === 'done' && !isAutoApproved,
           'bg-success-400':  status === 'done' && isAutoApproved,
-          'bg-primary-600 ring-4 ring-primary-100': status === 'active',
+          'bg-accent-fill ring-4 ring-primary-100': status === 'active',
           'bg-surface-strong':  status === 'pending',
           'border-2 border-dashed border-line-strong bg-surface': status === 'skipped',
           'bg-warning-solid': status === 'returned',
@@ -87,7 +95,7 @@ function TimelineStep({
           {status === 'done'
             ? <CheckCircle2 className="h-4 w-4 text-white" />
             : status === 'active'
-              ? <Clock className="h-3.5 w-3.5 text-white animate-pulse" />
+              ? <Clock className="h-3.5 w-3.5 text-fg-on-accent-fill animate-pulse" />
               : status === 'skipped'
                 ? <SkipForward className="h-3.5 w-3.5 text-fg-faint" />
                 : status === 'returned'
@@ -118,7 +126,7 @@ function TimelineStep({
         )}
         {status === 'rejected' && (
           <Badge variant="danger" size="sm" className="mt-1">
-            Rejected
+            {badge ?? 'Rejected'}
           </Badge>
         )}
         {/* Quoted for a real comment somebody typed; unquoted for a skip
@@ -175,7 +183,7 @@ function ApprovalModal({ action, paNumber, onConfirm, onClose, isPending, error 
       footer={<>
         <Button variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
         <Button variant={cfg.variant} size="sm" disabled={(needsComment && !comment.trim()) || isPending} onClick={() => onConfirm(comment)}>
-          {cfg.icon}{isPending ? 'Working…' : cfg.label}
+          <ApprovalButtonIcon action={action} />{isPending ? 'Working…' : cfg.label}
         </Button>
       </>}
     >
@@ -421,6 +429,8 @@ export default function PaDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { data: pa, isLoading } = usePa(id ?? '')
+  // Sent here by an Edit page the PA can no longer use (PA-EDIT-001).
+  const cameFromRefusedEdit = useNotEditableNotice()
   useDocTabTitle(pa?.pa_number)
   const { data: events } = usePaEvents(id ?? '')
   const paAction = usePaAction(id ?? '')
@@ -432,6 +442,9 @@ export default function PaDetailPage() {
   const [createSubmitError] = useState<string | null>(() => peekSubmitFailure(id))
   useEffect(() => { clearSubmitFailure(id) }, [id])
   const confirmSettlement = useConfirmSettlement(id ?? '')
+  // Confirm Settlement asks first (ISS-0346, Cassie 09/12): it completes the
+  // reconciliation, and the PRD gives it no way back.
+  const settleDlg = useConfirmDialog()
   // Assigned below paPoLinks so it covers EVERY PO on the payment — the line
   // variance panel matches an invoice line to its PO line by id, and an invoice
   // that belongs to the second PO would otherwise be compared against the
@@ -541,7 +554,11 @@ export default function PaDetailPage() {
   // department / cost center / budget account on the PA itself. Like a Freight
   // PA it is created as a draft and submitted from here (no PO edit flow).
   const isDirect = pa.source === 'direct'
-  const canSubmitFreight = (isFreight || isDirect) && (['draft', 'returned'] as PaStatus[]).includes(pa.status)
+  // Only the creator or a System Admin submits (§3.3.3; ISS-0245). Someone
+  // else who can open the draft still sees Edit, and is told who submits.
+  const maySubmit = canSubmitDocument(pa, user ?? {})
+  const submitLeftToCreator = (['draft', 'returned'] as PaStatus[]).includes(pa.status) && !maySubmit
+  const canSubmitFreight = (isFreight || isDirect) && maySubmit
   // A refusal (e.g. no Department Manager to route to) is shown in the header
   // with the other header actions' errors, not in a browser pop-up
   // (ISS-0166 follow-up).
@@ -622,7 +639,8 @@ export default function PaDetailPage() {
   const zeroCashSteps = [
     ...(pa.status === 'submitted' ? [{
       label: 'Finance BP Confirmation',
-      actor: undefined as string | undefined,
+      // Who holds it, as the other waiting steps name their holders (ISS-0273).
+      actor: (pa.settlement_waiting_on ?? undefined) as string | undefined,
       date: undefined as string | undefined,
       note: 'Prepaid more than the final value — no payment; confirm the credit note.' as string | undefined,
       status: 'active' as const,
@@ -636,10 +654,27 @@ export default function PaDetailPage() {
       status: pa.status === 'processed' ? 'done' as const : 'pending' as const,
     },
   ]
+  // A deposit refund never enters the approval engine: whatever its status
+  // (submitted / processed / rejected after Finance's Return) it shows its own
+  // steps — Finance's decision on the Finance step, never the configured PA
+  // chain (AGR-093 / AGR-094, ISS-0270).
+  const ownSteps = depositRefund
+    ? depositRefundSteps(pa, events ?? [], depositSource)
+    : zeroCashSettlement ? zeroCashSteps : null
 
+  // ISS-0245: when someone other than the creator submitted (since then only
+  // a System Admin may), "PA Created & Submitted — creator" named the wrong
+  // person and time. Created and Submitted are then two rows, each with its
+  // own person and time; the latest submit is the one shown. When it is not
+  // the first submit (the PA was returned and sent again) the row reads
+  // "Resubmitted", so its later date above earlier approvals is not misread.
+  const lastSubmit = [...(events ?? [])].reverse().find((e) => e.action === 'submit')
+  const isResubmit = (events ?? []).filter((e) => e.action === 'submit').length > 1
+  const submittedByOther = !notSubmitted && !!lastSubmit && !!pa.created_by
+    && lastSubmit.actor_id !== pa.created_by
   const steps = [
     {
-      label: notSubmitted ? 'PA Created' : 'PA Created & Submitted',
+      label: notSubmitted || submittedByOther ? 'PA Created' : 'PA Created & Submitted',
       // Prefer the document's creator (always set, incl. imported data); fall back
       // to the submit event's actor for records created before created_by tracking.
       actor: pa.created_by_name ?? submitEvent?.actor_name ?? undefined,
@@ -647,8 +682,15 @@ export default function PaDetailPage() {
       status: 'done' as const,
       note: undefined as string | undefined,
     },
-    ...(zeroCashSettlement ? zeroCashSteps : []),
-    ...(zeroCashSettlement ? [] : wfNodes).map((node, i) => {
+    ...(submittedByOther ? [{
+      label: isResubmit ? 'Resubmitted' : 'Submitted',
+      actor: lastSubmit?.actor_name ?? undefined,
+      date: lastSubmit?.created_at,
+      status: 'done' as const,
+      note: undefined as string | undefined,
+    }] : []),
+    ...(ownSteps ?? []),
+    ...(ownSteps ? [] : wfNodes).map((node, i) => {
       const { status: st, event: evt } = nodeStates[i]
       const isAutoSkipped = st === 'skipped'
       const isDecision = st === 'returned' || st === 'rejected'
@@ -676,7 +718,7 @@ export default function PaDetailPage() {
           : st,
       }
     }),
-    ...(zeroCashSettlement ? [] : [{
+    ...(ownSteps ? [] : [{
       label: 'Payment Processed',
       actor: undefined as string | undefined,
       // The payment date Finance recorded (PAY-005) — a date, so shown
@@ -691,7 +733,9 @@ export default function PaDetailPage() {
 
   if (pa.pa_type === 'prepayment') {
     steps.push({
-      label: 'Prepayment Settlement',
+      // A deposit PA is settled when Finance confirms its refund — deposit
+      // wording, not prepayment wording (ISS-0270).
+      label: depositPa ? DEPOSIT_SETTLED_STEP : 'Prepayment Settlement',
       actor: pa.settled_by_name ?? pa.settled_by,
       date: pa.settled_at,
       note: undefined,
@@ -701,116 +745,116 @@ export default function PaDetailPage() {
 
   return (
     <div className={cn('flex flex-col gap-6 p-6', canApprove && 'pb-16')}>
+      {cameFromRefusedEdit && (
+        <Alert tone="warning">{notEditableText('PA', STATUS_CFG[pa.status]?.label ?? String(pa.status))}</Alert>
+      )}
       {/* Header */}
-      <div className="flex items-center justify-between flex-wrap gap-4">
-        <div className="flex items-center gap-3">
-          <Button aria-label="Back" variant="subtle" size="icon-sm" onClick={() => navigate('/pa')}>
-            <ArrowLeft className="h-5 w-5" />
-          </Button>
-          <div>
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-xl font-semibold text-fg">{pa.pa_number}</h1>
-              <PaStatusBadge status={pa.status} />
-              {pa.pa_type === 'prepayment' && (
-                <Badge variant="blue">Prepayment</Badge>
-              )}
-            </div>
-            <p className="text-sm text-fg-muted mt-0.5">
-              {pa.title}
-              <span className="ml-2 text-fg-muted">·</span>
-              {(() => {
-                const n = isFreight || isDirect ? pa.invoice_ids.length : linkedInvoices.length
-                return <span className="ml-2 text-fg-muted">{n} invoice{n !== 1 ? 's' : ''}</span>
-              })()}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
+      <DetailHeader
+        back={<DetailBackButton onClick={() => navigate('/pa')}>Back to PA List</DetailBackButton>}
+        title={pa.pa_number}
+        status={
+          <>
+            <PaStatusBadge status={pa.status} />
+            {pa.pa_type === 'prepayment' && (
+              <Badge variant="blue">Prepayment</Badge>
+            )}
+          </>
+        }
+        subtitle={
+          <p className="text-fg-muted">
+            {pa.title}
+            <span className="ml-2 text-fg-muted">·</span>
+            {(() => {
+              const n = isFreight || isDirect ? pa.invoice_ids.length : linkedInvoices.length
+              return <span className="ml-2 text-fg-muted">{n} invoice{n !== 1 ? 's' : ''}</span>
+            })()}
+          </p>
+        }
+        // Refused header actions (Submit / Recall / Withdraw), under the header
+        // rather than inside the button bar (ISS-0166 retest).
+        error={paHeaderAction.isError
+          ? (paHeaderAction.error instanceof Error ? paHeaderAction.error.message : 'The action was refused')
+          : (createSubmitError && pa.status === 'draft' ? createSubmitError : null)}
+        actions={
+        <>
           {(['draft', 'returned'] as PaStatus[]).includes(pa.status) && (
-            <Button variant="secondary" onClick={() => navigate(`/pa/${pa.id}/edit`)} className="gap-2">
-              <Pencil className="h-4 w-4" />
+            <DocAction action="edit" onClick={() => navigate(`/pa/${pa.id}/edit`)}>
               Edit
-            </Button>
+            </DocAction>
           )}
           {canSubmitFreight && (
-            <Button onClick={handleSubmitFreight} disabled={paHeaderAction.isPending} className="gap-2">
-              <CheckCircle2 className="h-4 w-4" />
+            <DocAction action="submit" onClick={handleSubmitFreight} disabled={paHeaderAction.isPending}>
               {paHeaderAction.isPending ? 'Submitting…' : 'Submit for Approval'}
-            </Button>
+            </DocAction>
+          )}
+          {submitLeftToCreator && (
+            <p className="self-center text-xs text-fg-muted">
+              Only {pa.created_by_name ?? 'the creator'} or a System Admin can submit this PA.
+            </p>
           )}
           {canRecall && (
-            <Button
-              variant="secondary"
-              className="gap-2"
+            <DocAction
+              action="recall"
               disabled={paHeaderAction.isPending}
               onClick={() => setConfirmHeader('recall')}
             >
-              <RotateCcw className="h-4 w-4" />
               Recall
-            </Button>
+            </DocAction>
           )}
           {canWithdraw && (
-            <Button
-              variant="secondary"
-              className="border-danger-line text-danger-fg hover:bg-danger-soft"
+            <DocAction
+              action="withdraw"
               disabled={paHeaderAction.isPending}
               onClick={() => setConfirmHeader('cancel')}
             >
               Withdraw
-            </Button>
+            </DocAction>
           )}
           {/* Approval actions moved to fixed bottom bar */}
           {pa.status === 'approved' && canProcess && (
-            <Button
+            <DocAction
+              action="complete"
+              variant="primary"
               onClick={() => { paAction.reset(); setProcessOpen(true) }}
               disabled={paAction.isPending}
-              className="gap-2"
             >
-              <Landmark className="h-4 w-4" />
               {paAction.isPending ? 'Processing…' : 'Mark as Processed'}
-            </Button>
+            </DocAction>
           )}
           {canRecordRefund && (
-            <Button onClick={() => setRecordingRefund(true)} variant="secondary" className="gap-2">
-              <FileText className="h-4 w-4" />
+            <DocAction action="pay" onClick={() => setRecordingRefund(true)}>
               Record Refund
-            </Button>
+            </DocAction>
           )}
           {recordingRefund && (
             <RecordRefundDialog deposit={pa} onClose={() => setRecordingRefund(false)} />
           )}
           {!depositPa && pa.status === 'processed' && pa.pa_type === 'prepayment' && pa.settlement_status === 'pending' && canSettle && (
-            <Button onClick={() => navigate(`/pa/new?settleFrom=${pa.id}`)} variant="secondary" className="gap-2">
-              <FileText className="h-4 w-4" />
+            <DocAction action="settle" onClick={() => navigate(`/pa/new?settleFrom=${pa.id}`)}>
               Settle Prepayment
-            </Button>
+            </DocAction>
           )}
           {!depositRefund && pa.pa_type === 'settlement' && pa.status === 'submitted' && Number(pa.payment_amount) === 0 && canProcess && (
-            <Button
-              onClick={() => confirmSettlement.mutate()}
+            <DocAction
+              action="confirm"
+              onClick={() => settleDlg.ask({
+                title: 'Confirm Settlement',
+                subtitle: pa.pa_number,
+                message: `Confirm settlement ${pa.pa_number}? Nothing is paid to the vendor: confirming completes the reconciliation, the invoices are marked paid and the prepayment is settled${pa.settlement_variance !== undefined && pa.settlement_variance !== null ? ` (variance ${formatAmount(pa.settlement_variance, pa.currency)})` : ''}.`,
+                confirmLabel: 'Confirm Settlement',
+                tone: 'primary',
+                // A refusal shows in the dialog, which stays open.
+                onConfirm: () => confirmSettlement.mutateAsync(),
+              })}
               disabled={confirmSettlement.isPending}
-              className="gap-2"
             >
-              <CheckCircle2 className="h-4 w-4" />
               {confirmSettlement.isPending ? 'Confirming…' : 'Confirm Settlement'}
-            </Button>
+            </DocAction>
           )}
-        </div>
-      </div>
-
-      {/* Refused header actions (Submit / Recall / Withdraw). Its own row: a long
-          reason inside the button bar squeezed the header (ISS-0166 retest). */}
-      {paHeaderAction.isError && (
-        <p role="alert" className="rounded-xl border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-fg">
-          {paHeaderAction.error instanceof Error ? paHeaderAction.error.message : 'The action was refused'}
-        </p>
-      )}
-      {createSubmitError && pa.status === 'draft' && !paHeaderAction.isError && (
-        <p role="alert" className="rounded-xl border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-fg">
-          {createSubmitError}
-        </p>
-      )}
+          {settleDlg.dialog}
+        </>
+        }
+      />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Main content */}
@@ -890,6 +934,15 @@ export default function PaDetailPage() {
                     <span className="font-semibold text-fg">Total Payment</span>
                     <span className="font-mono font-semibold text-lg text-fg">{formatAmount(Number(pa.payment_amount), pa.currency)}</span>
                   </div>
+                  {/* Until it is paid, and only once every linked invoice has loaded. */}
+                  {pa.pa_type !== 'prepayment' && !['processed', 'cancelled', 'rejected'].includes(pa.status)
+                    && linkedInvoices.length === pa.invoice_ids.length && (
+                    <OverInvoiceNotice
+                      total={Number(pa.subtotal) + Number(pa.tax_amount) + Number(pa.shipping_amount ?? 0) + Number(pa.other_charges ?? 0)}
+                      invoices={linkedInvoices}
+                      currency={pa.currency}
+                    />
+                  )}
                 </div>
               </Card>
 
@@ -986,7 +1039,7 @@ export default function PaDetailPage() {
                     <div className="overflow-x-auto">
                       <Table>
                         <THead>
-                          <Tr className="bg-surface-subtle">
+                          <Tr>
                             <Th className="w-8">#</Th>
                             <Th>Description</Th>
                             <Th align="right" className="w-20">Qty</Th>
@@ -1122,7 +1175,7 @@ export default function PaDetailPage() {
                 isUploading={uploadAttachment.isPending}
                 isDeleting={deleteAttachment.isPending}
                 onUpload={(file) => uploadAttachment.mutateAsync(file)}
-                onDelete={(attId) => deleteAttachment.mutate(attId)}
+                onDelete={(attId) => deleteAttachment.mutateAsync(attId)}
                 onDownload={(att) => {
                   setDownloadError(null)
                   paAttachmentService.download(id!, att.id, att.filename).catch(() => {
@@ -1293,7 +1346,7 @@ function FreightCostAllocation({ pa }: { pa: ApiPa }) {
         <div className="overflow-x-auto">
           <Table density="compact">
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 {['Invoice', 'Department', 'Cost Center', 'Budget Code', 'Amount', 'Tax'].map((h) => (
                   <Th key={h} className={cn('px-4 py-3 text-xs font-semibold text-fg-muted', ['Amount', 'Tax'].includes(h) ? 'text-right' : 'text-left')}>{h}</Th>
                 ))}

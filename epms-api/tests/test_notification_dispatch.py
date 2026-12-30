@@ -524,7 +524,8 @@ def test_untemplated_task_types_get_the_generic_template_not_the_pr_one():
     """The fallback used to be pr_approval_request: 44 emails 2026-10-09..14
     (process_pa, approve_exp, revise_exp, …) went out as "Approve PR"."""
     from app.services.notification import _infer_template
-    for task_type in ("revise_exp", "approve_exp", "approve_mil", "process_pa",
+    # process_pa has its own template since ISS-0420 (pa_process_request).
+    for task_type in ("revise_exp", "approve_exp", "approve_mil",
                       "revise_pa", "confirm_period", "create_prepayment_pa"):
         assert _infer_template(task_type, is_followup=False) == "task_assigned", task_type
     # Types that do have one keep it.

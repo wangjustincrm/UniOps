@@ -14,7 +14,7 @@ from app.core.deps import BearerTokenDep, CurrentUserDep, SessionDep
 from app.crud.expense import get_by_id as get_claim
 from app.models.expense import ExpenseAttachment
 from app.services.attachment_helper import (
-    delete_from_file_server, proxy_download, upload_to_file_server,
+    FileTypeRefused, delete_from_file_server, proxy_download, upload_to_file_server,
 )
 
 router = APIRouter(prefix="/expenses/{claim_id}/attachments", tags=["expense-attachments"])
@@ -106,6 +106,8 @@ async def upload_claim_attachment(
             bearer_token=token,
             service="oa",
         )
+    except FileTypeRefused as exc:
+        raise HTTPException(status_code=415, detail=str(exc))
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 

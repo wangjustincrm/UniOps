@@ -39,7 +39,12 @@ async def _resync_after_config_change(db: AsyncSession) -> dict:
     try:
         result = await resync_inflight_approvals(db)
         await db.commit()
-        return {"resynced": len(result["resynced"]), "errors": len(result["errors"])}
+        # The page shows these numbers (ISS-0364): a document the re-sync could
+        # only warn about has no approver to go to, so it did not move.
+        stuck = sum(1 for r in result["resynced"]
+                    if all(a.startswith("WARN") for a in r["actions"]))
+        return {"resynced": len(result["resynced"]) - stuck, "errors": len(result["errors"]),
+                **({"unassigned": stuck} if stuck else {})}
     except Exception as exc:
         await db.rollback()
         _log.warning("routing config saved but in-flight resync failed: %s: %s",

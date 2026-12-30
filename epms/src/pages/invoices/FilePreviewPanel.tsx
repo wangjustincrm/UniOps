@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, ExternalLink, FileText, Loader2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ExternalLink, FileText } from 'lucide-react'
 import { pdfjsLib, type PDFDocumentProxy, type RenderTask } from '@/lib/pdfjs'
 
-import { Button } from '@uniops/shell'
+import { Button, Spinner } from '@uniops/shell'
 // Live preview of the uploaded invoice file so the user can verify AI-parsed
 // fields against the source document. PDFs are rendered to a canvas with
 // pdf.js (same pattern as OA PaDirectCreatePage) — the browser's native PDF
@@ -73,7 +73,7 @@ function PdfCanvas({ file }: { file: File }) {
 
   if (loading) return (
     <div className="flex flex-1 items-center justify-center gap-2 text-sm text-fg-on-inverse-muted">
-      <Loader2 className="h-4 w-4 animate-spin" /> Rendering PDF…
+      <Spinner className="text-current" /> Rendering PDF…
     </div>
   )
   if (error) return (

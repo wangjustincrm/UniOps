@@ -27,7 +27,7 @@ from app.models.payment import PaymentRecord
 
 
 def _h(role="finance_manager"):
-    token = jwt.encode({"sub": str(uuid.uuid4()), "role": role,
+    token = jwt.encode({"type": "access", "sub": str(uuid.uuid4()), "role": role,
                         "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                        settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     return {"Authorization": f"Bearer {token}"}

@@ -118,6 +118,10 @@ class PurchaseOrder(UUIDPrimaryKey, TimestampMixin, Base):
     place_order_email_to: Mapped[str | None] = mapped_column(String(255), nullable=True)
     place_order_reference: Mapped[str | None] = mapped_column(String(255), nullable=True)
     placed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The PO email to the vendor did not go out (ISS-0386): when the last try
+    # failed and why. Both NULL once an email is sent (Resend Email clears them).
+    vendor_email_failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    vendor_email_error: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     line_items: Mapped[list["PoLineItem"]] = relationship(
         "PoLineItem", back_populates="po", cascade="all, delete-orphan", lazy="selectin",
@@ -162,6 +166,91 @@ class PurchaseOrder(UUIDPrimaryKey, TimestampMixin, Base):
         # after the first on a multi-PO PA.
         from app.crud.pa_links import po_ids_with_pa
         return cls.id.in_(po_ids_with_pa())
+
+    # ── Day counts for the Assistant, by the database (PRD draft AST-063,
+    # 2026-12-02). Plant-local today (UI-DATE-003), bound when the query is built.
+
+    # Days past the expected delivery date of a PO still waiting for goods
+    # (issued or partially received); empty otherwise.
+    @hybrid_property
+    def days_past_delivery(self) -> int | None:
+        return None
+
+    @days_past_delivery.inplace.expression
+    @classmethod
+    def _days_past_delivery_expression(cls):
+        from sqlalchemy import and_, cast as sa_cast, literal
+        from app.core.plant_time import plant_today
+        today = plant_today()
+        return case((and_(cls.status.in_(("issued", "partially_received")),
+                          cls.expected_delivery < today),
+                     sa_cast(literal(today), Date) - cls.expected_delivery), else_=None)
+
+    # Expected delivery minus the date the source PR needed the goods by:
+    # positive = later than needed. Empty without either date.
+    @hybrid_property
+    def delivery_vs_required_days(self) -> int | None:
+        return None
+
+    @delivery_vs_required_days.inplace.expression
+    @classmethod
+    def _delivery_vs_required_days_expression(cls):
+        from sqlalchemy import select
+        from app.models.pr import PurchaseRequest
+        required = (select(PurchaseRequest.required_by)
+                    .where(PurchaseRequest.id == cls.pr_id).scalar_subquery())
+        return cls.expected_delivery - required
+
+    # The plant dates of the first and the latest goods receipt that count
+    # (collected, confirmed, discrepancy — crud.gr.COUNTED_GR_STATUSES).
+    @hybrid_property
+    def first_received_on(self) -> date | None:
+        return None
+
+    @first_received_on.inplace.expression
+    @classmethod
+    def _first_received_on_expression(cls):
+        return _receipt_day(cls, func.min)
+
+    @hybrid_property
+    def last_received_on(self) -> date | None:
+        return None
+
+    @last_received_on.inplace.expression
+    @classmethod
+    def _last_received_on_expression(cls):
+        return _receipt_day(cls, func.max)
+
+    # Days from the source PR's final approval to this PO's creation, plant
+    # dates; empty without a source PR or before it was approved (AST-066).
+    @hybrid_property
+    def pr_to_po_days(self) -> int | None:
+        return None
+
+    @pr_to_po_days.inplace.expression
+    @classmethod
+    def _pr_to_po_days_expression(cls):
+        from sqlalchemy import cast as sa_cast, literal, select
+        from app.core.plant_time import plant_tz_name
+        from app.models.approval import ApprovalEvent
+        tz = literal(plant_tz_name())
+        approved = (select(func.max(ApprovalEvent.created_at))
+                    .where(ApprovalEvent.document_type == "pr", ApprovalEvent.document_id == cls.pr_id,
+                           ApprovalEvent.action == "approve")
+                    .correlate_except(ApprovalEvent).scalar_subquery())
+        return (sa_cast(func.timezone(tz, cls.created_at), Date)
+                - sa_cast(func.timezone(tz, approved), Date))
+
+
+def _receipt_day(po_cls, pick):
+    from sqlalchemy import cast as sa_cast, literal, select
+    from app.core.plant_time import plant_tz_name
+    from app.crud.gr import COUNTED_GR_STATUSES
+    from app.models.gr import GoodsReceipt
+    day = sa_cast(func.timezone(literal(plant_tz_name()), GoodsReceipt.received_at), Date)
+    return (select(pick(day)).where(GoodsReceipt.po_id == po_cls.id,
+                                    GoodsReceipt.status.in_(COUNTED_GR_STATUSES))
+            .scalar_subquery())
 
 
 class PoLineItem(UUIDPrimaryKey, Base):
@@ -225,6 +314,20 @@ class PoLineItem(UUIDPrimaryKey, Base):
     @classmethod
     def _outstanding_qty_expression(cls):
         return cls.qty - func.coalesce(cls.received_qty, 0)
+
+    # The value still to arrive on this line: the outstanding quantity (never
+    # below zero — over-receipt owes nothing) × unit price, to the cent. By the
+    # database, not the Assistant's model (PRD draft AST-063, 2026-12-02).
+    @hybrid_property
+    def outstanding_value(self) -> Decimal:
+        left = max(self.qty - (self.received_qty or Decimal("0")), Decimal("0"))
+        return (left * self.unit_price).quantize(Decimal("0.01"))
+
+    @outstanding_value.inplace.expression
+    @classmethod
+    def _outstanding_value_expression(cls):
+        left = func.greatest(cls.qty - func.coalesce(cls.received_qty, 0), 0)
+        return func.round(left * cls.unit_price, 2)
 
     # Percent, 0-100, of the ordered quantity not yet received. NULL for a line
     # ordered at quantity zero, where a share of nothing has no meaning — and a

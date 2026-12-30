@@ -1,18 +1,11 @@
 /** Small shared pieces for the Freight pages (badges, modal, selects, dates). */
 import { Badge } from '@/components/ui/badge'
-import { formatDate } from '@/lib/utils'
 import type { ApiCostCenter } from '@/services/cost_centers'
 import type { ApiDepartment } from '@/services/departments'
 import type { MatchStatus } from '@/services/freight'
+import { billedBeforeLabel } from './shipmentInvoices'
 
-import { Select, Modal as ShellModal, type BadgeTone } from '@uniops/shell'
-export const SELECT_CLS =
-  'h-10 rounded-md border border-line-strong bg-surface px-3 text-sm text-fg-secondary focus:outline-none focus:ring-2 focus:ring-primary-600 disabled:bg-surface-subtle disabled:text-fg-muted'
-export const SELECT_SM_CLS =
-  'h-8 rounded-md border border-line-strong bg-surface px-2 text-xs text-fg-secondary focus:outline-none focus:ring-2 focus:ring-primary-600 disabled:bg-surface-subtle disabled:text-fg-muted'
-export const INPUT_SM_CLS =
-  'h-8 rounded-md border border-line-strong bg-surface px-2 text-xs text-fg focus:outline-none focus:ring-2 focus:ring-primary-600'
-export const TH_CLS = 'px-3 py-2.5 text-left text-xs font-semibold text-fg-muted whitespace-nowrap'
+import { Select, type BadgeTone } from '@uniops/shell'
 
 // ─── Badges ───────────────────────────────────────────────────────────────────
 
@@ -67,28 +60,27 @@ export function ProjectBadge({ className }: { className?: string }) {
   )
 }
 
-export function MatchBadge({ status, previouslyBilledOn }: { status: MatchStatus | string; previouslyBilledOn?: string | null }) {
+/** `className` lets a narrow column wrap a long label, e.g. the courier invoice
+ *  table, which must fit its card (ISS-0310). */
+export function MatchBadge({ status, previouslyBilledOn, className }: { status: MatchStatus | string; previouslyBilledOn?: string | null; className?: string }) {
   switch (status) {
     case 'auto':
-      return <Badge variant="success">Matched</Badge>
+      return <Badge variant="success" className={className}>Matched</Badge>
     case 'manual':
-      return <Badge variant="info">Set by hand</Badge>
+      return <Badge variant="info" className={className}>Set by hand</Badge>
     case 'default':
-      return <Badge variant="neutral">Carrier default</Badge>
+      return <Badge variant="neutral" className={className}>Carrier default</Badge>
     case 'unregistered':
-      return <Badge variant="warning">Not registered</Badge>
+      return <Badge variant="warning" className={className}>Not registered</Badge>
     case 'duplicate_billing':
-      return (
-        <Badge variant="danger">
-          {previouslyBilledOn ? `Billed before on ${formatDate(previouslyBilledOn)}` : 'Billed before'}
-        </Badge>
-      )
+      // Shown as the server sends it, e.g. "X, Z ($15.00)" — not a date (ISS-0294).
+      return <Badge variant="danger" className={className}>{billedBeforeLabel(previouslyBilledOn)}</Badge>
     case 'unmatched':
-      return <Badge variant="warning">Needs a cost center</Badge>
+      return <Badge variant="warning" className={className}>Needs a cost center</Badge>
     case 'project':
-      return <Badge variant="warning">Project — confirm cost center</Badge>
+      return <Badge variant="warning" className={className}>Project — confirm cost center</Badge>
     default:
-      return <Badge variant="neutral">{status}</Badge>
+      return <Badge variant="neutral" className={className}>{status}</Badge>
   }
 }
 
@@ -99,31 +91,10 @@ export const CHARGE_TYPE_LABEL: Record<string, string> = {
   adjustment: 'Adjustment',
 }
 
-// ─── Modal (portal, same look as the PA approval dialog) ─────────────────────
-
-export function Modal({ title, subtitle, onClose, children, wide = false }: {
-  title: string; subtitle?: string; onClose: () => void; children: React.ReactNode; wide?: boolean
-}) {
-  return (
-    <ShellModal
-      open
-      onClose={onClose}
-      // Closed only by its buttons, as before.
-      closeOnEscape={false}
-      size="full"
-      className={wide ? 'max-w-6xl' : 'max-w-lg'}
-      title={title}
-      description={subtitle}
-    >
-      {children}
-    </ShellModal>
-  )
-}
-
 // ─── Cost-center select (grouped by department) ─────────────────────────────
 
 export function CostCenterSelect({
-  value, onChange, costCenters, departments, departmentId, disabled, className, placeholder = 'Select cost center…',
+  value, onChange, costCenters, departments, departmentId, disabled, className, selectSize, placeholder = 'Select cost center…',
 }: {
   value: string
   onChange: (id: string) => void
@@ -134,12 +105,14 @@ export function CostCenterSelect({
   disabled?: boolean
   className?: string
   placeholder?: string
+  /** The Shell Select size: sm in a table cell. */
+  selectSize?: 'sm' | 'md'
 }) {
   const active = costCenters.filter((c) => c.is_active || c.id === value)
   const label = (c: ApiCostCenter) => `${c.code} — ${c.name}`
   if (departmentId) {
     return (
-      <Select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={className}>
+      <Select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={className} selectSize={selectSize}>
         <option value="">{placeholder}</option>
         {active.filter((c) => c.department_id === departmentId).map((c) => (
           <option key={c.id} value={c.id}>{label(c)}</option>
@@ -155,7 +128,7 @@ export function CostCenterSelect({
   }
   const sorted = [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]))
   return (
-    <Select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={className}>
+    <Select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={className} selectSize={selectSize}>
       <option value="">{placeholder}</option>
       {sorted.map(([dept, ccs]) => (
         <optgroup key={dept} label={dept}>
@@ -198,7 +171,3 @@ export const num = (v: string | number | null | undefined): number => {
 
 /** Round to cents to avoid 0.1 + 0.2 noise in the live checks. */
 export const cents = (n: number): number => Math.round(n * 100) / 100
-
-export function errorMessage(err: unknown, fallback = 'Something went wrong'): string {
-  return err instanceof Error ? err.message : fallback
-}

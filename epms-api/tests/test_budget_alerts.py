@@ -2,6 +2,7 @@
 import uuid
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -43,15 +44,24 @@ async def config(sessions):
         before = (dict(cfg.notification_settings or {}), dict(cfg.budget_admin_config or {}),
                   dict(cfg.dept_gm_opm_mapping or {}))
         await db.commit()
+    routed: list[str] = []
 
-    async def _set(ns=None, gm_opm=None):
+    async def _set(ns=None, gm_opm=None, old_mapping=None):
+        """gm_opm: {dept_id: 'gm'|'opm'} written where Portal → Approval Routing
+        keeps it (approval_dept_routing, ISS-0389). old_mapping: the retired
+        company_config.dept_gm_opm_mapping snapshot."""
         async with sessions() as db:
             cfg = await get_config(db)
             cfg.notification_settings = {**before[0], **(ns or {})}
             cfg.budget_admin_config = {**before[1], "yellow_threshold_pct": 80, "red_threshold_pct": 100}
-            cfg.dept_gm_opm_mapping = {**before[2], **(gm_opm or {})}
+            cfg.dept_gm_opm_mapping = {**before[2], **(old_mapping or {})}
             for f in ("notification_settings", "budget_admin_config", "dept_gm_opm_mapping"):
                 flag_modified(cfg, f)
+            for dept, post in (gm_opm or {}).items():
+                await db.execute(text(
+                    "INSERT INTO approval_dept_routing (dept_id, gm_or_opm) VALUES (:d, :p) "
+                    "ON CONFLICT (dept_id) DO UPDATE SET gm_or_opm = :p"), {"d": dept, "p": post})
+                routed.append(dept)
             await db.commit()
     yield _set
     async with sessions() as db:
@@ -59,6 +69,9 @@ async def config(sessions):
         cfg.notification_settings, cfg.budget_admin_config, cfg.dept_gm_opm_mapping = before
         for f in ("notification_settings", "budget_admin_config", "dept_gm_opm_mapping"):
             flag_modified(cfg, f)
+        for dept in routed:
+            await db.execute(text("DELETE FROM approval_dept_routing WHERE dept_id = :d"),
+                             {"d": dept})
         await db.commit()
 
 
@@ -227,3 +240,24 @@ async def test_over_budget_posts_one_teams_card_for_teams_recipients(sessions, m
     assert "IT" in body and "TRAVEL" not in body           # warnings are email only
     assert people["dm"].full_name in body
     assert people["dm"].email in [t for t, _ in mail["to"]]  # "both": email too
+
+
+@pytest.mark.asyncio
+async def test_over_budget_goes_to_the_opm_mapped_in_approval_routing(sessions, mail, config, monkeypatch):
+    """ISS-0389 point 4 / BCFG-008: the GM or OPM mapped to the department in
+    Portal → Approval Routing gets the over-budget email. The retired
+    company_config snapshot no longer decides it."""
+    async with sessions() as db:
+        a, b, people = await _world(db)
+        opm = await _user(db, "opm")
+        await db.commit()
+    await config(ns={"budget_alert_enabled": True, "budget_alert_dry_run": False},
+                 gm_opm={str(a.id): "opm"}, old_mapping={str(a.id): "gm", str(b.id): "gm"})
+    _stub(monkeypatch, a, b, {("A", "IT"): (100, 120), ("B", "OFFICE"): (100, 130)})
+
+    await mod.run_budget_alerts(over_only=True)
+    to = [t for t, _ in mail["to"]]
+    assert opm.email in to
+    # Dept A routes to the OPM, dept B has no routing row: the GM gets neither.
+    assert people["gm"].email not in to
+    assert people["dm"].email in to and people["fm"].email in to

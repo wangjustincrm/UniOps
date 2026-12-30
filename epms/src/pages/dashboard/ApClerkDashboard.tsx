@@ -1,28 +1,38 @@
 import { Link } from 'react-router-dom'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
+import { useRolePermissions } from '@/hooks/useConfig'
+import { useAuthStore } from '@/stores/auth.store'
 import { displayTimeZone, formatAmount, formatDate } from '@/lib/utils'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Badge, type BadgeTone, cardClass } from '@uniops/shell'
+import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Badge, type BadgeTone, cardClass, ClampText } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 
-const INV_STATUS_TONE: Record<string, BadgeTone> = {
-  unmatched: 'warning',
-  matched:   'success',
-  exception: 'danger',
-  approved:  'success',
-  paid:      'dark',
+// Same status words and colours as the Invoices list (InvoiceListPage
+// STATUS_CFG). ISS-0307: this table printed the raw value ("unmatched").
+const INV_STATUS: Record<string, { label: string; variant: BadgeTone }> = {
+  unmatched:    { label: 'Unmatched',      variant: 'warning' },
+  matched:      { label: 'Matched',        variant: 'success' },
+  exception:    { label: 'Exception',      variant: 'danger'  },
+  match_review: { label: 'Pending Review', variant: 'info'    },
+  approved:     { label: 'Approved',       variant: 'success' },
+  paid:         { label: 'Paid',           variant: 'dark'    },
 }
+
+const invStatusLabel = (status: string) => INV_STATUS[status]?.label ?? status
 
 function InvoiceStatusBadge({ status }: { status: string }) {
   return (
-    <Badge variant={INV_STATUS_TONE[status] ?? 'neutral'}>
-      {status}
+    <Badge variant={INV_STATUS[status]?.variant ?? 'neutral'} dot>
+      {invStatusLabel(status)}
     </Badge>
   )
 }
 
 export default function ApClerkDashboard() {
   const { data } = useDashboard()
+  const { user } = useAuthStore()
+  const perms = useRolePermissions().data?.permissions
+  const canUpload = user?.role === 'system_admin' || !!perms?.invoice_upload
 
   const kpi = (title: string) => data?.kpis.find((k) => k.title === title)
   // Recent-N widget, loaded whole: sorting the rows here is exact.
@@ -31,7 +41,7 @@ export default function ApClerkDashboard() {
     vendor_name: (i) => i.vendor_name,
     po_number: (i) => i.po_number,
     total_amount: (i) => Number(i.total_amount),
-    status: (i) => i.status,
+    status: (i) => invStatusLabel(i.status),
     created_at: (i) => i.created_at,
   })
 
@@ -76,9 +86,9 @@ export default function ApClerkDashboard() {
               <p className="py-8 text-center text-sm text-fg-muted">No invoices yet.</p>
             ) : (
               <div className="overflow-x-auto">
-                <Table density="compact">
+                <Table fit>
                   <THead>
-                    <Tr className="text-left">
+                    <Tr>
                       <SortTh label="Invoice #" sortKey="internal_ref" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                       <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                       <SortTh label="PO #" sortKey="po_number" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
@@ -91,23 +101,23 @@ export default function ApClerkDashboard() {
                     {recentInvoices.map((inv) => (
                       <Tr key={inv.id} className="hover:bg-surface-subtle">
                         <Td className="pr-3">
-                          <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline">
+                          <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline whitespace-nowrap">
                             {inv.internal_ref}
                           </Link>
                         </Td>
-                        <Td className="pr-3 max-w-[140px] truncate text-fg-secondary">{inv.vendor_name}</Td>
+                        <Td className="pr-3 text-fg-secondary"><ClampText>{inv.vendor_name}</ClampText></Td>
                         <Td className="pr-3">
                           {inv.po_number ? (
-                            <span className="font-mono text-xs text-fg-secondary">{inv.po_number}</span>
+                            <span className="font-mono text-xs text-fg-secondary whitespace-nowrap">{inv.po_number}</span>
                           ) : (
                             <span className="text-xs text-fg-muted">—</span>
                           )}
                         </Td>
-                        <Td align="right" className="pr-3 font-mono text-fg">
+                        <Td align="right" className="pr-3 font-mono text-fg whitespace-nowrap">
                           {formatAmount(Number(inv.total_amount), inv.currency)}
                         </Td>
                         <Td className="pr-3"><InvoiceStatusBadge status={inv.status} /></Td>
-                        <Td className="text-fg-muted">{formatDate(inv.created_at)}</Td>
+                        <Td className="text-fg-muted whitespace-nowrap">{formatDate(inv.created_at)}</Td>
                       </Tr>
                     ))}
                   </TBody>
@@ -122,9 +132,12 @@ export default function ApClerkDashboard() {
           <div className="rounded-xl bg-surface shadow-sm p-5">
             <h2 className="mb-4 text-base font-semibold text-fg">Quick Actions</h2>
             <div className="flex flex-col gap-3">
-              <Link to="/invoices" className="flex items-center justify-between rounded-lg bg-primary-600 px-4 py-3 text-sm font-semibold text-white hover:bg-primary-700 transition-colors">
-                <span>Upload Invoice</span><span>→</span>
-              </Link>
+              {/* DSH-017: only for those who may upload (invoice_upload, as the invoice list checks). */}
+              {canUpload && (
+                <Link to="/invoices" className="flex items-center justify-between rounded-lg bg-accent-fill px-4 py-3 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
+                  <span>Upload Invoice</span><span>→</span>
+                </Link>
+              )}
               <Link to="/invoices" className={cn(cardClass({ inset: true }), 'flex items-center justify-between px-4 py-3 text-sm font-medium text-fg-secondary hover:bg-surface-subtle transition-colors')}>
                 <span>View Invoices</span><span className="text-fg-muted">→</span>
               </Link>

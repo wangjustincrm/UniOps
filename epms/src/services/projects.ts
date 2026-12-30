@@ -1,6 +1,6 @@
 import { api } from '@/lib/api'
 
-export type ProjectStatus = 'active' | 'on_hold' | 'closed'
+export type ProjectStatus = 'active' | 'on_hold' | 'closed' | 'cancelled'
 
 export interface ApiProject {
   id: string

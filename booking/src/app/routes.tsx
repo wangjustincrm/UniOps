@@ -12,11 +12,11 @@ import AdminSettingsPage from '@/pages/admin/SettingsPage'
 
 export const bookingRoutes: RouteDef[] = [
   { path: '/rooms',               element: <RoomsPage />,             tab: { title: 'Rooms',          icon: 'DoorOpen',    keyStrategy: 'static', pinned: true } },
-  { path: '/rooms/:id/book',      element: <BookingCreatePage />,     tab: { title: (p) => `Book ${p.id}`, icon: 'CalendarPlus', keyStrategy: 'param', paramName: 'id' } },
+  { path: '/rooms/:id/book',      element: <BookingCreatePage />,     tab: { title: (p) => `Book ${p.id}`, icon: 'CalendarPlus', keyStrategy: 'param', paramName: 'id', guardUnsaved: true } },
   { path: '/rooms/:id',           element: <RoomDetailPage />,        tab: { title: (p) => `Room ${p.id}`, icon: 'DoorOpen',     keyStrategy: 'param', paramName: 'id' } },
   { path: '/summary',             element: <MeetingSummaryPage />,    tab: { title: 'Meeting Summary', icon: 'CalendarDays', keyStrategy: 'static' } },
   { path: '/my',                  element: <MyBookingsPage />,        tab: { title: 'My Bookings',    icon: 'CalendarDays', keyStrategy: 'static' } },
-  { path: '/my/:id/edit',         element: <BookingEditPage />,       tab: { title: 'Edit Booking',   icon: 'Pencil',       keyStrategy: 'param',  paramName: 'id' } },
+  { path: '/my/:id/edit',         element: <BookingEditPage />,       tab: { title: 'Edit Booking',   icon: 'Pencil',       keyStrategy: 'param', guardUnsaved: true,  paramName: 'id' } },
   { path: '/admin/rooms',         element: <AdminRoomsPage />,        tab: { title: 'Rooms Admin',    icon: 'Wrench',      keyStrategy: 'static' } },
   { path: '/admin/bookings',      element: <AdminAllBookingsPage />,  tab: { title: 'All Bookings',   icon: 'LayoutList',  keyStrategy: 'static' } },
   { path: '/admin/notifications', element: <AdminNotificationsPage />,tab: { title: 'Notifications',  icon: 'BellRing',    keyStrategy: 'static' } },

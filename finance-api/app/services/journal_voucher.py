@@ -8,11 +8,13 @@ import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import Integer, cast, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from uniops_numbering import next_number
 
 from app.core.plant_time import to_plant
 from app.models.journal_voucher import DRAFT, JournalVoucher, JournalVoucherLine, JvLineDimension
+from app.models.number_counter import FinanceNumberCounter
 from app.models.posting import PostingEvent, PostingLine, PostingLineDimension
 
 _ZERO = Decimal("0")
@@ -46,16 +48,15 @@ def build_summary(source_doc_type: str, event_type: str,
 
 
 async def next_jv_number(db: AsyncSession, fiscal_period: str, voucher_word: str = "JV") -> str:
-    """Max-suffix+1, not count: NC-imported history shares the JV- namespace and
-    can have numbering gaps — a count would reissue a taken number."""
+    """{word}-YYYYMM-NNNN from the shared allocator: one more than the higher of
+    the period's largest existing number (NC-imported history shares the JV-
+    namespace and can have gaps, so not a count) and the highest number this
+    prefix ever issued, so a deleted JV's number is never issued again
+    (ISS-0334)."""
     yyyymm = fiscal_period.replace("-", "")
     prefix = f"{voucher_word}-{yyyymm}-"
-    n = (await db.execute(
-        select(func.coalesce(func.max(
-            cast(func.split_part(JournalVoucher.jv_number, "-", 3), Integer)), 0))
-        .where(JournalVoucher.jv_number.like(prefix + "%"))
-    )).scalar_one()
-    return f"{prefix}{n + 1:04d}"
+    return await next_number(db, JournalVoucher.jv_number, prefix, width=4,
+                             counter=FinanceNumberCounter)
 
 
 async def generate_from_event(db: AsyncSession, event_id: uuid.UUID,

@@ -1,0 +1,64 @@
+"""Configuration → Notifications (FR-OB-56), Operations Health and the
+dashboard (FR-OB-52), and where a Task Inbox task opens."""
+from __future__ import annotations
+
+from typing import Annotated, Any
+
+from fastapi import Depends
+
+from app.core.config import settings
+from app.core.deps import get_uow
+from app.platform.crud_router import resource_router
+from app.platform.routes import Router
+from app.runtime import Runtime, get_runtime
+from app.schemas.health import DashboardRead, HealthRead, InboxTarget
+from app.schemas.notifications import EventTypeRead, GateEventRead, RuleTestResult, UserOption
+from app.services.system.health import HealthService
+from app.services.intake.inbox import InboxService
+from app.services.config.notifications import NotificationRuleService, NotificationService
+
+UoW = Annotated[Any, Depends(get_uow)]
+Rt = Annotated[Runtime, Depends(get_runtime)]
+
+rules = resource_router(NotificationRuleService, uow=get_uow)
+
+
+@rules.post("/{id}/test", response_model=RuleTestResult)
+async def rule_test(u: UoW, rt: Rt, id: int):
+    return await NotificationRuleService(u).send_test(id, rt.tasks)
+
+
+ops = Router(tags=["operations"])
+
+
+@ops.get("/config/notification-events", response_model=list[EventTypeRead])
+async def notification_events(u: UoW):
+    return await NotificationRuleService(u).events()
+
+
+@ops.get("/config/notification-users", response_model=list[UserOption])
+async def notification_users(u: UoW, q: str = ""):
+    return await NotificationRuleService(u).users(q)
+
+
+@ops.get("/config/notification-gate", response_model=list[GateEventRead])
+async def notification_gate(u: UoW):
+    return await NotificationRuleService(u).gate()
+
+
+history = resource_router(NotificationService, uow=get_uow)
+
+
+@ops.get("/operations/health", response_model=HealthRead)
+async def operations_health(u: UoW):
+    return await HealthService(u).health(settings)
+
+
+@ops.get("/operations/dashboard", response_model=DashboardRead)
+async def operations_dashboard(u: UoW):
+    return await HealthService(u).dashboard()
+
+
+@ops.get("/inbox/{key}", response_model=InboxTarget)
+async def inbox_target(u: UoW, key: str):
+    return await InboxService(u).resolve(key)

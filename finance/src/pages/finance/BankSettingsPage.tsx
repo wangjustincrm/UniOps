@@ -12,8 +12,8 @@
 import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, CreditCard, Landmark, Loader2, Pencil, Plus } from 'lucide-react'
-import { SortTh, useSortableRows, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Modal as ShellModal, Badge } from '@uniops/shell'
+import { Check, CreditCard, Landmark, Pencil, Plus } from 'lucide-react'
+import { ActionMessage, SortTh, useSortableRows, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Modal as ShellModal, Badge, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -63,7 +63,7 @@ export default function BankSettingsPage() {
     queryFn: () => financeApi.get<Account[]>('/bank/accounts'),
   })
 
-  const flash = (k: 'ok' | 'err', text: string) => { setBanner({ kind: k, text }); setTimeout(() => setBanner(null), 5000) }
+  const flash = (k: 'ok' | 'err', text: string) => { setBanner({ kind: k, text }) }
   const filtered = useMemo(
     () => accounts.filter((a) => !kindFilter || a.kind === kindFilter),
     [accounts, kindFilter])
@@ -83,12 +83,11 @@ export default function BankSettingsPage() {
       title="Bank & Cards"
       subtitle="Bank accounts and company credit cards — the payment sources for runs and PA processing"
     >
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-7xl">
         {banner && (
-          <div className={cn('mb-3 rounded-md px-3 py-2 text-sm',
-            banner.kind === 'err' ? 'bg-danger-soft text-danger-fg' : 'bg-success-soft text-success-fg')}>
+          <ActionMessage tone={banner.kind === 'err' ? 'error' : 'success'} onDismiss={() => setBanner(null)} className="mb-3">
             {banner.text}
-          </div>
+          </ActionMessage>
         )}
 
         <div className="mb-3 flex flex-wrap items-center gap-3">
@@ -105,8 +104,8 @@ export default function BankSettingsPage() {
           )}
         </div>
 
-        <div className="overflow-hidden rounded-lg border border-line">
-          <Table density="compact">
+        <TableScroll scroll="x" bare className="rounded-lg border border-line">
+          <Table density="compact" fit>
             <THead>
               <Tr>
                 <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className="px-3 py-2" />
@@ -117,36 +116,36 @@ export default function BankSettingsPage() {
                 <SortTh label="GL Account" sortKey="gl" sort={sort} onSort={onSort} className="px-3 py-2 w-28" />
                 <SortTh label="NC bank account" sortKey="nc" sort={sort} onSort={onSort} className="px-3 py-2 w-44" />
                 <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-3 py-2 w-20" />
-                <Th className="w-16" />
+                <Th pin="end" className="w-16" />
               </Tr>
             </THead>
             <TBody>
               {isFetching && (
                 <Tr><Td align="center" colSpan={9} className="text-fg-muted">
-                  <Loader2 className="mx-auto h-5 w-5 animate-spin" /></Td></Tr>
+                  <LoadingState className="py-0" /></Td></Tr>
               )}
               {!isFetching && rows.length === 0 && (
                 <Tr><Td align="center" colSpan={9} className="text-fg-muted">No accounts.</Td></Tr>
               )}
               {rows.map((a, i) => (
                 <Tr key={a.id} className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40', !a.is_active && 'opacity-50')}>
-                  <Td className="font-medium text-fg">{a.name}</Td>
-                  <Td className="text-fg-secondary">{a.bank_name}</Td>
+                  <Td className="font-medium text-fg"><ClampText className="min-w-40">{a.name}</ClampText></Td>
+                  <Td className="text-fg-secondary"><ClampText className="min-w-32">{a.bank_name}</ClampText></Td>
                   <Td><KindBadge kind={a.kind} /></Td>
-                  <Td className="font-mono text-xs text-fg-muted">{a.account_masked ? `…${a.account_masked}` : '—'}</Td>
+                  <Td className="whitespace-nowrap font-mono text-xs text-fg-muted">{a.account_masked ? `…${a.account_masked}` : '—'}</Td>
                   <Td className="text-xs text-fg-muted">{a.currency}</Td>
-                  <Td className="font-mono text-xs">{a.ledger_account_code || <span className="text-warning-fg">unmapped</span>}</Td>
-                  <Td className="font-mono text-xs">
+                  <Td className="whitespace-nowrap font-mono text-xs">{a.ledger_account_code || <span className="text-warning-fg">unmapped</span>}</Td>
+                  <Td className="whitespace-nowrap font-mono text-xs">
                     {a.nc_bank_account_code
                       ? a.nc_bank_account_code
                       : <span className="text-warning-fg" title="Without this the account has no ledger side to reconcile against">not linked</span>}
                   </Td>
                   <Td>
                     <Badge variant={a.is_active ? 'success' : 'neutral'}>
-                      {a.is_active ? 'active' : 'inactive'}
+                      {a.is_active ? 'Active' : 'Inactive'}
                     </Badge>
                   </Td>
-                  <Td align="right">
+                  <Td align="right" pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
                     {canManage && (
                       <Button aria-label="Edit" variant="subtle" size="icon-xs" onClick={() => setEditing(a)}>
                         <Pencil className="h-4 w-4" />
@@ -157,7 +156,7 @@ export default function BankSettingsPage() {
               ))}
             </TBody>
           </Table>
-        </div>
+        </TableScroll>
         <p className="mt-2 text-xs text-fg-muted">
           Credit cards map to a liability GL account (e.g. 2050 Credit Card Payable); bank accounts map to a cash asset (e.g. 1010).
         </p>
@@ -214,7 +213,13 @@ function AccountModal({ initial, onClose, onSaved, onError }: {
   }
 
   return (
-    <ShellModal open onClose={onClose} title={isNew ? 'New account' : 'Edit account'} closeOnBackdrop closeOnEscape={false} size="full" className="max-w-md">
+    <ShellModal open onClose={onClose} title={isNew ? 'New account' : 'Edit account'} closeOnEscape={false} size="full" className="max-w-md"
+      footer={<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" onClick={save} disabled={busy} loading={busy} icon={<Check className="h-4 w-4" />}>
+          Save
+        </Button>
+      </>}>
       <div className="grid gap-3">
         <label className="flex min-w-0 flex-col gap-1 text-sm">
           <span className="text-fg-secondary">Type</span>
@@ -277,12 +282,6 @@ function AccountModal({ initial, onClose, onSaved, onError }: {
           <Checkbox checked={f.is_active ?? true} onChange={(e) => set({ is_active: e.target.checked })} />
           Active
         </label>
-      </div>
-      <div className="mt-5 flex justify-end gap-2">
-        <Button variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-        <Button size="md" onClick={save} disabled={busy}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Save
-        </Button>
       </div>
     </ShellModal>
   )

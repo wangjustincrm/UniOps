@@ -16,8 +16,8 @@
 // `committed` cell map for this intent code, passed in as
 // `monthsWithData`/`totalQtyKg` — see task-5-report.md for why that's an
 // accepted, documented gap rather than a second network round trip.
-import { useState, type FormEvent } from 'react'
-import { AlertTriangle, Link2, Loader2 } from 'lucide-react'
+import { useId, useState, type FormEvent } from 'react'
+import { AlertTriangle, Link2 } from 'lucide-react'
 import { Button, FormField, Modal } from '@uniops/shell'
 import { MaterialPicker } from '@/pages/consignment/MaterialPicker'
 import type { MaterialOption } from '@/lib/materials'
@@ -44,6 +44,7 @@ export function BindIntentModal({
   onClose: () => void
   onConfirm: (materialCode: string) => void
 }) {
+  const formId = useId()
   const [material, setMaterial] = useState<MaterialOption | null>(null)
   const [pickError, setPickError] = useState<string | undefined>(undefined)
 
@@ -68,8 +69,14 @@ export function BindIntentModal({
       size="full"
       className="max-w-md"
       bodyClassName="p-0"
+      footer={<>
+        <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={busy}>Cancel</Button>
+        <Button type="submit" form={formId} size="sm" loading={busy} disabled={busy || !material}>
+          Confirm
+        </Button>
+      </>}
     >
-        <form onSubmit={handleSubmit}>
+        <form id={formId} onSubmit={handleSubmit}>
           <div className="px-5 py-4 space-y-4">
             <FormField label="Material code" required error={pickError}>
               <MaterialPicker
@@ -94,14 +101,6 @@ export function BindIntentModal({
                 <AlertTriangle className="h-4 w-4 shrink-0" /> {error}
               </p>
             )}
-          </div>
-
-          <div className="flex justify-end gap-2 px-5 py-4 border-t border-line">
-            <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={busy}>Cancel</Button>
-            <Button type="submit" size="sm" disabled={busy || !material}>
-              {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Confirm
-            </Button>
           </div>
         </form>
     </Modal>

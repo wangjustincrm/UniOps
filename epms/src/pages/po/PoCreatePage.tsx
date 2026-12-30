@@ -1,13 +1,15 @@
 import { useState, useEffect, useRef } from 'react'
+import { attachmentFailure } from '@/lib/attachmentRequest'
 import { DropdownPortal, useAnchorRect } from '@/components/ui/DropdownPortal'
 import { useSearchParams, useNavigate, Link } from 'react-router-dom'
-import { useReplaceTab, Checkbox, FileInput, Select, Textarea, MenuItem, Badge, Card } from '@uniops/shell'
+import { useReplaceTab, Checkbox, FileInput, Select, Textarea, MenuItem, Badge, Card, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, Upload, X, Calendar, Search, Receipt, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { FormField } from '@/components/ui/form-field'
 import { PrLineItems, lineItemsTotal, validateLineItems } from '@/components/pr/PrLineItems'
+import { draftLineErrors } from '@/components/pr/linePrice'
 import { BudgetAccountSelect } from '@/components/budget/BudgetAccountSelect'
 import { useConfig } from '@/hooks/useConfig'
 import { formatAmount, formatBytes, cn } from '@/lib/utils'
@@ -23,7 +25,7 @@ import { useAuthStore } from '@/stores/auth.store'
 import { PaymentTermsField } from '@/components/po/PaymentTermsField'
 import { formatPaymentTerms } from '@/lib/paymentTerms'
 import { ATTACHMENT_RULE, partitionUploads } from '@/lib/uploadLimits'
-import { errorMessage, rememberSubmitFailure } from '@/lib/submitFailure'
+import { rememberSubmitFailure } from '@/lib/submitFailure'
 
 // PO lines can originate from a PR line — carry that source id so the backend
 // can persist pr_line_id and keep the PO↔PR line link.
@@ -41,7 +43,7 @@ async function uploadPoAttachment(poId: string, file: File): Promise<void> {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: form,
   })
-  if (!res.ok) throw new Error(`Upload failed: ${res.status}`)
+  if (!res.ok) throw await attachmentFailure(res, 'upload', file.name)
 }
 
 const TYPE_LABELS: Record<number, string> = {
@@ -222,8 +224,9 @@ export default function PoCreatePage() {
 
   const handleSubmit = async (status: 'draft' | 'submitted') => {
     setSubmitError(null)
-    if (status === 'submitted') {
-      const lineErrs = validateLineItems(lineItems)
+    {
+      // A draft too: a described line without a price is refused (ISS-0387).
+      const lineErrs = status === 'submitted' ? validateLineItems(lineItems) : draftLineErrors(lineItems)
       if (Object.keys(lineErrs).length > 0) {
         setLineErrors(lineErrs)
         showFieldErrors()
@@ -275,7 +278,7 @@ export default function PoCreatePage() {
       // As New PR does (ISS-0166): once the PO exists it is a draft — go to it
       // with the reason rather than stay here, where each click would save
       // another draft. Before that, the form stays and says why.
-      const message = errorMessage(err, 'The purchase order could not be saved')
+      const message = errorText(err, 'The purchase order could not be saved', (e) => e instanceof Error)
       if (newPo) {
         rememberSubmitFailure(newPo.id, `Saved as a draft but not submitted: ${message}`)
         replaceTab(`/po/${newPo.id}/edit`)
@@ -320,9 +323,9 @@ export default function PoCreatePage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div data-po-create className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Main form */}
-        <div data-po-create className="lg:col-span-9 flex flex-col gap-6">
+        <div className="lg:col-span-9 flex flex-col gap-6">
 
           {/* Basic Details */}
           <div className="rounded-xl bg-surface shadow-sm p-6 flex flex-col gap-5">
@@ -424,7 +427,10 @@ export default function PoCreatePage() {
                   onChange={(e) => setProcurementType(e.target.value ? Number(e.target.value) as ProcurementType : null)}
                 >
                   <option value="">Select type…</option>
-                  {[1, 2, 3, 4, 5, 6].map((t) => (
+                  {/* No Type 1: raw material / packaging POs are mirrored from NC,
+                      never created here (EPMS §3.12.1, ISS-0420 A2). It is listed
+                      only when an older Type 1 PR already set it. */}
+                  {(procurementType === 1 ? [1, 2, 3, 4, 5, 6] : [2, 3, 4, 5, 6]).map((t) => (
                     <option key={t} value={t}>{TYPE_LABELS[t]}</option>
                   ))}
                 </Select>
@@ -484,17 +490,22 @@ export default function PoCreatePage() {
               />
             </FormField>
           </div>
+        </div>
 
-          {/* Line Items */}
-          <div className="rounded-xl bg-surface shadow-sm p-6">
-            <PrLineItems
-              procurementType={procurementType}
-              items={lineItems}
-              onChange={setLineItems}
-              errors={lineErrors}
-            />
-          </div>
+        {/* Line Items — across the full page width (under the sidebar too) so
+            its columns are not squeezed and the placeholders are not cut, as
+            on New PR (ISS-0306). */}
+        <div className="lg:col-span-12 rounded-xl bg-surface shadow-sm p-6">
+          <PrLineItems
+            procurementType={procurementType}
+            items={lineItems}
+            onChange={setLineItems}
+            errors={lineErrors}
+            currency={currency}
+          />
+        </div>
 
+        <div className="lg:col-span-9 flex flex-col gap-6">
           {/* Currency, Tax & Total */}
           <div className="rounded-xl bg-surface shadow-sm p-6 flex flex-col gap-4">
             <div className="flex items-center gap-2">
@@ -632,7 +643,7 @@ export default function PoCreatePage() {
             {submitError && (
               <p role="alert" className="flex-1 mx-4 text-sm text-danger-fg">{submitError}</p>
             )}
-            <div className="flex items-center gap-3">
+            <div data-assistant-clear className="flex items-center gap-3">
               <Button
                 variant="secondary"
                 onClick={() => handleSubmit('draft')}
@@ -650,8 +661,9 @@ export default function PoCreatePage() {
           </div>
         </div>
 
-        {/* Sidebar — Tips */}
-        <div className="lg:col-span-3 flex flex-col gap-4">
+        {/* Sidebar — Tips; placed in the first row beside the main column, so
+            the full-width Line Items card can run under it. */}
+        <div className="lg:col-span-3 lg:col-start-10 lg:row-start-1 flex flex-col gap-4">
           <div className="rounded-xl bg-surface shadow-sm p-5 sticky top-6">
             <h3 className="text-sm font-semibold text-fg-secondary mb-3">Tips</h3>
             <ul className="flex flex-col gap-2.5 text-xs text-fg-muted leading-relaxed">

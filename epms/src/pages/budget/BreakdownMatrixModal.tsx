@@ -21,6 +21,7 @@ import { cn, formatAmount } from '@/lib/utils'
 import { useFactors, useReplaceBreakdowns, useBaseline } from '@/hooks/useBudget'
 import type { ApiBreakdown, ApiFactor, ApiFactorValue } from '@/services/budget'
 import { spreadEvenly, spreadProportional, spreadFill } from './spreadUtils'
+import { isMatrixMove, nextMatrixCell } from './matrixNav'
 
 import { Checkbox, DropdownPortal, Input, Modal, TBody, THead, Table, Td, Textarea, Th, Tr, useAnchorRect } from '@uniops/shell'
 const MONTHS = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -513,14 +514,13 @@ export function BreakdownMatrixModal({
     setSpreadOpen(false)
   }
 
-  // ── Keyboard: Cmd+Enter saves, Esc closes ──────────────────────────────────
+  // ── Keyboard: Cmd+Enter saves, Cmd+Z / Cmd+Y undo and redo ──────────────────
+  // Escape is the Shell window's: it closes the matrix only when it is
+  // read-only, never while it is being edited (ISS-0348, ISS-0350).
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        onClose()
-      } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
         e.preventDefault()
         if (editable) handleSave()
       } else if (editable && (e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
@@ -542,22 +542,39 @@ export function BreakdownMatrixModal({
 
   if (factors.length === 0) {
     return (
-      <ModalShell title={`Breakdown — ${MONTHS[month]}`} subtitle={`${accountCode} · ${accountName}`} onClose={onClose}>
-        <div className="p-6 text-center text-sm text-fg-muted">
+      // Only a note: closes on Escape.
+      <Modal open onClose={onClose} title={`Breakdown — ${MONTHS[month]}`} description={`${accountCode} · ${accountName}`}
+        size="full" className="max-w-md">
+        <div className="py-2 text-center text-sm text-fg-muted">
           No active factors configured for this Account. Configure factors on the Catalog page first.
         </div>
-      </ModalShell>
+      </Modal>
     )
   }
 
   const grandFathered = factorsRaw.filter((f) => f.is_active).length > MAX_FACTORS_IN_MATRIX
 
   return (
-    <ModalShell
-      title={`Budget Breakdown — ${MONTHS[month]}`}
-      subtitle={`${accountCode} · ${accountName}`}
+    // Being edited: a form, no Escape (ISS-0348). Read-only: Escape closes.
+    <Modal
+      open
       onClose={onClose}
-      wide
+      closeOnEscape={!editable}
+      size="full"
+      className="max-w-6xl"
+      title={`Budget Breakdown — ${MONTHS[month]}`}
+      description={`${accountCode} · ${accountName}`}
+      // The matrix keeps its own scroll areas.
+      bodyClassName="flex min-h-0 flex-col overflow-hidden p-0"
+      footer={<>
+        <Button type="button" size="sm" variant="secondary" onClick={onClose}>Cancel</Button>
+        {editable && (
+          <Button type="button" size="sm" onClick={handleSave} disabled={replaceMut.isPending}>
+            <Save className="h-3.5 w-3.5" />
+            {replaceMut.isPending ? 'Saving…' : 'Save Matrix'}
+          </Button>
+        )}
+      </>}
     >
       <div className="flex flex-1 overflow-hidden">
         {/* Main panel */}
@@ -694,7 +711,7 @@ export function BreakdownMatrixModal({
             </span>
             <div className="flex-1" />
             <span className="text-fg-muted">
-              Tab moves · Esc closes · {navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}+Enter saves · {navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}+Z undo · Paste from Excel
+              Tab moves · {!editable && 'Esc closes · '}{navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}+Enter saves · {navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}+Z undo · Paste from Excel
             </span>
           </div>
 
@@ -716,47 +733,6 @@ export function BreakdownMatrixModal({
           grandTotal={grandTotal}
         />
       </div>
-
-      {/* Footer */}
-      <div className="border-t border-line px-5 py-3 flex items-center justify-end gap-2 shrink-0">
-        <Button size="sm" variant="secondary" onClick={onClose}>Cancel</Button>
-        {editable && (
-          <Button size="sm" onClick={handleSave} disabled={replaceMut.isPending}>
-            <Save className="h-3.5 w-3.5" />
-            {replaceMut.isPending ? 'Saving…' : 'Save Matrix'}
-          </Button>
-        )}
-      </div>
-    </ModalShell>
-  )
-}
-
-// ── Modal shell ──────────────────────────────────────────────────────────────
-
-function ModalShell({
-  title, subtitle, onClose, children, wide = false,
-}: {
-  title: string
-  subtitle: string
-  onClose: () => void
-  children: React.ReactNode
-  wide?: boolean
-}) {
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      // Backdrop closes, Escape did not: kept.
-      closeOnBackdrop
-      closeOnEscape={false}
-      size="full"
-      className={wide ? 'max-w-6xl' : 'max-w-md'}
-      title={title}
-      description={subtitle}
-      // The matrix and forms keep their own scroll area and footer.
-      bodyClassName="flex min-h-0 flex-col overflow-hidden p-0"
-    >
-      {children}
     </Modal>
   )
 }
@@ -796,7 +772,7 @@ function MatrixTable(props: MatrixTableProps) {
 
   return (
     <Table density="compact" className="min-w-full">
-      <THead className="sticky top-0 z-10">
+      <THead>
         {/* Top header row (only when 3 factors → col group labels) */}
         {subColFactor && (
           <Tr>
@@ -871,7 +847,7 @@ function MatrixTable(props: MatrixTableProps) {
       </THead>
 
       <TBody>
-        {rowValues.map((rv) => (
+        {rowValues.map((rv, ri) => (
           <Tr key={rv.id} className={cn(!rv.is_active && 'opacity-50')}>
             <Td className={cn(
               'sticky left-0 bg-surface border-b border-r border-line px-3 py-1.5 text-left font-medium text-fg',
@@ -892,6 +868,7 @@ function MatrixTable(props: MatrixTableProps) {
                     editable={editable && rv.is_active}
                     onChange={(v) => combo && setCellValue(combo, v)}
                     onFocus={() => combo && setFocusedKey(comboKey(combo))}
+                    nav={{ row: ri, col: i, rows: rowValues.length, cols: leafCols.length }}
                   />
                 )
               }
@@ -907,6 +884,7 @@ function MatrixTable(props: MatrixTableProps) {
                     editable={editable && rv.is_active && lc.col.is_active}
                     onChange={(v) => combo && setCellValue(combo, v)}
                     onFocus={() => combo && setFocusedKey(comboKey(combo))}
+                    nav={{ row: ri, col: i, rows: rowValues.length, cols: leafCols.length }}
                   />
                 )
               }
@@ -922,6 +900,7 @@ function MatrixTable(props: MatrixTableProps) {
                     editable={editable && rv.is_active && lc.col.is_active && lc.sub.is_active}
                     onChange={(v) => combo && setCellValue(combo, v)}
                     onFocus={() => combo && setFocusedKey(comboKey(combo))}
+                    nav={{ row: ri, col: i, rows: rowValues.length, cols: leafCols.length }}
                   />
                 )
               }
@@ -995,7 +974,7 @@ function MatrixTable(props: MatrixTableProps) {
 // ── Editable cell ────────────────────────────────────────────────────────────
 
 function EditableCell({
-  value, modified, hasNote, editable, onChange, onFocus,
+  value, modified, hasNote, editable, onChange, onFocus, nav,
 }: {
   combo: Record<string, string> | null
   value: number
@@ -1004,6 +983,8 @@ function EditableCell({
   editable: boolean
   onChange: (v: number) => void
   onFocus: () => void
+  /** Where the cell sits, for arrow-key moves (BPLAN-004, ISS-0389). */
+  nav: { row: number; col: number; rows: number; cols: number }
 }) {
   const [local, setLocal] = useState(value === 0 ? '' : String(value))
 
@@ -1038,13 +1019,29 @@ function EditableCell({
       )}
     >
       {noteIndicator}
+      {/* A text field, not a number field: there the up / down arrows stepped
+          the amount by 0.01 and that was saved (ISS-0389). */}
       <Input bare
-        type="number"
-        step="0.01"
-        min="0"
+        type="text"
+        inputMode="decimal"
         value={local}
+        data-mx-r={nav.row}
+        data-mx-c={nav.col}
         onFocus={onFocus}
         onChange={(e) => setLocal(e.target.value)}
+        onKeyDown={(e) => {
+          const el = e.currentTarget
+          const caret = { start: el.selectionStart, end: el.selectionEnd, length: el.value.length }
+          if (!isMatrixMove(e.key, caret)) return
+          e.preventDefault()
+          const table = el.closest('table')
+          const cell = (r: number, c: number) =>
+            table?.querySelector<HTMLInputElement>(`input[data-mx-r="${r}"][data-mx-c="${c}"]`) ?? null
+          const to = nextMatrixCell(e.key, nav, nav.rows, nav.cols, (r, c) => cell(r, c) !== null)
+          const target = to ? cell(to.row, to.col) : null
+          target?.focus()
+          target?.select()
+        }}
         onBlur={() => {
           const n = parseFloat(local || '0')
           onChange(Number.isFinite(n) && n >= 0 ? n : 0)

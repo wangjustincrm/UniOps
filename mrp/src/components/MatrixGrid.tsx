@@ -25,7 +25,7 @@ import {
   type ReactNode, type MouseEvent as ReactMouseEvent,
 } from 'react'
 import { Undo2, Redo2, Lock, AlertTriangle, History } from 'lucide-react'
-import { Button, Badge, Input, TBody, TFoot, THead, Table, Td, Th, Tr } from '@uniops/shell'
+import { Button, Badge, ConfirmDialog, Input, TBody, TFoot, THead, Table, Td, Th, Tr } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 import {
   initHistory, commitCells, commitCellsAndRows, undo as undoHistory, redo as redoHistory,
@@ -33,14 +33,13 @@ import {
   type CellValueMap,
 } from './matrixGrid/history'
 import {
-  cellKey, isMultiCellPaste, planPaste, applyPasteUpdates, formatPasteReport,
+  cellKey, isMultiCellPaste, parseTypedCell, planPaste, applyPasteUpdates, formatPasteReport,
   isFullTablePaste, planFullTablePaste, formatFullTablePasteReport,
   selectionToTsv, normalizeRange,
   type GridRow, type GridCol, type PastePlan, type FullTablePastePlan,
   type PasteAnchor, type RangeSelection, type MaterialResolver, type CellWrite,
 } from './matrixGrid/pasteLogic'
 import { pruneFocus, type FocusCell } from './matrixGrid/focus'
-import { ConfirmDialog } from './ConfirmDialog'
 
 export type { GridRow, GridCol }
 
@@ -111,9 +110,10 @@ export interface MatrixGridProps {
   rowActions?: (row: GridRow) => ReactNode
   /**
    * Looks up a pasted product code against known materials. When supplied,
-   * a multi-cell paste whose first column resolves through this (rather
-   * than parsing as a number) is planned as a row-creating "full-table"
-   * paste instead of the rectangular numeric-block paste — see
+   * a multi-cell paste whose first column holds product codes (or whose
+   * first row holds months) is planned as a row-creating "full-table"
+   * paste instead of the rectangular numeric-block paste; codes this does
+   * not know are skipped and named — see
    * matrixGrid/pasteLogic.ts's isFullTablePaste/planFullTablePaste. Omit to
    * keep this grid purely numeric (no product-code concept), which is what
    * every other MatrixGrid caller besides ForecastPage wants.
@@ -153,7 +153,9 @@ export interface MatrixGridProps {
    * near the bottom of one row would silently fire the row *below's*
    * history instead of selecting/editing the cell you meant to hit). A
    * small, precisely-bounded target that never leaves its own cell is the
-   * safer trade-off here; see the `p-1` sizing at each render site below.
+   * safer trade-off here; see the `h-4 w-4` sizing at each render site below.
+   * The number keeps a right padding as wide as the button, so the icon sits
+   * beside the figure, never on top of its last digit (ISS-0306 point 1).
    */
   onCellHistoryClick?: (rowId: string, colId: string, anchorEl: HTMLElement) => void
 }
@@ -203,6 +205,7 @@ export function MatrixGrid({
     setFocus((f) => pruneFocus(f, rows.length, cols.length))
     setSelEnd((s) => pruneFocus(s, rows.length, cols.length))
   }, [rows.length, cols.length])
+  const scrollRef = useRef<HTMLDivElement>(null)
   const [invalidByKey, setInvalidByKey] = useState<Map<string, string>>(new Map())
   const [report, setReport] = useState<string | null>(null)
   // A pending >100-cell paste confirmation (see the paste handler below).
@@ -255,6 +258,22 @@ export function MatrixGrid({
       return n
     })
   }, [rows, cols, frozen, applyUpdater, locked])
+
+  // Typed text that is not a number: the stored value is left alone and the
+  // cell is marked, the same as an invalid pasted cell (ISS-0382). Nothing is
+  // committed, so autosave has nothing to send.
+  const rejectCellText = useCallback((rowIdx: number, colIdx: number, raw: string, viaBlur: boolean) => {
+    const key = cellKey(rows[rowIdx].id, cols[colIdx].id)
+    if (frozen.has(key) || locked) return
+    setInvalidByKey((m) => new Map(m).set(key, raw))
+    const showReport = () => setReport(`"${raw}" is not a number. The cell keeps its old value.`)
+    // Leaving the cell with the mouse blurs it while the button is still
+    // down. A banner appearing right then would push the grid away from
+    // under the pointer and the click would miss its cell, so it waits for
+    // that click to finish. The cell itself is marked at once.
+    if (viaBlur) window.addEventListener('click', showReport, { once: true })
+    else showReport()
+  }, [rows, cols, frozen, locked])
 
   // ── Selection helpers ────────────────────────────────────────────────────
 
@@ -381,8 +400,8 @@ export function MatrixGrid({
   // through to the native input so default browser behaviour is kept.
   //
   // Two shapes, checked in this order:
-  //  1. Full-table (row-creating): first column resolves to a known
-  //     material via `resolveMaterial` rather than parsing as a number.
+  //  1. Full-table (row-creating): the first row holds months or the first
+  //     column holds product codes, known or not (isFullTablePaste).
   //     Needs no focused cell — it can create rows from scratch on an
   //     empty grid, which is the whole point (see pasteLogic.ts header).
   //  2. Rectangular numeric block anchored at the focused cell (today's
@@ -399,13 +418,21 @@ export function MatrixGrid({
       if (!isMultiCellPaste(text)) return
 
       if (resolveMaterial && isFullTablePaste(text, resolveMaterial)) {
-        e.preventDefault()
         const existingRowIds = new Set(rows.map((r) => r.id))
         const plan = planFullTablePaste(text, cols, resolveMaterial, existingRowIds, frozen)
-        const nothingToDo = plan.updates.length === 0 && plan.newRows.length === 0
-          && plan.skippedRows === 0 && plan.skippedFrozen === 0 && plan.invalidCells.length === 0
-        if (nothingToDo) return
-        if (plan.totalCells > CONFIRM_THRESHOLD) {
+        const noKnownProduct = plan.updates.length === 0 && plan.newRows.length === 0
+          && plan.skippedFrozen === 0 && plan.invalidCells.length === 0
+        // This listener sees every paste on the page. Text with no product of
+        // ours in it that goes into some other field (a notes box, a search
+        // box) belongs to that field.
+        const target = e.target instanceof Element ? e.target : null
+        if (noKnownProduct && target?.closest('input, textarea')
+          && !target.closest('[data-matrix-input="true"]')) return
+        e.preventDefault()
+        if (noKnownProduct && plan.skippedRows === 0) return
+        // With nothing to apply there is nothing to confirm: name the unknown
+        // codes straight away.
+        if (plan.totalCells > CONFIRM_THRESHOLD && !noKnownProduct) {
           setConfirmPlan({ kind: 'fullTable', plan })
         } else {
           applyFullTablePlan(plan)
@@ -429,12 +456,25 @@ export function MatrixGrid({
   }, [readOnly, focus, rows, cols, frozen, resolveMaterial, applyRectPlan, applyFullTablePlan, locked])
 
   // ── Copy — Ctrl+C emits TSV for the current selection ───────────────────
-  const copySelection = useCallback(() => {
-    const r = currentRange()
-    if (!r) return
-    const tsv = selectionToTsv(rows, cols, cells, r)
-    navigator.clipboard?.writeText(tsv).catch(() => { /* clipboard permission denied — no-op */ })
-  }, [currentRange, rows, cols, cells])
+  // Through the browser's own `copy` event, like `paste` above, and not
+  // navigator.clipboard: that one does not exist on a plain http page, so
+  // nothing was copied there and nobody was told (ISS-0408). The event comes
+  // right after the Ctrl+C keydown; if it has not, the message says so.
+  const copyTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(copyTimer.current), [])
+  useEffect(() => {
+    const handler = (e: ClipboardEvent) => {
+      // The focused cell, not e.target: for a frozen cell that is the page body.
+      if (!scrollRef.current?.contains(document.activeElement)) return
+      const r = currentRange()
+      if (!r || !e.clipboardData) return
+      e.clipboardData.setData('text/plain', selectionToTsv(rows, cols, cells, r, unitScale))
+      e.preventDefault()
+      window.clearTimeout(copyTimer.current)
+    }
+    window.addEventListener('copy', handler)
+    return () => window.removeEventListener('copy', handler)
+  }, [currentRange, rows, cols, cells, unitScale])
 
   // ── Keyboard: undo/redo, copy, arrow/tab/enter navigation ───────────────
   useEffect(() => {
@@ -456,19 +496,22 @@ export function MatrixGrid({
         setHistory((h) => redoHistory(h))
       } else if (key === 'c') {
         // Every grid cell (editable input or frozen td) carries
-        // data-matrix-input="true" (see MatrixCell) — only intercept Ctrl+C
+        // data-matrix-input="true" (see MatrixCell) — only watch Ctrl+C
         // when focus is actually inside this grid, so Ctrl+C on some other
         // input elsewhere on the page keeps native text-selection copy.
-        // Copy is read-only, so it stays allowed even while `locked`.
+        // The copying itself is the `copy` listener above. Copy is
+        // read-only, so it stays allowed even while `locked`.
         const target = e.target as HTMLElement | null
         if (!target?.closest('[data-matrix-input="true"]')) return
-        e.preventDefault()
-        copySelection()
+        if (!scrollRef.current?.contains(target) || !currentRange()) return
+        window.clearTimeout(copyTimer.current)
+        copyTimer.current = window.setTimeout(
+          () => setReport('Nothing was copied: the browser did not allow it. Please try again.'), 300)
       }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [readOnly, copySelection, locked])
+  }, [readOnly, currentRange, locked])
 
   const isCellModified = useCallback((rowIdx: number, colIdx: number): boolean => {
     const key = cellKey(rows[rowIdx].id, cols[colIdx].id)
@@ -497,7 +540,6 @@ export function MatrixGrid({
   }, [cells])
 
   // ── Virtualization ───────────────────────────────────────────────────
-  const scrollRef = useRef<HTMLDivElement>(null)
   const [scrollTop, setScrollTop] = useState(0)
   const visibleCount = Math.ceil(height / ROW_HEIGHT) + OVERSCAN * 2
   const startIdx = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN)
@@ -603,66 +645,72 @@ export function MatrixGrid({
       )}
 
       {confirmPlan && confirmPlan.kind === 'rect' && (
-        // Reuses the shared ConfirmDialog (portal + backdrop) instead of the
+        // The Shell ConfirmDialog (portal + backdrop) instead of the
         // inline banner this used to be — the backdrop is also what makes
         // the "gate mouse interaction with the grid" half of `locked` work
         // for free; the disabled-input / effect-level checks above handle
         // the keyboard half a backdrop alone can't cover.
         <ConfirmDialog
+          stacked
+          tone="primary"
           title="Large paste — confirm before applying"
           confirmLabel={`Apply ${confirmPlan.plan.updates.length} cell${confirmPlan.plan.updates.length === 1 ? '' : 's'}`}
-          onCancel={() => setConfirmPlan(null)}
+          onClose={() => setConfirmPlan(null)}
           onConfirm={() => {
             applyRectPlan(confirmPlan.plan)
             setConfirmPlan(null)
           }}
-        >
-          <p className="flex items-start gap-1.5 text-warning-fg">
-            <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span>
-              This paste affects <strong>{confirmPlan.plan.affectedRows}</strong> row{confirmPlan.plan.affectedRows === 1 ? '' : 's'} x{' '}
-              <strong>{confirmPlan.plan.affectedCols}</strong> column{confirmPlan.plan.affectedCols === 1 ? '' : 's'} ={' '}
-              <strong>{confirmPlan.plan.totalCells}</strong> cells.
-              {confirmPlan.plan.skippedFrozen > 0 && <> {confirmPlan.plan.skippedFrozen} of those are frozen and will be skipped.</>}
-              {confirmPlan.plan.invalidCells.length > 0 && <> {confirmPlan.plan.invalidCells.length} cell(s) are not valid numbers and will be flagged, not applied.</>}
-            </span>
-          </p>
-          <div className="flex items-center gap-2 flex-wrap">
-            {confirmPlan.plan.skippedFrozen > 0 && <Badge variant="neutral">{confirmPlan.plan.skippedFrozen} frozen skipped</Badge>}
-            {confirmPlan.plan.invalidCells.length > 0 && <Badge variant="danger">{confirmPlan.plan.invalidCells.length} invalid</Badge>}
-            {(confirmPlan.plan.clippedRows || confirmPlan.plan.clippedCols) && <Badge variant="warning">clipped to grid bounds</Badge>}
-          </div>
-        </ConfirmDialog>
+          message={<div className="space-y-2">
+            <p className="flex items-start gap-1.5 text-warning-fg">
+              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+              <span>
+                This paste affects <strong>{confirmPlan.plan.affectedRows}</strong> row{confirmPlan.plan.affectedRows === 1 ? '' : 's'} x{' '}
+                <strong>{confirmPlan.plan.affectedCols}</strong> column{confirmPlan.plan.affectedCols === 1 ? '' : 's'} ={' '}
+                <strong>{confirmPlan.plan.totalCells}</strong> cells.
+                {confirmPlan.plan.skippedFrozen > 0 && <> {confirmPlan.plan.skippedFrozen} of those are frozen and will be skipped.</>}
+                {confirmPlan.plan.invalidCells.length > 0 && <> {confirmPlan.plan.invalidCells.length} cell(s) are not valid numbers and will be flagged, not applied.</>}
+              </span>
+            </p>
+            <div className="flex items-center gap-2 flex-wrap">
+              {confirmPlan.plan.skippedFrozen > 0 && <Badge variant="neutral">{confirmPlan.plan.skippedFrozen} frozen skipped</Badge>}
+              {confirmPlan.plan.invalidCells.length > 0 && <Badge variant="danger">{confirmPlan.plan.invalidCells.length} invalid</Badge>}
+              {(confirmPlan.plan.clippedRows || confirmPlan.plan.clippedCols) && <Badge variant="warning">clipped to grid bounds</Badge>}
+            </div>
+          </div>}
+        />
       )}
 
       {confirmPlan && confirmPlan.kind === 'fullTable' && (
         <ConfirmDialog
+          stacked
+          tone="primary"
           title="Large paste — confirm before applying"
           confirmLabel={`Apply ${confirmPlan.plan.updates.length} cell${confirmPlan.plan.updates.length === 1 ? '' : 's'}${confirmPlan.plan.newRows.length > 0 ? ` (${confirmPlan.plan.newRows.length} new row${confirmPlan.plan.newRows.length === 1 ? '' : 's'})` : ''}`}
-          onCancel={() => setConfirmPlan(null)}
+          onClose={() => setConfirmPlan(null)}
           onConfirm={() => {
             applyFullTablePlan(confirmPlan.plan)
             setConfirmPlan(null)
           }}
-        >
-          <p className="flex items-start gap-1.5 text-warning-fg">
-            <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span>
-              This paste affects <strong>{confirmPlan.plan.totalRows}</strong> product row{confirmPlan.plan.totalRows === 1 ? '' : 's'}
-              {' '}(<strong>{confirmPlan.plan.newRows.length}</strong> new) across <strong>{confirmPlan.plan.updates.length}</strong> cells.
-              {confirmPlan.plan.skippedRows > 0 && <> {confirmPlan.plan.skippedRows} row(s) will be skipped — unknown product code.</>}
-              {confirmPlan.plan.skippedFrozen > 0 && <> {confirmPlan.plan.skippedFrozen} cell(s) are frozen and will be skipped.</>}
-              {confirmPlan.plan.invalidCells.length > 0 && <> {confirmPlan.plan.invalidCells.length} cell(s) are not valid numbers and will be flagged, not applied.</>}
-            </span>
-          </p>
-          <div className="flex items-center gap-2 flex-wrap">
-            {confirmPlan.plan.newRows.length > 0 && <Badge variant="info">{confirmPlan.plan.newRows.length} new row{confirmPlan.plan.newRows.length === 1 ? '' : 's'}</Badge>}
-            {confirmPlan.plan.skippedRows > 0 && <Badge variant="danger">{confirmPlan.plan.skippedRows} unknown code{confirmPlan.plan.skippedRows === 1 ? '' : 's'}</Badge>}
-            {confirmPlan.plan.skippedFrozen > 0 && <Badge variant="neutral">{confirmPlan.plan.skippedFrozen} frozen skipped</Badge>}
-            {confirmPlan.plan.invalidCells.length > 0 && <Badge variant="danger">{confirmPlan.plan.invalidCells.length} invalid</Badge>}
-            {confirmPlan.plan.unmatchedMonthColumns > 0 && <Badge variant="warning">{confirmPlan.plan.unmatchedMonthColumns} month column{confirmPlan.plan.unmatchedMonthColumns === 1 ? '' : 's'} not in this version</Badge>}
-          </div>
-        </ConfirmDialog>
+          message={<div className="space-y-2">
+            <p className="flex items-start gap-1.5 text-warning-fg">
+              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+              <span>
+                This paste affects <strong>{confirmPlan.plan.totalRows}</strong> product row{confirmPlan.plan.totalRows === 1 ? '' : 's'}
+                {' '}(<strong>{confirmPlan.plan.newRows.length}</strong> new) across <strong>{confirmPlan.plan.updates.length}</strong> cells.
+                {confirmPlan.plan.skippedRows > 0 && <> {confirmPlan.plan.skippedRows} row(s) will be skipped — unknown product code.</>}
+                {confirmPlan.plan.skippedFrozen > 0 && <> {confirmPlan.plan.skippedFrozen} cell(s) are frozen and will be skipped.</>}
+                {confirmPlan.plan.invalidCells.length > 0 && <> {confirmPlan.plan.invalidCells.length} cell(s) are not valid numbers and will be flagged, not applied.</>}
+              </span>
+            </p>
+            <div className="flex items-center gap-2 flex-wrap">
+              {confirmPlan.plan.newRows.length > 0 && <Badge variant="info">{confirmPlan.plan.newRows.length} new row{confirmPlan.plan.newRows.length === 1 ? '' : 's'}</Badge>}
+              {confirmPlan.plan.skippedRows > 0 && <Badge variant="danger">{confirmPlan.plan.skippedRows} unknown code{confirmPlan.plan.skippedRows === 1 ? '' : 's'}</Badge>}
+              {confirmPlan.plan.skippedFrozen > 0 && <Badge variant="neutral">{confirmPlan.plan.skippedFrozen} frozen skipped</Badge>}
+              {confirmPlan.plan.invalidCells.length > 0 && <Badge variant="danger">{confirmPlan.plan.invalidCells.length} invalid</Badge>}
+              {confirmPlan.plan.unmatchedMonthColumns > 0 && <Badge variant="warning">{confirmPlan.plan.unmatchedMonthColumns} month column{confirmPlan.plan.unmatchedMonthColumns === 1 ? '' : 's'} not in this version</Badge>}
+            </div>
+          </div>}
+        />
       )}
 
       {/* Single scroll container for BOTH axes — deliberately not the earlier
@@ -685,7 +733,7 @@ export function MatrixGrid({
         style={{ height, maxWidth: '100%' }}
       >
         <Table density="compact" className="min-w-full" aria-describedby={report ? `${gridId}-report` : undefined}>
-            <THead className="sticky top-0 z-20">
+            <THead className="z-20">
               <Tr>
                 <Th className="sticky left-0 z-30 bg-surface-subtle border-b border-r border-line min-w-32">
                   {rowHeaderLabel}
@@ -753,6 +801,7 @@ export function MatrixGrid({
                           unitScale={unitScale}
                           onSelect={(extend) => focusCell(rowIdx, colIdx, extend)}
                           onCommit={(v) => setCellValue(rowIdx, colIdx, v)}
+                          onInvalid={(raw, viaBlur) => rejectCellText(rowIdx, colIdx, raw, viaBlur)}
                           onHistoryClick={onCellHistoryClick
                             ? (e) => { e.stopPropagation(); onCellHistoryClick(row.id, col.id, e.currentTarget) }
                             : undefined}
@@ -814,7 +863,7 @@ type NavDir = 'up' | 'down' | 'left' | 'right' | 'tab' | 'enter'
 function MatrixCell({
   cellKeyAttr, registerRef, value, hasEntry, frozen, readOnly, locked, modified, invalidRaw, selected, formatValue,
   unitScale = 1,
-  onSelect, onCommit, onNavigate, onHistoryClick,
+  onSelect, onCommit, onInvalid, onNavigate, onHistoryClick,
 }: {
   /** `${rowId}::${colId}` — exposed as data-testid for automated/manual verification, not used by the component itself. */
   cellKeyAttr: string
@@ -835,6 +884,8 @@ function MatrixCell({
   /** Mouse click only — `extend=true` on a shift-click grows the selection range from the existing anchor. Deliberately NOT driven by focus events: a focus event fires on the just-clicked cell before its click event does, so reading shiftKey there would reset the anchor to the new cell before the extend could apply. */
   onSelect: (extend: boolean) => void
   onCommit: (v: number) => void
+  /** The typed text is not a number — nothing was committed. */
+  onInvalid: (raw: string, viaBlur: boolean) => void
   onNavigate: (dir: NavDir) => void
   /** See MatrixGridProps.onCellHistoryClick — pre-bound to this cell's row/col by the caller. */
   onHistoryClick?: (e: ReactMouseEvent<HTMLButtonElement>) => void
@@ -852,18 +903,24 @@ function MatrixCell({
     setLocal(external)
   }
 
-  const commit = () => {
-    const trimmed = local.trim()
-    if (trimmed === '') {
-      onCommit(0)
+  // Enter/Tab/arrows commit and then move focus away, so the same cell
+  // commits a second time on blur. After a rejected entry that second commit
+  // carries the restored old value and would wipe the mark just set. Reset as
+  // soon as the cell is typed in or entered again.
+  const justRejected = useRef(false)
+
+  const commit = (viaBlur = false) => {
+    if (justRejected.current) return
+    // Scaled back up to the stored unit, e.g. tonnes typed by the planner ->
+    // kg stored (see MatrixGridProps.unitScale).
+    const typed = parseTypedCell(local, unitScale)
+    if (typed.kind === 'invalid') {
+      justRejected.current = true
+      setLocal(external)
+      onInvalid(typed.raw, viaBlur)
       return
     }
-    const n = parseFloat(trimmed.replace(/[,$]/g, ''))
-    // Scale back up to the canonical (stored) unit — e.g. tonnes typed by
-    // the planner -> kg stored (see MatrixGridProps.unitScale). Rounded to
-    // 3 decimals to avoid float dust landing in a Numeric(18,3) column
-    // (0.251 t * 1000 could otherwise commit as 250.99999999999997).
-    onCommit(Number.isFinite(n) ? Math.round(n * unitScale * 1000) / 1000 : 0)
+    onCommit(typed.value)
   }
 
   const nonEditable = readOnly || frozen
@@ -873,6 +930,7 @@ function MatrixCell({
       <Td
         className={cn(
           'relative border-b border-r border-line px-2 py-1.5 text-right font-mono text-xs',
+          onHistoryClick && 'pr-5',
           frozen ? 'bg-surface-sunken text-fg-muted' : 'bg-surface-subtle text-fg-secondary',
           selected && 'ring-2 ring-inset ring-primary-400',
         )}
@@ -900,7 +958,7 @@ function MatrixCell({
             onClick={onHistoryClick}
             aria-label="View change history"
             title="View change history"
-            className="absolute bottom-0 right-0"
+            className="absolute bottom-0 right-0.5 h-4 w-4 rounded-sm"
           >
             <History aria-hidden className="h-2.5 w-2.5" />
           </Button>
@@ -935,16 +993,16 @@ function MatrixCell({
         data-testid={`matrix-cell-${cellKeyAttr}`}
         data-matrix-input="true"
         ref={registerRef}
-        aria-label={invalidRaw ? `Invalid value pasted: "${invalidRaw}" is not a number` : undefined}
+        aria-label={invalidRaw ? `Invalid value: "${invalidRaw}" is not a number` : undefined}
         onClick={(e) => onSelect(e.shiftKey)}
         // Select the whole value on focus so clicking (or Tab/arrow-navigating)
         // into a cell that already holds a number lets you just type to replace
         // it — Excel behaviour. Without this, typing into a populated cell
         // appends to the existing text ("251" + "300" -> "251300"), which makes
         // direct entry feel broken and pushes users toward paste-only editing.
-        onFocus={(e) => e.currentTarget.select()}
-        onChange={(ev) => setLocal(ev.target.value)}
-        onBlur={commit}
+        onFocus={(e) => { justRejected.current = false; e.currentTarget.select() }}
+        onChange={(ev) => { justRejected.current = false; setLocal(ev.target.value) }}
+        onBlur={() => commit(true)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') { e.preventDefault(); commit(); onNavigate('enter') }
           else if (e.key === 'Tab') { e.preventDefault(); commit(); onNavigate(e.shiftKey ? 'left' : 'tab') }
@@ -954,16 +1012,19 @@ function MatrixCell({
           else if (e.key === 'ArrowRight' && (e.currentTarget.selectionStart === local.length)) { commit(); onNavigate('right') }
         }}
         placeholder="0"
-        className="text-right font-mono text-xs px-2 py-1.5 focus:ring-1 focus:ring-primary-500 focus:bg-surface disabled:cursor-not-allowed disabled:opacity-60"
+        className={cn(
+          'text-right font-mono text-xs px-2 py-1.5 focus:ring-1 focus:ring-primary-500 focus:bg-surface disabled:cursor-not-allowed disabled:opacity-60',
+          onHistoryClick && 'pr-5',
+        )}
       />
-      {invalidRaw && <span className="sr-only">{`Pasted value "${invalidRaw}" was not a valid number and was not applied.`}</span>}
+      {invalidRaw && <span className="sr-only">{`"${invalidRaw}" was not a valid number and was not applied.`}</span>}
       {onHistoryClick && (
         <Button variant="subtle" size="icon-xs"
           type="button"
           onClick={onHistoryClick}
           aria-label="View change history"
           title="View change history"
-          className="absolute bottom-0 right-0"
+          className="absolute bottom-0 right-0.5 h-4 w-4 rounded-sm"
         >
           <History aria-hidden className="h-2.5 w-2.5" />
         </Button>

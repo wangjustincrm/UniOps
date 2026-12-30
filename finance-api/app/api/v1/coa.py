@@ -392,11 +392,26 @@ async def delete_account(
         raise HTTPException(status_code=404, detail=f"Account '{code}' not found")
 
     from sqlalchemy import func
+    from app.models.bank import BankAccount
+    from app.models.bank_recon import BankReconMatchBook
+    from app.models.cc_map import BudgetActualCcMap
+    from app.models.journal_voucher import JournalVoucherLine
     from app.models.posting import PostingLine
+
+    async def _count(model, column) -> int:
+        return (await db.execute(
+            select(func.count()).select_from(model).where(column == code)
+        )).scalar_one()
 
     postings = (await db.execute(
         select(func.count()).select_from(PostingLine).where(PostingLine.account_code == code)
     )).scalar_one()
+    # A voucher line keeps only the code: deleting the account would leave
+    # those lines showing a bare code with no name (ISS-0420).
+    voucher_lines = await _count(JournalVoucherLine, JournalVoucherLine.account_code)
+    recon_lines = await _count(BankReconMatchBook, BankReconMatchBook.account_code)
+    bank_accounts = await _count(BankAccount, BankAccount.ledger_account_code)
+    cc_map_rows = await _count(BudgetActualCcMap, BudgetActualCcMap.account_code)
     mappings = (await db.execute(
         select(func.count()).select_from(AccountMapping).where(AccountMapping.account_code == code)
     )).scalar_one()
@@ -406,6 +421,14 @@ async def delete_account(
     reasons = []
     if postings:
         reasons.append(f"{postings} posting line(s)")
+    if voucher_lines:
+        reasons.append(f"{voucher_lines} journal voucher line(s)")
+    if recon_lines:
+        reasons.append(f"{recon_lines} bank reconciliation line(s)")
+    if bank_accounts:
+        reasons.append(f"{bank_accounts} bank account(s) as their ledger account")
+    if cc_map_rows:
+        reasons.append(f"{cc_map_rows} Budget Actual cost-centre mapping(s)")
     if mappings:
         reasons.append(f"{mappings} account mapping(s)")
     if children:

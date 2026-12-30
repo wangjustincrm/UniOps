@@ -1,0 +1,22 @@
+# Entities budget-api registers only so its own entities' links can reach them:
+# a plan or a ledger entry is reported by its cost centre's code and name.
+# Not served at the top level here (see assistant_data.OWN_ENTITIES) — the cost
+# centre itself belongs to EPMS's settings entities. Same columns, label and key
+# as epms-api/app/ontology/settings.yaml `cost_center`, minus its link onwards.
+version: 1
+
+entities:
+
+  cost_center:
+    table: cost_centers
+    label: "Cost centre — what spending is charged to"
+    perm_key: view_system_settings
+    scope: permission_only
+    date_field: created_at
+    fields:
+      code: {kind: text, label: "Cost centre code"}
+      name: {kind: text, label: "Cost centre name", enumerate: true}
+      is_active: {kind: bool, label: "Active"}
+      created_at: {kind: datetime, label: "Created"}
+    metrics:
+      count: {fn: count, field: "*", label: "Cost centres"}

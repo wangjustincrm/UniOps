@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Pencil, Ban } from 'lucide-react'
-import { Button, Input, Modal as ShellModal, Select, SortTh, Switch, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card } from '@uniops/shell'
+import { Button, Input, Modal as ShellModal, Select, SortTh, Switch, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card, ClampText, TableActions, TableScroll, useConfirmDialog } from '@uniops/shell'
 import { mdmApi } from '@/lib/api'
 import { cn, formatDate, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
@@ -58,6 +58,7 @@ export default function TaxSettingsPage() {
   // mdm-api refuses everyone else. Others see the list read-only.
   const isAdmin = useAuthStore().user?.role === 'system_admin'
   const qc = useQueryClient()
+  const dlg = useConfirmDialog()
   const { data, isLoading } = useQuery<ApiTaxCode[]>({
     queryKey: ['portal-tax-codes'],
     // ?all=true → every code/version, not just active-on-date (admin view)
@@ -73,6 +74,7 @@ export default function TaxSettingsPage() {
   const [form, setForm] = useState<FormState>(emptyForm())
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const taxFormId = useId()
 
   const openCreate = () => { setForm(emptyForm()); setError(''); setModal({ mode: 'create' }) }
   const openEdit = (r: ApiTaxCode) => {
@@ -120,13 +122,17 @@ export default function TaxSettingsPage() {
     } catch (err: any) { setError(err.message) } finally { setSaving(false) }
   }
 
-  const handleDeactivate = async (r: ApiTaxCode) => {
-    if (!confirm(`Deactivate tax code "${r.code}" (effective ${formatDate(r.effective_from)})? Existing documents keep their saved rate.`)) return
-    try {
+  // A failure stays in the dialog (ISS-0339: was confirm() + alert()).
+  const handleDeactivate = (r: ApiTaxCode) => dlg.ask({
+    title: 'Deactivate tax code', tone: 'danger',
+    message: `Deactivate tax code "${r.code}" (effective ${formatDate(r.effective_from)})? Existing documents keep their saved rate.`,
+    confirmLabel: 'Deactivate',
+    failureFallback: 'Could not deactivate the tax code',
+    onConfirm: async () => {
       await mdmApi.delete(`/tax/codes/${r.id}`)
       qc.invalidateQueries({ queryKey: ['portal-tax-codes'] })
-    } catch (err: any) { alert(err.message) }
-  }
+    },
+  })
 
   return (
     <PortalChromeLayout
@@ -134,7 +140,8 @@ export default function TaxSettingsPage() {
       title="Tax Settings"
       subtitle="Canadian sales-tax master data — feeds every tax picker across EPMS (PO/PA), OA expenses, and invoice tax lines. Rates are effective-dated: change a rate by adding a new version, not editing the old one."
     >
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-7xl">
+      {dlg.dialog}
       <div className="mb-4 flex justify-end">
         {isAdmin ? (
           <Button size="md" onClick={openCreate}
@@ -151,30 +158,31 @@ export default function TaxSettingsPage() {
         ) : !data?.length ? (
           <div className="py-10 text-center text-sm text-fg-muted">No tax codes yet.</div>
         ) : (
-          <Table>
+          <TableScroll scroll="x" bare>
+          <Table fit>
             <THead>
               <Tr>
-                <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-                <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-                <SortTh label="Type" sortKey="type" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-                <SortTh label="Prov" sortKey="prov" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-                <SortTh label="Rate" sortKey="rate" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-                <SortTh label="ITC" sortKey="itc" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-                <SortTh label="Effective" sortKey="effective" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-                <Th />
+                <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="Type" sortKey="type" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="Prov" sortKey="prov" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="Rate" sortKey="rate" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="ITC" sortKey="itc" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="Effective" sortKey="effective" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <Th pin="end" />
               </Tr>
             </THead>
             <TBody>
               {rows.map((r, i) => (
                 <Tr key={r.id} className={cn('border-b border-line-subtle', i === rows.length - 1 && 'border-b-0')}>
-                  <Td className="font-mono text-xs text-fg-secondary">{r.code}</Td>
-                  <Td className="text-fg">{r.name}</Td>
+                  <Td className="font-mono text-xs text-fg-secondary whitespace-nowrap">{r.code}</Td>
+                  <Td className="text-fg"><ClampText>{r.name}</ClampText></Td>
                   <Td className="text-xs text-fg-muted">{r.tax_type}</Td>
                   <Td className="text-xs text-fg-muted">{r.province ?? '—'}</Td>
                   <Td className="font-mono text-xs text-fg-secondary">{pct(r.rate)}</Td>
                   <Td className="text-xs text-fg-muted">{r.recoverable ? 'Yes' : 'No'}</Td>
-                  <Td className="text-xs text-fg-muted">
+                  <Td className="text-xs text-fg-muted whitespace-nowrap">
                     {formatDate(r.effective_from)}{r.effective_to ? ` → ${formatDate(r.effective_to)}` : ''}
                   </Td>
                   <Td>
@@ -182,24 +190,31 @@ export default function TaxSettingsPage() {
                       {r.active ? 'Active' : 'Inactive'}
                     </Badge>
                   </Td>
-                  <Td>
-                    {isAdmin && <div className="flex items-center justify-end gap-1">
+                  <Td pin="end">
+                    {isAdmin && <TableActions align="end" className="gap-1">
                       <Button aria-label="Edit" variant="subtle" size="icon-sm" onClick={() => openEdit(r)} title="Edit"><Pencil className="h-3.5 w-3.5" /></Button>
                       {r.active && (
                         <Button aria-label="Deactivate" variant="subtle" size="icon-sm" onClick={() => handleDeactivate(r)} title="Deactivate"><Ban className="h-3.5 w-3.5" /></Button>
                       )}
-                    </div>}
+                    </TableActions>}
                   </Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
+          </TableScroll>
         )}
       </Card>
 
       {modal && (
-        <ShellModal open onClose={() => setModal(null)} title={modal.mode === 'create' ? 'Add Tax Code' : 'Edit Tax Code'} closeOnEscape={false} size="full" className="max-w-md">
-          <form onSubmit={handleSave} className="flex flex-col gap-4">
+        <ShellModal open onClose={() => setModal(null)} title={modal.mode === 'create' ? 'Add Tax Code' : 'Edit Tax Code'} closeOnEscape={false} size="full" className="max-w-md"
+          footer={<>
+            <Button variant="secondary" size="md" type="button" onClick={() => setModal(null)}>Cancel</Button>
+            <Button size="md" type="submit" form={taxFormId} disabled={saving}>
+              {saving ? 'Saving…' : 'Save Changes'}
+            </Button>
+          </>}>
+          <form id={taxFormId} onSubmit={handleSave} className="flex flex-col gap-4">
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="mb-1 block text-xs font-medium text-fg-secondary">Code</label>
@@ -266,13 +281,6 @@ export default function TaxSettingsPage() {
                 onCheckedChange={(active) => setForm((p) => ({ ...p, active }))} />
             </div>
             {error && <p className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-fg">{error}</p>}
-            <div className="flex justify-end gap-2 border-t border-line-subtle pt-3">
-              <Button variant="secondary" size="md" type="button" onClick={() => setModal(null)}>Cancel</Button>
-              <Button size="md" type="submit" disabled={saving}
-               >
-                {saving ? 'Saving…' : 'Save Changes'}
-              </Button>
-            </div>
           </form>
         </ShellModal>
       )}

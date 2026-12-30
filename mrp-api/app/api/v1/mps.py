@@ -103,6 +103,16 @@ Two consequences this module is responsible for:
   spans several lines and keying on the pair alone would copy one line's
   flags onto another's.
 
+## Frozen months (FR-MPS-09)
+
+`create_run` copies the production of the first N months from the plan in
+force and starts planning after them. `recalculate_run` keeps the run's OWN
+copy of those months (`_frozen_until(run)`, the number stored on the run, not
+today's setting): the rows stay in the table untouched, the engine is told
+about them as `locked`, and planning starts after the zone exactly as it does
+in `create_run`. Being frozen is not a planner lock, so `locked_by_planner`
+keeps whatever value the line already had.
+
 `confirm-release` deletes EVERY prior `demand_type='mps'` row in
 `mrp_demands` — system-wide, regardless of which `forecast_version_id`
 produced it — before inserting this run's own rows. This is deliberately
@@ -268,6 +278,10 @@ class MpsLineResponse(BaseModel):
     # qty-0 line with `covered_by_carry`, so the matrix can still show it.
     surplus_qty: Decimal = Decimal("0")
     carry_in_qty: Decimal = Decimal("0")
+    # The WHOLE earlier surplus on hand when this month starts, the part it
+    # does not need included (`_carried_in`). The matrix and the Excel export
+    # show Available = opening_stock + this (ISS-0408, FR-PLN-01).
+    carry_in_available_qty: Decimal = Decimal("0")
     covered_by_carry: bool = False
     late_production: bool = False
     surplus_expiry_risk: bool = False
@@ -534,6 +548,41 @@ def _frozen_until(run: MrpMpsRun) -> str | None:
     return _shift_month(to_plant(run.created_at).strftime("%Y-%m"), run.frozen_months - 1)
 
 
+def _in_frozen_zone(line: "MrpMpsLine | WeeklyLine", frozen_until: str | None) -> bool:
+    """Is this line frozen PRODUCTION? A gap or a zero-quantity "covered" line
+    makes nothing, so there is nothing bought against it to protect."""
+    return (frozen_until is not None and line.plan_week_month <= frozen_until
+            and not line.capacity_gap and line.qty > 0)
+
+
+def _frozen_weekly_line(l: MrpMpsLine) -> WeeklyLine:
+    """A stored frozen line as the engine's committed production. The engine
+    books its week, takes its quantity off the demand it re-plans, and places
+    nothing else in the zone (see `_first_plannable_week`)."""
+    return WeeklyLine(
+        material_code=l.material_code, demand_month=l.demand_month,
+        plan_week_start=l.plan_week_start, plan_week_month=l.plan_week_month,
+        qty=l.qty, is_prebuild=l.is_prebuild, weeks_early=l.weeks_early,
+        prebuild_reason=l.prebuild_reason, shelf_life_ok=l.shelf_life_ok,
+        capacity_gap=False, locked=True, lead_shortfall=l.lead_shortfall,
+        surplus_qty=l.surplus_qty, carry_in_qty=l.carry_in_qty,
+        covered_by_carry=l.covered_by_carry,
+        late_production=l.late_production,
+        surplus_expiry_risk=l.surplus_expiry_risk,
+        below_min_lot=l.below_min_lot,
+    )
+
+
+def _first_plannable_week(current_week: date, frozen_until: str | None,
+                          mode: str, start_dow: int) -> date:
+    """The floor `generate_mps` schedules from: the current week, or the first
+    week of the first month after the frozen zone when that is later."""
+    if frozen_until is None:
+        return current_week
+    liquid_start = weeks_of_month(_shift_month(frozen_until, 1), mode, start_dow=start_dow)[0]
+    return max(current_week, liquid_start)
+
+
 def _shift_month(month: str, delta: int) -> str:
     year, mon = (int(part) for part in month.split("-"))
     index = year * 12 + (mon - 1) + delta
@@ -574,17 +623,23 @@ def _month_span(first: str, last: str) -> list[str]:
     return [f"{i // 12:04d}-{i % 12 + 1:02d}" for i in range(start, end + 1)]
 
 
+def _last_month(version: ForecastVersion) -> str:
+    """The last month the plan covers: late production may go up to here."""
+    return _generate_months(version.horizon_start_month, version.horizon_months)[-1]
+
+
 def _planning_weeks(current: date, demand_months: list[str], mode: str,
                     start_dow: int) -> list[date]:
     """Every week `generate_mps` can possibly ask `limits_for_week` about.
 
     The engine only ever touches weeks `>= current_week` (a bucket canvas is
     filtered on it, and the backward walk breaks the moment it steps before
-    it), and never later than the last week of the LATEST bucket month. A
+    it), and never later than the last week of the LATEST bucket month or of
+    the plan's own last month (`_last_month`), whichever is later. A
     bucket month is the owning month of a lead-shifted target week, and a
     target is never later than the last week of its own demand month --
     whose owning month is that demand month by construction. So the upper
-    bound is the last demand month, and the lower bound is the current
+    bound is the last month of the horizon, and the lower bound is the current
     week's own owning month (the clamp puts every overdue demand there, and
     the backward walk can travel down to it from a much later bucket).
 
@@ -676,7 +731,7 @@ async def _next_run_no(db: SessionDep, horizon_start_month: str) -> str:
     )
 
 
-def _compute_stats(lines: list[WeeklyLine]) -> dict:
+def _compute_stats(lines: "list[WeeklyLine | MrpMpsLine]") -> dict:
     return {
         "line_count": len(lines),
         # `is_prebuild` = the line crossed into an earlier MONTH than the
@@ -702,7 +757,7 @@ def _tidy_total(values) -> Decimal:
 
 
 async def _no_shelf_life_stats(
-    lines: list[WeeklyLine], shelf_life: dict, token: str,
+    lines: "list[WeeklyLine | MrpMpsLine]", shelf_life: dict, token: str,
 ) -> list[dict]:
     """design §7: name the products this run planned with no shelf life on
     record. Unknown shelf life is not an error -- the engine still plans the
@@ -737,8 +792,7 @@ async def _run_detail_response(db: SessionDep, run: MrpMpsRun) -> MpsRunDetailRe
         frozen_until_month=_frozen_until(run),
         is_default=run.is_default,
         released_at=run.released_at,
-        lines=[_line_response(l, run.week_calendar_mode, run.week_start_dow)
-               for l in lines],
+        lines=_line_responses(run, lines),
     )
 
 
@@ -767,6 +821,46 @@ async def _build_demand_context(db: SessionDep, version: ForecastVersion) -> dic
     return ctx
 
 
+def _carried_in(
+    lines: list[MrpMpsLine], frozen_until: str | None,
+) -> dict[uuid.UUID, Decimal]:
+    """{line id: surplus on hand at the start of the line's demand month}.
+
+    A product's surplus from one month is what later months draw on first, so
+    the balance rolls forward: + `surplus_qty`, - `carry_in_qty` (the part a
+    month used). Every line of a demand month gets the same figure, like
+    `opening_stock`.
+
+    Frozen lines are rolled on their own: they are copied from the plan in
+    force, and the engine never offers their surplus to the months it plans."""
+    groups: dict[tuple[str, bool], dict[str, list[MrpMpsLine]]] = {}
+    for line in lines:
+        key = (line.material_code, _in_frozen_zone(line, frozen_until))
+        groups.setdefault(key, {}).setdefault(line.demand_month, []).append(line)
+
+    on_hand: dict[uuid.UUID, Decimal] = {}
+    for by_month in groups.values():
+        balance = Decimal("0")
+        for month in sorted(by_month):
+            used = _tidy_total(l.carry_in_qty for l in by_month[month])
+            # A frozen month can draw on a batch from before the copied lines.
+            balance = max(balance, used)
+            for line in by_month[month]:
+                on_hand[line.id] = balance
+            balance += _tidy_total(l.surplus_qty for l in by_month[month]) - used
+    return on_hand
+
+
+def _line_responses(run: MrpMpsRun, lines: list[MrpMpsLine]) -> list[MpsLineResponse]:
+    """All lines of one run. Every read of a whole plan goes through here."""
+    carried_in = _carried_in(lines, _frozen_until(run))
+    return [
+        _line_response(l, run.week_calendar_mode, run.week_start_dow)
+        .model_copy(update={"carry_in_available_qty": carried_in[l.id]})
+        for l in lines
+    ]
+
+
 def _line_response(line: MrpMpsLine, mode: str, start_dow: int) -> MpsLineResponse:
     """Reads the frozen demand-context snapshot straight off the line
     (`MrpMpsLine.demand_forecast`/`opening_stock`, written once at
@@ -792,6 +886,7 @@ def _line_response(line: MrpMpsLine, mode: str, start_dow: int) -> MpsLineRespon
         lead_shortfall=line.lead_shortfall,
         surplus_qty=line.surplus_qty,
         carry_in_qty=line.carry_in_qty,
+        carry_in_available_qty=line.carry_in_qty,
         covered_by_carry=line.covered_by_carry,
         late_production=line.late_production,
         surplus_expiry_risk=line.surplus_expiry_risk,
@@ -923,26 +1018,12 @@ async def create_run(body: MpsRunCreate, db: SessionDep, payload: RunDep, token:
         frozen_until = None
     if frozen_until is not None:
         for l in await _load_lines(db, live.id):
-            if l.plan_week_month > frozen_until or l.capacity_gap or l.qty <= 0:
+            if not _in_frozen_zone(l, frozen_until):
                 continue
-            frozen_weekly.append(WeeklyLine(
-                material_code=l.material_code, demand_month=l.demand_month,
-                plan_week_start=l.plan_week_start, plan_week_month=l.plan_week_month,
-                qty=l.qty, is_prebuild=l.is_prebuild, weeks_early=l.weeks_early,
-                prebuild_reason=l.prebuild_reason, shelf_life_ok=l.shelf_life_ok,
-                capacity_gap=False, locked=True, lead_shortfall=l.lead_shortfall,
-                surplus_qty=l.surplus_qty, carry_in_qty=l.carry_in_qty,
-                covered_by_carry=l.covered_by_carry,
-                late_production=l.late_production,
-                surplus_expiry_risk=l.surplus_expiry_risk,
-                below_min_lot=l.below_min_lot,
-            ))
+            frozen_weekly.append(_frozen_weekly_line(l))
             frozen_context[(l.material_code, l.demand_month, l.plan_week_start)] = (
                 l.locked_by_planner, l.manual_adjusted)
-        liquid_month = _shift_month(frozen_until, 1)
-        liquid_start = weeks_of_month(liquid_month, mode, start_dow=start_dow)[0]
-        if liquid_start > current_week:
-            current_week = liquid_start
+        current_week = _first_plannable_week(current_week, frozen_until, mode, start_dow)
 
     intent_lines = await _load_intent_lines(db, version)
     intent_codes = frozenset(l.material_code for l in intent_lines)
@@ -961,6 +1042,7 @@ async def create_run(body: MpsRunCreate, db: SessionDep, payload: RunDep, token:
         demands, limits_for_week, shelf_life, safety_margin,
         lead_weeks=lead, current_week=current_week, mode=mode, start_dow=start_dow,
         min_lots=min_lots, locked=frozen_weekly or None,
+        last_month=_last_month(version),
     )
     # Snapshot the demand context (gross forecast + rolled-forward opening
     # stock) onto each line NOW, at generate time -- see
@@ -1176,7 +1258,7 @@ async def _run_get_response(db: SessionDep, run: MrpMpsRun) -> "MpsRunGetRespons
         frozen_until_month=_frozen_until(run),
         is_default=run.is_default,
         released_at=run.released_at,
-        lines=[_line_response(l, mode, start_dow) for l in lines],
+        lines=_line_responses(run, lines),
         capacity_occupancy=occupancy,
         week_grid=week_grid,
     )
@@ -1205,8 +1287,7 @@ async def export_run(
     row falls back to its bare material_code, never a broken export."""
     run = await _get_run_or_404(db, run_id)
     lines = await _load_lines(db, run.id)
-    line_responses = [_line_response(l, run.week_calendar_mode, run.week_start_dow)
-                      for l in lines]
+    line_responses = _line_responses(run, lines)
 
     codes = {l.material_code for l in line_responses}
     names = await resolve_material_names(token) if codes else {}
@@ -1231,11 +1312,19 @@ async def recalculate_run(run_id: uuid.UUID, db: SessionDep, payload: RunDep, to
     mode = run.week_calendar_mode
     start_dow = run.week_start_dow
     lead = run.production_lead_weeks
-    current_week = week_start_of(plant_today(), mode,
-                                 start_dow=start_dow)
+    # Frozen months stay exactly as they are and planning starts after them,
+    # the same way create_run does it (ISS-0367, FR-MPS-09). The zone is the
+    # run's own, so a changed setting or the passing of time cannot thaw it.
+    frozen_until = _frozen_until(run)
+    current_week = _first_plannable_week(
+        week_start_of(plant_today(), mode, start_dow=start_dow),
+        frozen_until, mode, start_dow)
 
     existing_lines = await _load_lines(db, run.id)
-    locked_existing = [l for l in existing_lines if l.locked_by_planner]
+    frozen_rows = [l for l in existing_lines if _in_frozen_zone(l, frozen_until)]
+    frozen_ids = {l.id for l in frozen_rows}
+    locked_existing = [l for l in existing_lines
+                       if l.locked_by_planner and l.id not in frozen_ids]
     # Rebuilt byte for byte, `weeks_early`/`is_prebuild`/`lead_shortfall`
     # included: `generate_mps` echoes a locked line unchanged, so whatever
     # is put in here is exactly what comes back out and gets re-persisted.
@@ -1293,13 +1382,17 @@ async def recalculate_run(run_id: uuid.UUID, db: SessionDep, payload: RunDep, to
     lines = generate_mps(
         demands, limits_for_week, shelf_life, run.safety_margin_fraction,
         lead_weeks=lead, current_week=current_week, mode=mode, start_dow=start_dow,
-        locked=locked_weekly, min_lots=min_lots,
+        locked=[_frozen_weekly_line(l) for l in frozen_rows] + locked_weekly,
+        min_lots=min_lots, last_month=_last_month(version),
     )
+    # The engine echoes the frozen lines back; their rows never left the table.
+    lines = [l for l in lines if not (l.locked and _in_frozen_zone(l, frozen_until))]
     # Snapshot the demand context for the newly (re)placed, non-locked lines
     # -- same write-time contract as create_run.
     ctx = await _build_demand_context(db, version)
 
-    await db.execute(delete(MrpMpsLine).where(MrpMpsLine.run_id == run.id))
+    await db.execute(delete(MrpMpsLine).where(
+        MrpMpsLine.run_id == run.id, MrpMpsLine.id.not_in(frozen_ids)))
     for line in lines:
         key = (line.material_code, line.demand_month, line.plan_week_start)
         if line.locked:
@@ -1330,9 +1423,10 @@ async def recalculate_run(run_id: uuid.UUID, db: SessionDep, payload: RunDep, to
             surplus_expiry_risk=line.surplus_expiry_risk,
             below_min_lot=line.below_min_lot,
         ))
-    stats = _compute_stats(lines)
+    whole_plan = [*frozen_rows, *lines]
+    stats = _compute_stats(whole_plan)
     stats["skipped_intent"] = _skipped_intent_stats(intent_lines)
-    stats["no_shelf_life"] = await _no_shelf_life_stats(lines, shelf_life, token)
+    stats["no_shelf_life"] = await _no_shelf_life_stats(whole_plan, shelf_life, token)
     run.stats = stats
 
     await db.commit()
@@ -1620,8 +1714,25 @@ async def _diff_baseline(db: SessionDep, run: MrpMpsRun) -> tuple[MrpMpsRun | No
     active = await _default_run(db)
     if active is not None and active.id != run.id:
         return active, "active"
-    previous = await _previous_version(db, run)
+    previous = (await _replaced_plan(db, run) if active is not None
+                else await _previous_version(db, run))
     return (previous, "previous") if previous is not None else (None, None)
+
+
+async def _replaced_plan(db: SessionDep, active: MrpMpsRun) -> MrpMpsRun | None:
+    """The plan that was in force before `active`, or None for the first one.
+
+    Only released plans count: a draft was never in force (ISS-0396,
+    FR-PLN-09). Among them it is the one written last, not the one released
+    last -- a released run is frozen, so the only thing that still writes it
+    is `_make_default` taking the marker away from it, and after a switch
+    back the latest release is not the plan that was replaced."""
+    return (await db.execute(
+        select(MrpMpsRun)
+        .where(MrpMpsRun.released_at.is_not(None), MrpMpsRun.id != active.id)
+        .order_by(MrpMpsRun.updated_at.desc(), MrpMpsRun.released_at.desc())
+        .limit(1)
+    )).scalars().first()
 
 
 async def _default_run(db: SessionDep) -> MrpMpsRun | None:
@@ -1641,13 +1752,10 @@ async def _make_default(db: SessionDep, run: MrpMpsRun) -> None:
     Every run in an older horizon group is superseded here, drafts included.
     The plan group only moves forward, and a draft of an older group left
     alive is a draft somebody could release later to walk it backwards.
-    """
-    for other in (await db.execute(
-        select(MrpMpsRun).where(MrpMpsRun.is_default.is_(True), MrpMpsRun.id != run.id)
-    )).scalars().all():
-        other.is_default = False
-    await db.flush()
 
+    The marker is cleared last, so that the replaced plan is the released run
+    written most recently -- `_replaced_plan` reads that.
+    """
     for older in (await db.execute(
         select(MrpMpsRun).where(
             MrpMpsRun.horizon_start_month < run.horizon_start_month,
@@ -1655,6 +1763,13 @@ async def _make_default(db: SessionDep, run: MrpMpsRun) -> None:
         )
     )).scalars().all():
         older.status = "superseded"
+    await db.flush()
+
+    for other in (await db.execute(
+        select(MrpMpsRun).where(MrpMpsRun.is_default.is_(True), MrpMpsRun.id != run.id)
+    )).scalars().all():
+        other.is_default = False
+    await db.flush()
 
     run.is_default = True
     await publish_demands_from_run(db, run)

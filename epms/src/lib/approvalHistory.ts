@@ -12,7 +12,13 @@ export interface HistoryLine {
   note: string | null
 }
 
-const words = (s: string) => s.replace(/_/g, ' ')
+// Actions whose words need more than underscores → spaces (the row is shown
+// capitalised, which would print "Deposit Pa Created"). Deposit agreement /
+// refund rows written by epms-api (ISS-0270, ISS-0276).
+const ACTION_WORDS: Record<string, string> = {
+  deposit_pa_created: 'deposit PA created',
+}
+const words = (s: string) => ACTION_WORDS[s] ?? s.replace(/_/g, ' ')
 
 // A step token that more than one actor role fulfils (same rule as epms-api
 // crud/signatories.py::_step_matches).

@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo } from 'react'
+import { useId, useState, useRef, useMemo } from 'react'
 import { ChevronDown, ChevronRight, Plus, Upload, Download, Edit2, Trash2, Power, Settings as SettingsIcon, Save, AlertTriangle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -9,10 +9,11 @@ import {
   useImportBudget,
 } from '@/hooks/useBudget'
 import type { ApiBudgetL1, ApiBudgetAccount } from '@/services/budget'
+import { CODE_HINT, CODE_PATTERN } from './catalogCode'
 import { useAuthStore } from '@/stores/auth.store'
 import { BUDGET_BASE } from '@/lib/api'
 import { FactorConfigPanel } from './FactorConfigPanel'
-import { useConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { useConfirmDialog, FormField } from '@uniops/shell'
 
 import { Checkbox, FileInput, MenuItem, Modal, Textarea, Badge, Card, cardClass } from '@uniops/shell'
 const WRITE_ROLES = new Set(['system_admin', 'finance_manager', 'finance_bp'])
@@ -79,7 +80,7 @@ export default function BudgetCatalogPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4 p-6 h-full">
+    <div className="flex flex-col gap-4 h-full">
       {/* Header */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
@@ -379,6 +380,8 @@ function L1FormModal({ existing, onClose }: { existing: ApiBudgetL1 | null; onCl
   const [error, setError] = useState<string | null>(null)
   const createMut = useCreateBudgetL1()
   const updateMut = useUpdateBudgetL1()
+  const formId = useId()
+  const pending = createMut.isPending || updateMut.isPending
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -396,38 +399,49 @@ function L1FormModal({ existing, onClose }: { existing: ApiBudgetL1 | null; onCl
   }
 
   return (
-    <ModalShell title={existing ? `Edit L1 — ${existing.code}` : 'New L1 Category'} onClose={onClose}>
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4 p-5">
-        <Field label="Code (immutable after creation)" required>
+    // A form: closes by its buttons only, no backdrop, no Escape (ISS-0348).
+    <Modal open onClose={onClose} title={existing ? `Edit L1 — ${existing.code}` : 'New L1 Category'} closeOnEscape={false}
+      size="full" className="max-w-md"
+      footer={<>
+        <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+        <Button type="submit" form={formId} disabled={pending}>
+          <Save className="h-4 w-4" />
+          {pending ? 'Saving…' : 'Save'}
+        </Button>
+      </>}>
+      <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-4">
+        {/* "\-": browsers compile `pattern` with the v flag, where a bare "-"
+            at the end of a class is invalid and the whole check is silently
+            dropped — the server's 422 was then all the user saw (ISS-0420). */}
+        <FormField label="Code (immutable after creation)" required hint={CODE_HINT}>
           <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())}
             disabled={!!existing} placeholder="MKT" maxLength={20} required
-            pattern="[A-Za-z0-9_-]+" title="A-Z, 0-9, underscore, dash" />
-        </Field>
-        <Field label="Name" required>
+            pattern={CODE_PATTERN} title={CODE_HINT} />
+        </FormField>
+        <FormField label="Name" required>
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Marketing" required />
-        </Field>
-        <Field label="Description">
+        </FormField>
+        <FormField label="Description">
           <Textarea value={description ?? ''} onChange={(e) => setDescription(e.target.value)}
             className="w-full min-h-16" />
-        </Field>
+        </FormField>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Sort order">
+          <FormField label="Sort order">
             <Input type="number" value={sortOrder} onChange={(e) => setSortOrder(Number(e.target.value || 0))} />
-          </Field>
+          </FormField>
           {existing && (
-            <Field label="Status">
+            <FormField label="Status">
               <label className="flex items-center gap-2 h-10">
                 <Checkbox checked={isActive} onChange={(e) => setIsActive(e.target.checked)}
                   />
                 <span className="text-sm">Active</span>
               </label>
-            </Field>
+            </FormField>
           )}
         </div>
         {error && <p className="text-sm text-danger-fg">{error}</p>}
-        <ModalActions onCancel={onClose} pending={createMut.isPending || updateMut.isPending} />
       </form>
-    </ModalShell>
+    </Modal>
   )
 }
 
@@ -445,6 +459,8 @@ function AccountFormModal({
   const [error, setError] = useState<string | null>(null)
   const createMut = useCreateBudgetAccount()
   const updateMut = useUpdateBudgetAccount()
+  const formId = useId()
+  const pending = createMut.isPending || updateMut.isPending
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -467,87 +483,53 @@ function AccountFormModal({
   }
 
   return (
-    <ModalShell title={existing ? `Edit Account — ${existing.code}` : 'New Account'} onClose={onClose}>
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4 p-5">
-        <Field label="Code (immutable after creation)" required>
+    // A form: closes by its buttons only, no backdrop, no Escape (ISS-0348).
+    <Modal open onClose={onClose} title={existing ? `Edit Account — ${existing.code}` : 'New Account'} closeOnEscape={false}
+      size="full" className="max-w-md"
+      footer={<>
+        <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+        <Button type="submit" form={formId} disabled={pending}>
+          <Save className="h-4 w-4" />
+          {pending ? 'Saving…' : 'Save'}
+        </Button>
+      </>}>
+      <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <FormField label="Code (immutable after creation)" required hint={CODE_HINT}>
           <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())}
             disabled={!!existing} placeholder="MKT-001" maxLength={50} required
-            pattern="[A-Za-z0-9_-]+" />
-        </Field>
-        <Field label="Name" required>
+            pattern={CODE_PATTERN} title={CODE_HINT} />
+        </FormField>
+        <FormField label="Name" required>
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Digital Advertising" required />
-        </Field>
-        <Field label="Description">
+        </FormField>
+        <FormField label="Description">
           <Textarea value={description ?? ''} onChange={(e) => setDescription(e.target.value)}
             className="w-full min-h-16" />
-        </Field>
+        </FormField>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Sort order">
+          <FormField label="Sort order">
             <Input type="number" value={sortOrder} onChange={(e) => setSortOrder(Number(e.target.value || 0))} />
-          </Field>
-          <Field label="Decomposition">
+          </FormField>
+          <FormField label="Decomposition">
             <label className="flex items-center gap-2 h-10">
               <Checkbox checked={decomp} onChange={(e) => setDecomp(e.target.checked)}
                 />
               <span className="text-sm">Enable factor breakdown</span>
             </label>
-          </Field>
+          </FormField>
         </div>
         {existing && (
-          <Field label="Status">
+          <FormField label="Status">
             <label className="flex items-center gap-2">
               <Checkbox checked={isActive} onChange={(e) => setIsActive(e.target.checked)}
                 />
               <span className="text-sm">Active</span>
             </label>
-          </Field>
+          </FormField>
         )}
         {error && <p className="text-sm text-danger-fg">{error}</p>}
-        <ModalActions onCancel={onClose} pending={createMut.isPending || updateMut.isPending} />
       </form>
-    </ModalShell>
-  )
-}
-
-// ── Shared modal primitives ─────────────────────────────────────────────────
-
-function ModalShell({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      // Backdrop closes, Escape did not: kept.
-      closeOnBackdrop
-      closeOnEscape={false}
-      size="full"
-      className="max-w-md"
-      title={title}
-      bodyClassName="p-0"
-    >
-      {children}
     </Modal>
   )
 }
 
-function Field({ label, required, children }: { label: string; required?: boolean; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label className="text-xs font-medium text-fg-secondary">
-        {label} {required && <span className="text-danger-fg">*</span>}
-      </label>
-      {children}
-    </div>
-  )
-}
-
-function ModalActions({ onCancel, pending }: { onCancel: () => void; pending: boolean }) {
-  return (
-    <div className="flex items-center justify-end gap-2 pt-2 border-t border-line-subtle">
-      <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
-      <Button type="submit" disabled={pending}>
-        <Save className="h-4 w-4" />
-        {pending ? 'Saving…' : 'Save'}
-      </Button>
-    </div>
-  )
-}

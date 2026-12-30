@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
-import { AlertCircle, Loader2 } from 'lucide-react'
+import { AlertCircle } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, Td, Tr, Button, Card } from '@uniops/shell'
+import { ActionMessage, SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, Td, Tr, Button, Card, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { epmsApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { routingSavedMessage, type RoutingResync } from '@/lib/routingResync'
 import { PortalPageLayout } from '@/components/layout/PortalPageLayout'
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -34,6 +35,8 @@ interface RoutingResponse {
   // decides for all such payments. Their Department Manager and Director steps
   // are skipped (visibly, with a reason) and this post approves instead.
   cross_department_gm_or_opm: Post
+  /** PUT only: what happened to the documents already awaiting approval. */
+  routing_resync?: RoutingResync
 }
 
 interface ApiUser {
@@ -84,14 +87,6 @@ function useAllUsers() {
 }
 
 // ── Shared UI bits ───────────────────────────────────────────────────────────
-
-function LoadingBlock() {
-  return (
-    <div className="flex items-center justify-center gap-2 py-16 text-sm text-fg-muted">
-      <Loader2 className="h-4 w-4 animate-spin" />Loading…
-    </div>
-  )
-}
 
 function ErrorBlock({ message }: { message: string }) {
   return (
@@ -144,6 +139,8 @@ function ApprovalRoutingBody() {
   const [backupEdits, setBackupEdits] = useState<Partial<Backups>>({})
   const [crossDeptEdit, setCrossDeptEdit] = useState<Post | null>(null)
   const [error, setError] = useState('')
+  // Stays until dismissed or the next save (ISS-0364).
+  const [saved, setSaved] = useState<ReturnType<typeof routingSavedMessage> | null>(null)
 
   const save = useMutation<RoutingResponse, ApiError, RoutingResponse>({
     mutationFn: (body) => epmsApi.put<RoutingResponse>('/config/approval-routing', body),
@@ -152,6 +149,7 @@ function ApprovalRoutingBody() {
       setDeptEdits({})
       setBackupEdits({})
       setError('')
+      setSaved(routingSavedMessage(data.routing_resync))
     },
     onError: (e) => setError(e.message || 'Save failed'),
   })
@@ -175,7 +173,7 @@ function ApprovalRoutingBody() {
     supervisor: (d) => (d.supervisor_enabled ? 'Enabled' : 'Disabled'),
   })
 
-  if (routingQ.isLoading || usersQ.isLoading) return <LoadingBlock />
+  if (routingQ.isLoading || usersQ.isLoading) return <LoadingState />
   if (routingQ.isError || usersQ.isError) {
     return <ErrorBlock message="Failed to load approval routing. Please refresh and try again." />
   }
@@ -235,6 +233,7 @@ function ApprovalRoutingBody() {
       backups: effectiveBackups,
       cross_department_gm_or_opm: effectiveCrossDept,
     }
+    setSaved(null)
     save.mutate(body)
   }
 
@@ -248,15 +247,17 @@ function ApprovalRoutingBody() {
   return (
     <div className="flex flex-col gap-4">
       {error && <ErrorBlock message={error} />}
+      {saved && <ActionMessage tone={saved.tone} onDismiss={() => setSaved(null)}>{saved.text}</ActionMessage>}
 
-      <Card className="overflow-x-auto">
-        <Table density="compact" className="min-w-max">
+      <Card className="overflow-hidden">
+        <TableScroll scroll="x" bare>
+        <Table fit density="compact">
           <THead>
             <Tr>
-              <SortTh label="Department" sortKey="department" sort={sortedDepts.sort} onSort={sortedDepts.onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-              <SortTh label="GM or OPM" sortKey="gm_or_opm" sort={sortedDepts.sort} onSort={sortedDepts.onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-              <SortTh label="Director" sortKey="director" sort={sortedDepts.sort} onSort={sortedDepts.onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
-              <SortTh label="Supervisor" sortKey="supervisor" sort={sortedDepts.sort} onSort={sortedDepts.onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
+              <SortTh label="Department" sortKey="department" sort={sortedDepts.sort} onSort={sortedDepts.onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+              <SortTh label="GM or OPM" sortKey="gm_or_opm" sort={sortedDepts.sort} onSort={sortedDepts.onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+              <SortTh label="Director" sortKey="director" sort={sortedDepts.sort} onSort={sortedDepts.onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+              <SortTh label="Supervisor" sortKey="supervisor" sort={sortedDepts.sort} onSort={sortedDepts.onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
             </Tr>
           </THead>
           <TBody>
@@ -276,9 +277,11 @@ function ApprovalRoutingBody() {
                     className={cn('border-b border-line-subtle', i === departments.length - 1 && 'border-b-0')}
                   >
                     <Td className="text-fg-secondary">
-                      <span className="font-medium">{dept.dept_code}</span>
-                      <span className="text-fg-muted"> — {dept.dept_name}</span>
-                      {isDirty && <span className="ml-2 inline-block h-1.5 w-1.5 rounded-full bg-warning-400 align-middle" />}
+                      <ClampText className="min-w-40" title={`${dept.dept_code} — ${dept.dept_name}`}>
+                        <span className="font-medium">{dept.dept_code}</span>
+                        <span className="text-fg-muted"> — {dept.dept_name}</span>
+                        {isDirty && <span className="ml-2 inline-block h-1.5 w-1.5 rounded-full bg-warning-400 align-middle" />}
+                      </ClampText>
                     </Td>
                     <Td>
                       <Select
@@ -319,6 +322,7 @@ function ApprovalRoutingBody() {
             )}
           </TBody>
         </Table>
+        </TableScroll>
       </Card>
 
       <Card className="flex flex-col gap-3 p-4">
@@ -385,8 +389,8 @@ function ApprovalRoutingBody() {
             onClick={handleSave}
             disabled={save.isPending}
            
+            loading={save.isPending}
           >
-            {save.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Save
           </Button>
         </div>

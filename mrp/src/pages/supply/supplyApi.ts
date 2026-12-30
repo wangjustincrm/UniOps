@@ -39,7 +39,8 @@ export interface BulkRow {
   lead_time_days?: number | null
   moq?: string | null
   order_multiple?: string | null
-  is_primary?: boolean
+  /** In a paste, null = blank cell: an existing row keeps what it has. */
+  is_primary?: boolean | null
   price_ref?: string | null
   notes?: string | null
 }
@@ -130,7 +131,7 @@ export function parsePaste(text: string): { rows: BulkRow[]; skippedHeader: bool
     lead_time_days: c[2] ? Number(c[2]) : null,
     moq: c[3] || null,
     order_multiple: c[4] || null,
-    is_primary: /^(y|yes|true|1|是)$/i.test(c[5] ?? ''),
+    is_primary: c[5] ? /^(y|yes|true|1|是)$/i.test(c[5]) : null,
   }))
   return { rows, skippedHeader }
 }

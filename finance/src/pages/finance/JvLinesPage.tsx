@@ -5,19 +5,18 @@
  * 2026-10-29). A row opens the shared JvDetailModal.
  *
  * The standard list parts: SortTh headers (server-sorted — the API pages the
- * list), ListPager, and a header row locked at the top of the scrolling box
+ * list), Pagination, and a header row locked at the top of the scrolling box
  * (the table is wide, so it scrolls both ways inside the box).
  */
 import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Download, Loader2, Search, X } from 'lucide-react'
-import { SortTh, sortParams, useSort, Input, Select, TBody, THead, Table, Td, Tr, Button } from '@uniops/shell'
+import { Download, Search, X } from 'lucide-react'
+import { SortTh, sortParams, useSort, Input, Select, TBody, THead, Table, Td, Tr, Button, ClampText, TableScroll, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, financeDownload } from '@/lib/api'
-import { cn, currentMonthISO, formatDate } from '@/lib/utils'
+import { cn, currentMonthISO, formatAmount, formatDate } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
-import { ListPager } from '@/components/ListPager'
 import { JvDetailModal } from './JvDetailModal'
 
 const PAGE_SIZE = 50
@@ -42,9 +41,10 @@ interface JvLinesResp {
   items: JvLineRow[]
 }
 
-function money(v: string) {
+// "CA$1,234.00": the currency before the number (ISS-0307); default = book currency.
+function money(v: string, ccy?: string | null) {
   const n = Number(v)
-  return n ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''
+  return n ? formatAmount(n, ccy || 'CAD') : ''
 }
 function thisMonth() { return currentMonthISO() }   // the plant's month, not UTC
 
@@ -132,8 +132,7 @@ export default function JvLinesPage() {
       subtitle="Every NC voucher line, one column per auxiliary — filter and export to CSV"
       headerActions={(
         <Button variant="secondary" size="md" onClick={exportCsv} disabled={exporting || total === 0} 
-                title="All lines matching the filters, auxiliaries one column each">
-          {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                title="All lines matching the filters, auxiliaries one column each" loading={exporting} icon={<Download className="h-4 w-4" />}>
           Export CSV
         </Button>
       )}
@@ -172,7 +171,7 @@ export default function JvLinesPage() {
           <datalist id="jv-lines-aux-values">
             {(auxValues?.items ?? []).map((v) => <option key={v} value={v} />)}
           </datalist>
-          <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); setQ(qInput.trim()); reset() }}>
+          <form role="search" className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); setQ(qInput.trim()); reset() }}>
             <Input value={qInput} onChange={(e) => setQInput(e.target.value)}
                    placeholder="Voucher no. / line summary…" className="w-60" />
             <Button variant="secondary" size="md" type="submit"><Search className="h-4 w-4" /></Button>
@@ -189,11 +188,11 @@ export default function JvLinesPage() {
         {err && <div className="mb-3 rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-fg">{err}</div>}
 
         {list.isFetching && !list.data ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+          <LoadingState className="py-10" />
         ) : (
           <>
-            <div className="max-h-[calc(100vh-15rem)] min-h-[16rem] overflow-auto rounded-lg border border-line">
-              <Table density="compact">
+            <TableScroll bare maxHeight="max-h-[calc(100vh-15rem)]" className="min-h-[16rem] rounded-lg border border-line">
+              <Table density="compact" fit>
                 <THead>
                   <Tr>
                     <SortTh label="Date" sortKey="voucher_date" sort={sort} onSort={onSort} className="px-3 py-2 whitespace-nowrap" />
@@ -221,11 +220,13 @@ export default function JvLinesPage() {
                       <Td className="font-mono text-xs text-fg-secondary whitespace-nowrap">{formatDate(l.voucher_date)}</Td>
                       <Td className="font-mono text-xs whitespace-nowrap">{l.jv_number}</Td>
                       <Td className="font-mono text-xs text-fg-muted">{l.line_no}</Td>
-                      <Td className="whitespace-nowrap">
-                        <span className="font-mono text-xs">{l.account_code ?? '—'}</span>
-                        {l.account_name && <span className="ml-1 text-xs text-fg-secondary">{l.account_name}</span>}
+                      <Td>
+                        <ClampText className="min-w-40" title={[l.account_code ?? '—', l.account_name].filter(Boolean).join(' ')}>
+                          <span className="font-mono text-xs">{l.account_code ?? '—'}</span>
+                          {l.account_name && <span className="ml-1 text-xs text-fg-secondary">{l.account_name}</span>}
+                        </ClampText>
                       </Td>
-                      <Td className="text-fg-secondary break-words">{l.summary || '—'}</Td>
+                      <Td className="text-fg-secondary break-words"><ClampText>{l.summary || '—'}</ClampText></Td>
                       <Td className="text-xs text-fg-secondary">{l.currency}</Td>
                       <Td align="right" className="font-mono whitespace-nowrap">{money(l.local_debit)}</Td>
                       <Td align="right" className="font-mono whitespace-nowrap">{money(l.local_credit)}</Td>
@@ -236,10 +237,10 @@ export default function JvLinesPage() {
                   ))}
                 </TBody>
               </Table>
-            </div>
+            </TableScroll>
 
-            <ListPager page={page + 1} pageSize={PAGE_SIZE} total={total} noun={total === 1 ? 'line' : 'lines'}
-                       onPage={(n) => setPage(n - 1)} />
+            <Pagination page={page + 1} pageSize={PAGE_SIZE} total={total} noun={total === 1 ? 'line' : 'lines'}
+                        onPageChange={(n) => setPage(n - 1)} className="mt-3" />
           </>
         )}
       </div>

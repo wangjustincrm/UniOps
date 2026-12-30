@@ -1,6 +1,8 @@
 """CRUD operations for Parts Catalog."""
 import uuid
 
+from decimal import Decimal
+
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +16,7 @@ def _build_query(
     supplier: str | None,
     search: str | None,
     active_only: bool,
+    inactive_only: bool = False,
 ):
     q = select(Part)
     if category:
@@ -29,6 +32,8 @@ def _build_query(
         )
     if active_only:
         q = q.where(Part.is_active.is_(True))
+    if inactive_only:
+        q = q.where(Part.is_active.is_(False))
     return q
 
 
@@ -53,12 +58,13 @@ async def get_all(
     supplier: str | None = None,
     search: str | None = None,
     active_only: bool = False,
+    inactive_only: bool = False,
     sort: str | None = None,
     dir: str = "asc",
     page: int = 1,
     page_size: int = 20,
 ) -> tuple[list[Part], int]:
-    base = _build_query(category, supplier, search, active_only)
+    base = _build_query(category, supplier, search, active_only, inactive_only)
     total: int = (await db.execute(select(func.count()).select_from(base.subquery()))).scalar_one()
     offset = (page - 1) * page_size
     ordering = sort_clauses(sort, dir, PART_SORTABLE, tiebreak=[Part.code, Part.id]) or [Part.code]
@@ -102,6 +108,7 @@ async def create(db: AsyncSession, payload: PartCreate) -> Part:
         unit_price=payload.unit_price,
         unit=payload.unit,
         image_data_url=payload.image_data_url,
+        is_active=payload.is_active,
     )
     db.add(part)
     await db.flush()
@@ -152,7 +159,8 @@ async def import_from_csv(db: AsyncSession, rows: list[PartCsvRow]) -> PartImpor
                 supplier=row.supplier,
                 supplier_part_no=row.supplier_part_no,
                 supplier_item_id=row.supplier_item_id,
-                unit_price=row.unit_price,
+                # No price in the file: 0, as Add Part does without one.
+                unit_price=row.unit_price if row.unit_price is not None else Decimal("0"),
                 unit=row.unit,
             )
             db.add(part)
@@ -165,7 +173,10 @@ async def import_from_csv(db: AsyncSession, rows: list[PartCsvRow]) -> PartImpor
             part.supplier = row.supplier
             part.supplier_part_no = row.supplier_part_no
             part.supplier_item_id = row.supplier_item_id
-            part.unit_price = row.unit_price
+            # No price in the file (no column, or a blank cell) keeps the
+            # part's price — it used to be reset to 0.00 (ISS-0412 ③).
+            if row.unit_price is not None:
+                part.unit_price = row.unit_price
             part.unit = row.unit
             updated += 1
 

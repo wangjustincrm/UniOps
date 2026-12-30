@@ -110,6 +110,28 @@ class CreditSuggestResponse(BaseModel):
     net: Decimal
 
 
+class BatchCredit(CreditSuggestion):
+    """One credit on one line of a batch; unticked = offered, but not taken."""
+    ticked: bool
+
+
+class BatchCreditLine(BaseModel):
+    doc_id: uuid.UUID
+    doc_number: str | None
+    gross: Decimal
+    credits: list[BatchCredit]
+    credit_applied: Decimal
+    net: Decimal
+
+
+class BatchCreditPlan(BaseModel):
+    """The credits a draft batch would net off; gross/net cover every line."""
+    lines: list[BatchCreditLine]
+    gross: Decimal
+    credit_applied: Decimal
+    net: Decimal
+
+
 class VendorCreditApplicationRow(BaseModel):
     """One (credit, payment) application — the audit trail for why a payment
     was short. `applied_by_name` is resolved from the users mirror at read

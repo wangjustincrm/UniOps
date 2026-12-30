@@ -16,7 +16,7 @@ from app.models.coa import AccountMapping, ChartOfAccount
 
 
 def _token(role: str = "finance_manager") -> str:
-    payload = {"sub": str(uuid.uuid4()), "role": role,
+    payload = {"type": "access", "sub": str(uuid.uuid4()), "role": role,
                "exp": datetime.now(timezone.utc) + timedelta(hours=1)}
     return jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
 
@@ -119,7 +119,7 @@ async def test_coa_permissions_resolve_assignments(client, db_session):
         "INSERT INTO user_roles (user_id, role_code) VALUES (:u, 'finance_bp')"),
         {"u": boss_id})
     await db_session.flush()
-    token = jwt.encode({"sub": boss_id, "role": "requester",
+    token = jwt.encode({"type": "access", "sub": boss_id, "role": "requester",
                         "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                        settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     headers = {"Authorization": f"Bearer {token}"}
@@ -282,6 +282,38 @@ async def test_delete_only_unreferenced_accounts(client, db_session):
     await db_session.flush()
     r = await client.delete("/finance/v1/coa/1020", headers=_h())
     assert r.status_code == 409 and "posting" in r.json()["detail"]
+
+    # used only in a journal voucher line → 409 (ISS-0420: the line would
+    # otherwise show a bare code with no account name)
+    from app.models.journal_voucher import JournalVoucher, JournalVoucherLine
+    from app.models.bank import BankAccount
+    from app.models.cc_map import BudgetActualCcMap
+    from datetime import date
+    for c in ("7778", "7779", "7780"):
+        r = await client.post("/finance/v1/coa", headers=_h(), json={
+            "code": c, "name": f"Scratch {c}", "account_type": "expense",
+            "normal_balance": "debit"})
+        assert r.status_code in (200, 201), r.text
+    jv = JournalVoucher(jv_number="JV-209902-0001", voucher_word="JV",
+                        voucher_date=date(2099, 2, 1), fiscal_period="2099-02",
+                        status="posted")
+    db_session.add(jv)
+    await db_session.flush()
+    db_session.add(JournalVoucherLine(jv_id=jv.id, line_no=1, account_code="7778",
+                                      local_debit=Decimal("1.00"), currency="CAD",
+                                      fx_rate=Decimal("1")))
+    # a bank account's ledger account, and a Budget Actual cost-centre mapping
+    db_session.add(BankAccount(name="Scratch bank", bank_name="Scratch",
+                               ledger_account_code="7779"))
+    db_session.add(BudgetActualCcMap(account_code="7780", dept_code="ALL",
+                                     nc_cc_code="ALL", uniops_cc_code="CC-X"))
+    await db_session.flush()
+    r = await client.delete("/finance/v1/coa/7778", headers=_h())
+    assert r.status_code == 409 and "journal voucher" in r.json()["detail"]
+    r = await client.delete("/finance/v1/coa/7779", headers=_h())
+    assert r.status_code == 409 and "bank account" in r.json()["detail"]
+    r = await client.delete("/finance/v1/coa/7780", headers=_h())
+    assert r.status_code == 409 and "cost-centre mapping" in r.json()["detail"]
 
     # delete is manage-gated
     r = await client.delete("/finance/v1/coa/1020", headers=_h("requester"))

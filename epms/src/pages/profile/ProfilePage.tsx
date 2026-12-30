@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   User, Mail, Shield, KeyRound, ShieldCheck, ShieldOff,
-  Eye, EyeOff, Save, ArrowLeft, Loader2, CheckCircle2, AlertTriangle,
+  Eye, EyeOff, Save, ArrowLeft, AlertTriangle,
   Building2, AtSign, Bell, PenLine, Upload, Trash2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -13,21 +13,9 @@ import { authService, type ApiUser } from '@/services/auth'
 import { api } from '@/lib/api'
 import { SignaturePad, type SignaturePadHandle } from '@/components/shared/SignaturePad'
 
-import { ChoiceCard, FileInput, Input, Segmented, Switch, Card } from '@uniops/shell'
-const ROLE_LABELS: Record<string, string> = {
-  system_admin: 'System Admin',
-  dept_manager: 'Department Manager',
-  gm: 'General Manager',
-  opm: 'Operations Manager',
-  procurement_officer: 'Procurement Officer',
-  procurement_manager: 'Procurement Manager',
-  ap_clerk: 'AP Clerk',
-  finance_bp: 'Finance Business Partner',
-  finance_manager: 'Finance Manager',
-  warehouse_staff: 'Warehouse Staff',
-  requester: 'Requester',
-  vendor_manager: 'Vendor Manager',
-}
+// Role names from the one shared table (PORTAL.md §4.2), as in the header —
+// the local list here lacked CFO, Auditor, HR and others (ISS-0307).
+import { ActionMessage, ChoiceCard, FileInput, Input, Segmented, Switch, Card, roleLabel, LoadingState } from '@uniops/shell'
 
 // ─── Section card wrapper ───────────────────────────────────────────────────
 
@@ -73,7 +61,6 @@ function PersonalInfoSection({ profile }: { profile: ApiUser }) {
       queryClient.invalidateQueries({ queryKey: ['me'] })
       updateUser({ name: data.full_name })
       setSaved(true)
-      setTimeout(() => setSaved(false), 2000)
     },
   })
 
@@ -110,7 +97,7 @@ function PersonalInfoSection({ profile }: { profile: ApiUser }) {
           <label className="text-xs font-medium text-fg-secondary">Role</label>
           <div className="h-10 flex items-center gap-2 rounded-lg border border-line bg-surface-subtle px-3 text-sm text-fg-muted">
             <Building2 className="h-3.5 w-3.5 text-fg-muted shrink-0" />
-            {ROLE_LABELS[profile.role] ?? profile.role}
+            {roleLabel(profile.role)}
           </div>
         </div>
 
@@ -162,23 +149,20 @@ function PersonalInfoSection({ profile }: { profile: ApiUser }) {
         </p>
       )}
 
+      {saved && <ActionMessage tone="success" onDismiss={() => setSaved(false)}>Profile saved.</ActionMessage>}
       <div className="flex items-center justify-end gap-3">
-        {saved && (
-          <span className="flex items-center gap-1 text-xs text-success-fg">
-            <CheckCircle2 className="h-3.5 w-3.5" /> Saved
-          </span>
-        )}
         <Button
           size="sm"
           disabled={!isDirty || mutation.isPending}
-          onClick={() => mutation.mutate({
+          loading={mutation.isPending}
+          icon={<Save className="h-3.5 w-3.5" />}
+onClick={() => mutation.mutate({
             full_name: fullName,
             teams_account: teamsAccount || undefined,
             notification_channel: notifChannel,
           })}
         >
-          {mutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-          Save Changes
+Save Changes
         </Button>
       </div>
     </div>
@@ -212,7 +196,6 @@ function SignatureSection({ profile }: { profile: ApiUser }) {
       setUploaded(null)
       setError('')
       setSaved(true)
-      setTimeout(() => setSaved(false), 2500)
     },
     onError: (e: unknown) => setError(e instanceof Error ? e.message : 'Could not save signature'),
   })
@@ -329,16 +312,12 @@ function SignatureSection({ profile }: { profile: ApiUser }) {
       )}
 
       <div className="flex items-center gap-3">
-        <Button onClick={handleSave} disabled={!canSave || mutation.isPending} className="gap-2">
-          {mutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+        <Button onClick={handleSave} disabled={!canSave || mutation.isPending} loading={mutation.isPending}
+          icon={<Save className="h-4 w-4" />} className="gap-2">
           Save Signature
         </Button>
-        {saved && (
-          <span className="flex items-center gap-1.5 text-sm text-success-fg">
-            <CheckCircle2 className="h-4 w-4" /> Saved
-          </span>
-        )}
       </div>
+      {saved && <ActionMessage tone="success" onDismiss={() => setSaved(false)}>Signature saved.</ActionMessage>}
     </div>
   )
 }
@@ -359,7 +338,6 @@ function ChangePasswordSection() {
     onSuccess: () => {
       setSuccess(true)
       setCurrentPwd(''); setNewPwd(''); setConfirmPwd('')
-      setTimeout(() => setSuccess(false), 3000)
     },
     onError: (e) => {
       setErrors({ currentPwd: e instanceof Error ? e.message : 'Current password is incorrect' })
@@ -387,12 +365,7 @@ function ChangePasswordSection() {
 
   return (
     <div className="flex flex-col gap-4">
-      {success && (
-        <div className="flex items-center gap-2 rounded-lg bg-success-soft border border-success-line px-4 py-3 text-sm text-success-fg">
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
-          Password changed successfully.
-        </div>
-      )}
+      {success && <ActionMessage tone="success" onDismiss={() => setSuccess(false)}>Password changed successfully.</ActionMessage>}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         {/* Current */}
@@ -433,9 +406,9 @@ function ChangePasswordSection() {
       </div>
 
       <div className="flex justify-end">
-        <Button size="sm" disabled={mutation.isPending}
+        <Button size="sm" disabled={mutation.isPending} loading={mutation.isPending}
+          icon={<KeyRound className="h-3.5 w-3.5" />}
           onClick={() => { if (validate()) mutation.mutate({ current_password: currentPwd, new_password: newPwd }) }}>
-          {mutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
           Change Password
         </Button>
       </div>
@@ -517,9 +490,7 @@ export default function ProfilePage() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-24">
-        <Loader2 className="h-6 w-6 animate-spin text-fg-muted" />
-      </div>
+      <LoadingState className="py-24" />
     )
   }
 
@@ -546,7 +517,7 @@ export default function ProfilePage() {
           </div>
           <div>
             <h1 className="text-xl font-semibold text-fg">{profile.full_name}</h1>
-            <p className="text-sm text-fg-muted">{ROLE_LABELS[profile.role] ?? profile.role} · {profile.email}</p>
+            <p className="text-sm text-fg-muted">{roleLabel(profile.role)} · {profile.email}</p>
           </div>
         </div>
       </Card>

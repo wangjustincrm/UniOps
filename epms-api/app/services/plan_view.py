@@ -25,6 +25,7 @@ states it as the definition everything downstream depends on:
     net_requirement[month] = max(0, forecast[month] - opening_stock[month])
 """
 import uuid
+from datetime import date
 from decimal import Decimal
 
 import sqlalchemy as sa
@@ -91,9 +92,14 @@ async def find_lines(db, material: str | None, month: str | None,
     if month:
         conds.append("demand_month = :month")
         params["month"] = month.strip()
-    if week:
-        conds.append("plan_week_start = CAST(:week AS date)")
-        params["week"] = week.strip()
+    if week and week.strip():
+        # A date, not its text: the driver sends what it is given, and text where
+        # the column is a date was refused every time (ISS-0286).
+        try:
+            params["week"] = date.fromisoformat(week.strip())
+        except ValueError:
+            return []       # no such day, so no such week
+        conds.append("plan_week_start = :week")
 
     rows = (await db.execute(sa.text(
         "SELECT material_code, demand_month, plan_week_start, qty, "

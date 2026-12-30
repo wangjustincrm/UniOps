@@ -24,6 +24,9 @@ class TaskResponse(BaseModel):
     description: str | None
     due_date: date | None
     amount: Decimal | None
+    # The document's currency (ISS-0315); None = not an EPMS document or no
+    # amount — screens then show the amount as CAD, as before.
+    currency: str | None = None
     vendor: str | None
     is_completed: bool
     completed_at: datetime | None

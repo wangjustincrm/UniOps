@@ -6,13 +6,11 @@
 // and that is exactly when this card must not look reassuring.
 import { useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Loader2, RefreshCw, XCircle } from 'lucide-react'
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, SortTh, sortParams, useSort, TBody, THead, Table, Td, Th, Tr } from '@uniops/shell'
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, RefreshCw, XCircle } from 'lucide-react'
+import { ActionMessages, useActionMessages, Badge, Button, Card, CardContent, CardHeader, CardTitle, ClampText, SortTh, sortParams, useSort, TBody, THead, Table, TableScroll, Td, Th, Tr, Pagination, DescriptionList } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { cn, displayTimeZone } from '@/lib/utils'
 import { formatDateTimeToronto, formatDuration, formatNumber, relativeAge } from '@/lib/time'
-import type { useToasts } from '@/hooks/useToasts'
-import { Pager } from '@/pages/nc/NcUi'
 import { usePageFor } from '@/pages/nc/usePageFor'
 import {
   settingsApi, tieoutCheckLabel, type NcSyncStatus, type TieoutSort,
@@ -47,7 +45,7 @@ const SOURCES: Record<SyncSource, {
   wms: {
     title: 'WMS history sync',
     name: 'WMS',
-    description: 'WMS went live in January 2025; its transaction history starts 2025-02-03 (opening stock imported) — used for WMS stock on past dates and batch trace. Current WMS stock itself comes from MRP\'s WMS sync.',
+    description: 'WMS went live in January 2025; its transaction history starts 2025-FEB-03 (opening stock imported) — used for WMS stock on past dates and batch trace. Current WMS stock itself comes from MRP\'s WMS sync.',
     statusKey: ['inv-wms-sync-status'],
     status: settingsApi.wmsSyncStatus,
     run: async () => {
@@ -58,25 +56,16 @@ const SOURCES: Record<SyncSource, {
   },
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-xs font-medium text-fg-muted">{label}</dt>
-      <dd className="mt-0.5 text-sm text-fg">{children}</dd>
-    </div>
-  )
-}
-
 function CountsTable({ status, name }: { status: NcSyncStatus; name: string }) {
   const tables = Array.from(new Set([
     ...Object.keys(status.row_counts), ...Object.keys(status.filtered_counts),
   ])).sort()
   if (tables.length === 0) return null
   return (
-    <div className="overflow-x-auto">
-      <Table density="compact">
+    <TableScroll scroll="x" bare>
+      <Table fit density="compact">
         <THead>
-          <Tr className="text-left text-xs text-fg-muted">
+          <Tr>
             <Th className="pr-4">Mirror table</Th>
             <Th align="right" className="pr-4 ">Rows</Th>
             <Th align="right" title={`Rows ${name} returned that were dropped as unusable (duplicates, missing keys)`}>
@@ -99,7 +88,7 @@ function CountsTable({ status, name }: { status: NcSyncStatus; name: string }) {
           })}
         </TBody>
       </Table>
-    </div>
+    </TableScroll>
   )
 }
 
@@ -114,7 +103,7 @@ function diffOf(mirror: string | null, nc: string | null): string {
   return d == null ? '—' : formatNumber(d, 4)
 }
 
-const issueTh = 'px-3 py-2 font-medium'
+const issueTh = 'py-2 font-medium'
 
 const ISSUES_PAGE_SIZE = 50
 
@@ -150,10 +139,10 @@ function TieoutIssuesTable({ source }: { source: SyncSource }) {
       <p className="text-xs text-fg-muted">
         By check: {byCheck.map(([k, n]) => `${tieoutCheckLabel(k)} ${n}`).join(' · ')}
       </p>
-      <div className={cn('max-h-96 overflow-auto rounded-lg border border-line', q.isFetching && 'opacity-70')}>
-        <Table density="compact">
-          <THead className="sticky top-0">
-            <Tr className="text-left text-xs text-fg-muted">
+      <TableScroll bare maxHeight="max-h-96" className={cn('rounded-lg border border-line', q.isFetching && 'opacity-70')}>
+        <Table fit density="compact">
+          <THead>
+            <Tr>
               <SortTh label="Check" sortKey="check" sort={sort} onSort={onSort} className={issueTh} />
               <SortTh label="Measure" sortKey="measure" sort={sort} onSort={onSort} className={issueTh} />
               <SortTh label="Label" sortKey="label" sort={sort} onSort={onSort} className={issueTh} />
@@ -167,25 +156,30 @@ function TieoutIssuesTable({ source }: { source: SyncSource }) {
               <Tr key={`${i.check}|${i.measure}|${i.key}`}>
                 <Td className="text-xs" title={i.check}>{tieoutCheckLabel(i.check)}</Td>
                 <Td>{i.measure}</Td>
-                <Td title={i.key}>{i.label || i.key}</Td>
-                <Td align="right" className="tabular-nums">{formatNumber(i.mirror_value, 4)}</Td>
-                <Td align="right" className="tabular-nums">{formatNumber(i.nc_value, 4)}</Td>
-                <Td align="right" className="tabular-nums text-danger-fg">{diffOf(i.mirror_value, i.nc_value)}</Td>
+                <Td title={i.key}>
+                  <ClampText className="min-w-40"
+                    title={i.label && i.label !== i.key ? `${i.label} — ${i.key}` : i.key}>
+                    {i.label || i.key}
+                  </ClampText>
+                </Td>
+                <Td align="right" className="whitespace-nowrap tabular-nums">{formatNumber(i.mirror_value, 4)}</Td>
+                <Td align="right" className="whitespace-nowrap tabular-nums">{formatNumber(i.nc_value, 4)}</Td>
+                <Td align="right" className="whitespace-nowrap tabular-nums text-danger-fg">{diffOf(i.mirror_value, i.nc_value)}</Td>
               </Tr>
             ))}
           </TBody>
         </Table>
-      </div>
-      <Pager page={page} pageSize={ISSUES_PAGE_SIZE} total={data.total} busy={q.isFetching} onPage={setPage} />
+      </TableScroll>
+      <Pagination page={page} pageSize={ISSUES_PAGE_SIZE} total={data.total} busy={q.isFetching} onPageChange={setPage} className="" />
     </div>
   )
 }
 
-export function SyncStatusCard({ canAdmin, toasts, source = 'nc' }: {
+export function SyncStatusCard({ canAdmin, source = 'nc' }: {
   canAdmin: boolean
-  toasts: ReturnType<typeof useToasts>
   source?: SyncSource
 }) {
+  const msgs = useActionMessages()
   const cfg = SOURCES[source]
   const queryClient = useQueryClient()
   const [showIssues, setShowIssues] = useState(false)
@@ -201,17 +195,17 @@ export function SyncStatusCard({ canAdmin, toasts, source = 'nc' }: {
   const refresh = useMutation({
     mutationFn: cfg.run,
     onSuccess: (r) => {
-      if (r.tieout_ok) toasts.success(`${cfg.name} synced in ${formatDuration(r.duration_ms)} — tie-out OK.`)
-      else toasts.error(`${cfg.name} synced, but the tie-out found ${r.issues} issue${r.issues === 1 ? '' : 's'}.`)
+      if (r.tieout_ok) msgs.success(`${cfg.name} synced in ${formatDuration(r.duration_ms)} — tie-out OK.`)
+      else msgs.error(`${cfg.name} synced, but the tie-out found ${r.issues} issue${r.issues === 1 ? '' : 's'}.`)
     },
     onError: (err) => {
       if (err instanceof ApiError && err.status === 409) {
         // NC and WMS syncs share one lock: either one running blocks both.
-        toasts.error(err.message || 'A sync is already running — wait for it to finish.')
+        msgs.error(err.message || 'A sync is already running — wait for it to finish.')
       } else if (err instanceof ApiError && err.status === 503) {
-        toasts.error(`The ${cfg.name} connection is not configured on this server.`)
+        msgs.error(`The ${cfg.name} connection is not configured on this server.`)
       } else {
-        toasts.error(err instanceof Error ? err.message : `${cfg.name} sync failed.`)
+        msgs.error(err instanceof Error ? err.message : `${cfg.name} sync failed.`)
       }
     },
     onSettled: async () => {
@@ -231,27 +225,24 @@ export function SyncStatusCard({ canAdmin, toasts, source = 'nc' }: {
 
   return (
     <Card>
-      <CardHeader className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <CardTitle>{cfg.title}</CardTitle>
-          {cfg.description && <p className="mt-0.5 max-w-2xl text-xs text-fg-secondary">{cfg.description}</p>}
-          <p className="mt-0.5 text-xs text-fg-muted">Times are shown on plant time ({displayTimeZone()}).</p>
-        </div>
-        {canAdmin && (
-          <Button
-            variant="secondary" size="sm"
-            onClick={() => refresh.mutate()}
-            disabled={busy || (s != null && !s.configured)}
-            title={s && !s.configured ? `The ${cfg.name} connection is not configured on this server` : cfg.refreshTitle}
-          >
-            {busy
-              ? <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />
-              : <RefreshCw aria-hidden className="h-3.5 w-3.5" />}
-            {busy ? 'Syncing…' : 'Refresh'}
-          </Button>
-        )}
+      <CardHeader actions={canAdmin && (
+        <Button
+          variant="secondary" size="sm"
+          onClick={() => refresh.mutate()}
+          disabled={busy || (s != null && !s.configured)}
+          title={s && !s.configured ? `The ${cfg.name} connection is not configured on this server` : cfg.refreshTitle}
+          loading={busy}
+          icon={<RefreshCw aria-hidden className="h-3.5 w-3.5" />}
+        >
+          {busy ? 'Syncing…' : 'Refresh'}
+        </Button>
+      )}>
+        <CardTitle>{cfg.title}</CardTitle>
+        {cfg.description && <p className="mt-0.5 max-w-2xl text-xs text-fg-secondary">{cfg.description}</p>}
+        <p className="mt-0.5 text-xs text-fg-muted">Times are shown on plant time ({displayTimeZone()}).</p>
       </CardHeader>
       <CardContent className="space-y-5">
+        <ActionMessages {...msgs.props} />
         {statusQuery.isLoading && <p className="text-sm text-fg-muted">Loading…</p>}
         {statusQuery.isError && (
           <p className="text-sm text-danger-fg">Could not load sync status: {(statusQuery.error as Error).message}</p>
@@ -264,37 +255,52 @@ export function SyncStatusCard({ canAdmin, toasts, source = 'nc' }: {
                 The {cfg.name} connection is not configured on this server, so {source === 'wms' ? 'the history' : 'the mirrors'} cannot be refreshed.
               </div>
             )}
-            <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Field label="Last successful sync">
-                {s.last_success_at ? (
+            <DescriptionList columns={2} className="gap-4 lg:grid-cols-4" items={[
+              {
+                label: 'Last successful sync',
+                value: (
                   <>
-                    <span className="font-medium">{age}</span>
-                    <span className="block text-xs text-fg-muted">{formatDateTimeToronto(s.last_success_at)}</span>
+                    {s.last_success_at ? (
+                      <>
+                        <span className="font-medium">{age}</span>
+                        <span className="block text-xs text-fg-muted">{formatDateTimeToronto(s.last_success_at)}</span>
+                      </>
+                    ) : 'Never'}
                   </>
-                ) : 'Never'}
-              </Field>
-              <Field label="Last attempt">
-                {s.running ? (
-                  <Badge variant="info">Running</Badge>
-                ) : s.status === 'success' ? (
-                  <Badge variant="success">Success</Badge>
-                ) : s.status === 'failed' ? (
-                  <Badge variant="danger">Failed</Badge>
-                ) : (
-                  <Badge>None yet</Badge>
-                )}
-                {s.last_synced_at && s.last_synced_at !== s.last_success_at && (
-                  <span className="block text-xs text-fg-muted">{formatDateTimeToronto(s.last_synced_at)}</span>
-                )}
-              </Field>
-              <Field label="Duration">{formatDuration(s.duration_ms)}</Field>
-              <Field label="Automatic sync">
-                {s.interval_minutes > 0 ? `Every ${s.interval_minutes} min` : 'Off'}
-                {s.next_due_at && (
-                  <span className="block text-xs text-fg-muted">Next due {formatDateTimeToronto(s.next_due_at)}</span>
-                )}
-              </Field>
-            </dl>
+                ),
+              },
+              {
+                label: 'Last attempt',
+                value: (
+                  <>
+                    {s.running ? (
+                      <Badge variant="info">Running</Badge>
+                    ) : s.status === 'success' ? (
+                      <Badge variant="success">Success</Badge>
+                    ) : s.status === 'failed' ? (
+                      <Badge variant="danger">Failed</Badge>
+                    ) : (
+                      <Badge>None yet</Badge>
+                    )}
+                    {s.last_synced_at && s.last_synced_at !== s.last_success_at && (
+                      <span className="block text-xs text-fg-muted">{formatDateTimeToronto(s.last_synced_at)}</span>
+                    )}
+                  </>
+                ),
+              },
+              { label: 'Duration', value: formatDuration(s.duration_ms) },
+              {
+                label: 'Automatic sync',
+                value: (
+                  <>
+                    {s.interval_minutes > 0 ? `Every ${s.interval_minutes} min` : 'Off'}
+                    {s.next_due_at && (
+                      <span className="block text-xs text-fg-muted">Next due {formatDateTimeToronto(s.next_due_at)}</span>
+                    )}
+                  </>
+                ),
+              },
+            ]} />
 
             {s.status === 'failed' && s.last_error && (
               <div className="rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">

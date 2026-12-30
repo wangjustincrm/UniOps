@@ -11,10 +11,10 @@
 // would clip or cover an in-flow dropdown (repo rule: overlays use a portal).
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronDown, Loader2, X } from 'lucide-react'
+import { ChevronDown, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-import { Input, Button } from '@uniops/shell'
+import { Input, Button, Spinner } from '@uniops/shell'
 export interface ComboboxProps<T> {
   /** The input's text (controlled). */
   inputValue: string
@@ -233,7 +233,7 @@ export function Combobox<T>({
         className={cn('pr-12', inputClassName)}
       />
       <span className="pointer-events-none absolute inset-y-0 right-1.5 flex items-center gap-0.5 text-fg-muted">
-        {loading && open && <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />}
+        {loading && open && <Spinner className="h-3.5 w-3.5" />}
         {onClear && inputValue && !disabled && (
           <Button variant="subtle" size="icon-xs" type="button" aria-label="Clear" tabIndex={-1}
             onMouseDown={(e) => e.preventDefault()}

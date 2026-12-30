@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertCircle, Check, CheckCircle2, Loader2 } from 'lucide-react'
+import { AlertCircle, Check } from 'lucide-react'
 import { epmsApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
-import { Checkbox, Select, TBody, THead, Table, Td, Th, Tr, Button } from '@uniops/shell'
+import { ActionMessage, Checkbox, Select, TBody, THead, Table, Td, Th, Tr, Button, ClampText, TableScroll } from '@uniops/shell'
 // Per-task-type email policy — epms-api GET/PUT /config/task-notifications.
 // The list of task types comes from the server (derived from the task
 // registries, OA claim types and the tasks table), so a new task type shows up
@@ -87,8 +87,8 @@ export function TaskNotificationPolicies() {
       {groups.map(([module, rows]) => (
         <div key={module} className="mt-5">
           <h4 className="mb-2 text-xs font-semibold text-fg-muted">{module}</h4>
-          <div className="overflow-hidden rounded-lg border border-line">
-            <Table density="compact">
+          <TableScroll scroll="x" bare className="rounded-lg border border-line">
+            <Table fit density="compact">
               <THead>
                 <Tr>
                   <Th>Task</Th>
@@ -103,11 +103,11 @@ export function TaskNotificationPolicies() {
                   return (
                     <Tr key={p.task_type} className={cn('border-t border-line-subtle', changed && 'bg-warning-soft/60')}>
                       <Td>
-                        <div className="text-fg">{p.label}</div>
+                        <ClampText className="text-fg">{p.label}</ClampText>
                         <div className="font-mono text-2xs text-fg-muted">{p.task_type}</div>
                       </Td>
                       {p.note ? (
-                        <Td colSpan={2} className="text-xs text-fg-muted">{p.note}</Td>
+                        <Td colSpan={2} className="text-xs text-fg-muted"><ClampText>{p.note}</ClampText></Td>
                       ) : (
                         <>
                           <Td>
@@ -136,7 +136,7 @@ export function TaskNotificationPolicies() {
                 })}
               </TBody>
             </Table>
-          </div>
+          </TableScroll>
         </div>
       ))}
 
@@ -147,8 +147,8 @@ export function TaskNotificationPolicies() {
             onClick={() => save.mutate()}
             disabled={!dirty || save.isPending}
            
+            loading={save.isPending} icon={<Check className="h-4 w-4" />}
           >
-            {save.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
             {save.isPending ? 'Saving…' : 'Save Task Notifications'}
           </Button>
           {dirty && !save.isPending && (
@@ -157,10 +157,9 @@ export function TaskNotificationPolicies() {
             </Button>
           )}
           {toast && (
-            <div className={cn('flex items-center gap-2 rounded-lg px-3 py-2 text-sm', toast.ok ? 'bg-success-soft text-success-fg' : 'bg-danger-soft text-danger-fg')}>
-              {toast.ok ? <CheckCircle2 className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
+            <ActionMessage tone={toast.ok ? 'success' : 'error'} onDismiss={() => setToast(null)}>
               {toast.msg}
-            </div>
+            </ActionMessage>
           )}
         </div>
       )}

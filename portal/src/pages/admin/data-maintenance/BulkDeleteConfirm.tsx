@@ -29,11 +29,10 @@ export function BulkDeleteConfirm({ schema, ids, onClose, onDone }: Props) {
   }
 
   return (
-    // Closes only by Cancel / Close (no Escape, no backdrop), as before.
+    // Closes by Cancel / Close or Escape; not by the backdrop.
     <Modal
       open
       onClose={onClose}
-      closeOnEscape={false}
       icon={<AlertTriangle className="h-4 w-4 text-danger-fg" />}
       title={`Delete ${ids.length} ${schema.label} record${ids.length === 1 ? '' : 's'}`}
       description="Each record is cascade-deleted across the shared database (downstream documents, tasks and approval events included). This cannot be undone."

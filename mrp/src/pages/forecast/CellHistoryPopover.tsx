@@ -9,17 +9,13 @@
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Loader2, X as XIcon } from 'lucide-react'
-import { ApiError } from '@/lib/api'
+import { X as XIcon } from 'lucide-react'
+import { isApiError } from '@/lib/api'
 // changed_at is a full timestamp; shown as its date only ("2026-JUL-14: 50 -> 60").
 import { formatDate } from '@/lib/utils'
 import { seriesApi } from './seriesApi'
 
-import { Button } from '@uniops/shell'
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
-
+import { Button, Spinner, errorText } from '@uniops/shell'
 /** old_qty/new_qty are Decimal-as-string, possibly null (e.g. a brand new cell's "old" value). */
 function formatQty(raw: string | null): string {
   if (raw === null) return '—'
@@ -86,7 +82,7 @@ export function CellHistoryPopover({
           type="button"
           onClick={onClose}
           aria-label="Close history"
-          className="-m-2.5 min-h-[44px] min-w-[44px] shrink-0"
+          className="shrink-0"
         >
           <XIcon className="h-3.5 w-3.5" />
         </Button>
@@ -94,10 +90,10 @@ export function CellHistoryPopover({
       <div className="overflow-y-auto px-3 py-2">
         {query.isLoading ? (
           <div className="flex items-center gap-1.5 py-3 text-xs text-fg-muted">
-            <Loader2 className="h-3 w-3 animate-spin" /> Loading…
+            <Spinner className="h-3 w-3" /> Loading…
           </div>
         ) : query.isError ? (
-          <p role="alert" className="py-2 text-xs text-danger-fg">{errMsg(query.error, 'Could not load history.')}</p>
+          <p role="alert" className="py-2 text-xs text-danger-fg">{errorText(query.error, 'Could not load history.', isApiError)}</p>
         ) : items.length === 0 ? (
           <p className="py-2 text-xs text-fg-muted">No edits recorded for this cell yet.</p>
         ) : (

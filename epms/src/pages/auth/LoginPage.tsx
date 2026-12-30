@@ -88,7 +88,7 @@ export default function LoginPage() {
       footer={<>© {new Date().getFullYear()} {branding?.name ?? 'UniOps'}</>}
     >
       <AuthHeading title="Sign in" description={branding?.tagline || 'Use your company email and password'} />
-      <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex flex-col gap-5">
+      <form data-enter-submits onSubmit={handleSubmit(onSubmit)} noValidate className="flex flex-col gap-5">
         <FormField label="Email" required htmlFor="email" error={errors.email?.message}>
           <Input
             id="email"

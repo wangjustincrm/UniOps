@@ -7,15 +7,15 @@
 import { Fragment, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Loader2, Scale } from 'lucide-react'
+import { ChevronDown, ChevronRight, Scale } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
-import { cn, currentMonthISO } from '@/lib/utils'
+import { cn, currentMonthISO, formatAmount } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { AccountVouchersModal } from './AccountVouchersModal'
 import { JvDetailModal } from './JvDetailModal'
 
-import { Checkbox, Input, TBody, TFoot, THead, Table, Td, Th, Tr, Button, Modal as ShellModal, Badge } from '@uniops/shell'
+import { Checkbox, Input, TBody, TFoot, THead, Table, Td, Th, Tr, Button, Modal as ShellModal, Badge, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 
 interface AbRow {
   account_code: string; account_name: string; account_type: string | null
@@ -34,9 +34,10 @@ interface ExpandResp {
   rows: { keys: ExpandKey[]; opening: string; period_debit: string; period_credit: string; closing: string }[]
 }
 
+// Book (local) currency, CAD; shown as "CA$1,234.00" (ISS-0307).
 function money(v: string) {
   const n = Number(v)
-  return n ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'
+  return n ? formatAmount(n, 'CAD') : '—'
 }
 function thisMonth() { return currentMonthISO() }   // the plant's month, not UTC
 
@@ -91,7 +92,7 @@ export default function AccountBalancePage() {
         ? 'Opening / period movement / closing per account, including vouchers not yet posted (CAD)'
         : 'Opening / period movement / closing per account over posted journal vouchers (CAD)'}
     >
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-7xl">
         <div className="mb-4 flex items-center gap-2">
           <Input type="month" value={period}
                  onChange={(e) => { setPeriod(e.target.value); setExpanded({}) }}
@@ -110,10 +111,11 @@ export default function AccountBalancePage() {
         </div>
 
         {isFetching && !data ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+          <LoadingState className="py-10" />
         ) : data && (
-          <div className="overflow-hidden rounded-lg border border-line">
-            <Table density="compact">
+          // ISS-0322: scrolls sideways only on a narrow window; Vouchers stays pinned
+          <TableScroll scroll="x" bare className="rounded-lg border border-line">
+            <Table density="compact" fit>
               <THead>
                 <Tr>
                   <Th className="w-8" />
@@ -123,7 +125,7 @@ export default function AccountBalancePage() {
                   <Th align="right" className="w-28 ">Period Dr</Th>
                   <Th align="right" className="w-28 ">Period Cr</Th>
                   <Th align="right" className="w-28 ">Closing</Th>
-                  <Th className="w-24" />
+                  <Th pin="end" className="w-24" />
                 </Tr>
               </THead>
               <TBody>
@@ -133,7 +135,7 @@ export default function AccountBalancePage() {
                 )}
                 {data.rows.map((r, i) => (
                   <Fragment key={r.account_code}>
-                    <Tr className={cn('border-t border-line-subtle hover:bg-primary-50/40', i % 2 && 'bg-surface-subtle/40')}>
+                    <Tr className={cn('group border-t border-line-subtle hover:bg-primary-50/40', i % 2 && 'bg-surface-subtle/40')}>
                       <Td>
                         <Button variant="subtle" size="xs" onClick={() => toggle(r.account_code)}
                                
@@ -141,15 +143,15 @@ export default function AccountBalancePage() {
                           {expanded[r.account_code] ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                         </Button>
                       </Td>
-                      <Td className={cn('px-3 py-2 font-mono text-xs', !r.is_postable && 'font-semibold')}>{r.account_code}</Td>
+                      <Td className={cn('px-3 py-2 whitespace-nowrap font-mono text-xs', !r.is_postable && 'font-semibold')}>{r.account_code}</Td>
                       <Td className={cn('px-3 py-2', !r.is_postable && 'font-semibold')}
-                          style={{ paddingLeft: `${12 + r.level * 18}px` }}>{r.account_name}</Td>
+                          style={{ paddingLeft: `${12 + r.level * 18}px` }}><ClampText className="min-w-40">{r.account_name}</ClampText></Td>
                       <Td align="right" className="font-mono text-fg-muted">{money(r.opening)}</Td>
                       <Td align="right" className="font-mono">{money(r.period_debit)}</Td>
                       <Td align="right" className="font-mono">{money(r.period_credit)}</Td>
                       <Td align="right" className="font-mono font-semibold">{money(r.closing)}</Td>
-                      <Td align="right">
-                        <Button variant="link" size="xs" 
+                      <Td align="right" pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle', 'group-hover:bg-primary-50')}>
+                        <Button variant="link" size="xs"
                                 onClick={() => setDrill({ accountCode: r.account_code, title: `Vouchers — ${r.account_code} ${r.account_name} · ${period}` })}>
                           Vouchers
                         </Button>
@@ -169,11 +171,11 @@ export default function AccountBalancePage() {
                   <Td align="right" className="font-mono">{money(data.totals.period_debit)}</Td>
                   <Td align="right" className="font-mono">{money(data.totals.period_credit)}</Td>
                   <Td align="right" className="font-mono">{money(data.totals.closing)}</Td>
-                  <Td />
+                  <Td pin="end" className="bg-surface-subtle" />
                 </Tr>
               </TFoot>
             </Table>
-          </div>
+          </TableScroll>
         )}
       </div>
 
@@ -214,9 +216,16 @@ function DimPickerModal({ accountCode, onClose, onApply }: {
   const chosenSupported = chosen.filter((c) => options.some((o) => o.dim_code === c && o.supported))
 
   return (
-    <ShellModal open onClose={onClose} title={<>Expand {accountCode} by…</>} closeOnBackdrop closeOnEscape={false} size="full" className="max-w-sm">
+    <ShellModal open onClose={onClose} title={<>Expand {accountCode} by…</>} closeOnEscape={false} size="full" className="max-w-sm"
+      footer={<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" onClick={() => onApply(chosenSupported)}
+                disabled={chosenSupported.length === 0}>
+          Expand
+        </Button>
+      </>}>
       {isLoading ? (
-        <div className="py-6 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+        <LoadingState className="py-6" />
       ) : (
         <div className="space-y-2">
           {options.map((o) => (
@@ -232,13 +241,6 @@ function DimPickerModal({ accountCode, onClose, onApply }: {
           ))}
         </div>
       )}
-      <div className="mt-4 flex justify-end gap-2 border-t border-line-subtle pt-3">
-        <Button variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-        <Button size="md" onClick={() => onApply(chosenSupported)}
-                disabled={chosenSupported.length === 0} >
-          Expand
-        </Button>
-      </div>
     </ShellModal>
   )
 }
@@ -257,7 +259,7 @@ function DimExpansion({ accountCode, accountName, period, dims, includeUnposted,
   if (isLoading) {
     return (
       <Tr className="bg-surface-subtle/60">
-        <Td align="center" colSpan={8}><Loader2 className="mx-auto h-4 w-4 animate-spin text-fg-muted" /></Td>
+        <Td align="center" colSpan={8}><LoadingState className="py-0" /></Td>
       </Tr>
     )
   }
@@ -279,15 +281,15 @@ function DimExpansion({ accountCode, accountName, period, dims, includeUnposted,
         return (
           <Tr key={ri} className="bg-surface-subtle/60 text-xs">
             <Td />
-            <Td colSpan={2} className="pl-8 text-fg-secondary">{label}</Td>
+            <Td colSpan={2} className="pl-8 text-fg-secondary"><ClampText>{label}</ClampText></Td>
             <Td align="right" className="font-mono">{money(row.opening)}</Td>
             <Td align="right" className="font-mono">{money(row.period_debit)}</Td>
             <Td align="right" className="font-mono">{money(row.period_credit)}</Td>
             <Td align="right" className="font-mono">
               {Number(row.closing) === 0 ? <span className="text-fg-muted">Balanced</span> : money(row.closing)}
             </Td>
-            <Td align="right">
-              <Button variant="link" size="xs" 
+            <Td align="right" pin="end" className="bg-surface-subtle">
+              <Button variant="link" size="xs"
                       onClick={() => onDrill({
                         accountCode, dimsValues: dv,
                         title: `Vouchers — ${accountCode} ${accountName} · ${label} · ${period}`,

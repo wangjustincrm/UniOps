@@ -7,22 +7,19 @@
 // treats as a nice-to-have freshness indicator, not the page's core value.
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { RefreshCw, Loader2, ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react'
-import { Button, Card } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { RefreshCw, ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react'
+import { Button, Card, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { ApiError, isApiError } from '@/lib/api'
 import { cn, formatDateTime } from '@/lib/utils'
 import { bomApi, NC_NOT_CONFIGURED_DETAIL, type BomSyncStats } from './bomApi'
-import type { useToasts } from '@/hooks/useToasts'
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
 
 function hoursAgo(iso: string): number {
   return (Date.now() - new Date(iso).getTime()) / 3_600_000
 }
 
-export function SyncSection({ canSync, toasts }: { canSync: boolean; toasts: ReturnType<typeof useToasts> }) {
+export function SyncSection({ canSync }: { canSync: boolean }) {
+  // The sync result shows under the Sync button and stays until closed (UI-MSG-001).
+  const msgs = useActionMessages()
   const queryClient = useQueryClient()
   const [syncing, setSyncing] = useState(false)
   const [result, setResult] = useState<BomSyncStats | null>(null)
@@ -48,21 +45,21 @@ export function SyncSection({ canSync, toasts }: { canSync: boolean; toasts: Ret
       const stats = await bomApi.sync()
       setResult(stats)
       setDetailOpen(true)
-      // warnings/skipped are surfaced in the toast headline itself, not just
+      // warnings/skipped are surfaced in the result message itself, not just
       // buried in the expandable panel — "must be visible" per the brief.
       const parts = [`${stats.boms} BOMs, ${stats.lines} lines, ${stats.substitutes} substitutes synced`]
       if (stats.warnings > 0) parts.push(`${stats.warnings} warning(s)`)
       if (stats.skipped > 0) parts.push(`${stats.skipped} skipped`)
-      toasts.success(parts.join(' — ') + '.')
+      msgs.success(parts.join(' — ') + '.')
       await queryClient.invalidateQueries({ queryKey: ['bom-sync-state'] })
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
-        toasts.error('Another sync is already running — try again shortly.')
+        msgs.error('Another sync is already running — try again shortly.')
       } else if (err instanceof ApiError && err.status === 503) {
-        toasts.error('NC connection is not configured — cannot sync.')
+        msgs.error('NC connection is not configured — cannot sync.')
         await queryClient.invalidateQueries({ queryKey: ['bom-sync-state'] })
       } else {
-        toasts.error(errMsg(err, 'Sync failed — please retry.'))
+        msgs.error(errorText(err, 'Sync failed — please retry.', isApiError))
       }
     } finally {
       setSyncing(false)
@@ -90,12 +87,15 @@ export function SyncSection({ canSync, toasts }: { canSync: boolean; toasts: Ret
             onClick={handleSync}
             disabled={syncing || ncLikelyNotConfigured}
             title={ncLikelyNotConfigured ? 'NC connection not configured — the last sync attempt failed for this reason.' : undefined}
+            loading={syncing}
+            icon={<RefreshCw className="h-3.5 w-3.5" />}
           >
-            {syncing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
             {syncing ? 'Syncing from NC…' : 'Sync from NC'}
           </Button>
         )}
       </div>
+
+      <ActionMessages {...msgs.props} className="w-full max-w-sm" />
 
       {canSync && ncLikelyNotConfigured && !syncing && (
         <p className="text-xs text-warning-fg">NC connection not configured.</p>

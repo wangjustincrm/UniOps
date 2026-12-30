@@ -50,13 +50,13 @@ export const oaRoutes: RouteDef[] = [
   // they are simply not reachable.
 
   { path: '/expenses', element: <ExpenseListPage />, tab: { title: 'Expense Claims', icon: 'Receipt', keyStrategy: 'static' } },
-  { path: '/expenses/new/exp', element: <ExpenseCreatePage />, tab: { title: 'New Expense', icon: 'Plus', keyStrategy: 'static' } },
-  { path: '/expenses/new/mil', element: <MilCreatePage />, tab: { title: 'New Mileage', icon: 'Plus', keyStrategy: 'static' } },
-  { path: '/expenses/new/trv', element: <TrvCreatePage />, tab: { title: 'New Travel', icon: 'Plus', keyStrategy: 'static' } },
-  { path: '/expenses/new/cfm/:formCode', element: <CfmCreatePage />, tab: { title: (p) => `New ${p.formCode}`, icon: 'Plus', keyStrategy: 'param', paramName: 'formCode' } },
+  { path: '/expenses/new/exp', element: <ExpenseCreatePage />, tab: { title: 'New Expense', icon: 'Plus', keyStrategy: 'static', guardUnsaved: true } },
+  { path: '/expenses/new/mil', element: <MilCreatePage />, tab: { title: 'New Mileage', icon: 'Plus', keyStrategy: 'static', guardUnsaved: true } },
+  { path: '/expenses/new/trv', element: <TrvCreatePage />, tab: { title: 'New Travel', icon: 'Plus', keyStrategy: 'static', guardUnsaved: true } },
+  { path: '/expenses/new/cfm/:formCode', element: <CfmCreatePage />, tab: { title: (p) => `New ${p.formCode}`, icon: 'Plus', keyStrategy: 'param', paramName: 'formCode', guardUnsaved: true } },
   // MUST stay above /expenses/:id — react-router picks the more specific of
   // the two, but keeping them adjacent and ordered makes that obvious.
-  { path: '/expenses/:id/edit', element: <ExpenseEditPage />, tab: { title: (p) => `Edit ${short(p.id)}`, icon: 'Pencil', keyStrategy: 'param', paramName: 'id' } },
+  { path: '/expenses/:id/edit', element: <ExpenseEditPage />, tab: { title: (p) => `Edit ${short(p.id)}`, icon: 'Pencil', keyStrategy: 'param', paramName: 'id', guardUnsaved: true } },
   { path: '/expenses/:id', element: <ExpenseDetailPage />, tab: { title: (p) => `Expense ${short(p.id)}`, icon: 'Receipt', keyStrategy: 'param', paramName: 'id' } },
 
   // The Invoices pages went with the Direct PA (see _retired/README.md). OA's
@@ -70,6 +70,6 @@ export const oaRoutes: RouteDef[] = [
   { path: '/admin/custom-forms', element: <RequireAdmin><CfmAdminPage /></RequireAdmin>, tab: { title: 'Custom Forms', icon: 'FileText', keyStrategy: 'static' } },
 
   { path: '/travel', element: <TravelApplicationsListPage />, tab: { title: 'Travel Applications', icon: 'Plane', keyStrategy: 'static' } },
-  { path: '/travel/new', element: <TraCreatePage />, tab: { title: 'New Travel Application', icon: 'Plus', keyStrategy: 'static' } },
+  { path: '/travel/new', element: <TraCreatePage />, tab: { title: 'New Travel Application', icon: 'Plus', keyStrategy: 'static', guardUnsaved: true } },
   { path: '/travel/:id', element: <ExpenseDetailPage />, tab: { title: (p) => `Travel ${short(p.id)}`, icon: 'Plane', keyStrategy: 'param', paramName: 'id' } },
 ]

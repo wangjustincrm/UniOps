@@ -34,6 +34,8 @@ export type DocumentStatus =
   | 'matched'
   | 'paid'
   | 'closed'
+  // A PA's paid status (PaStatus), when a PA is shown with StatusBadge.
+  | 'processed'
   | 'nc_milk'
   // NC order still working through the ERP's approval chain: mirrored so its
   // PO PDF can be printed for off-line signature, read-only everywhere else.
@@ -109,6 +111,8 @@ export interface TaskItem {
   dueDate?: string
   daysWaiting?: number
   amount?: number
+  // The document's currency (ISS-0315); missing = CAD.
+  currency?: string | null
   vendor?: string
   href: string
 }
@@ -169,11 +173,13 @@ export interface ApprovalStep {
   status: 'completed' | 'current' | 'pending' | 'skipped' | 'returned' | 'rejected'
   completedAt?: string
   channel?: 'Web' | 'Email' | 'Teams'
-  action?: 'Approved' | 'Returned' | 'Rejected' | 'Created' | 'Issued'
+  action?: 'Approved' | 'Returned' | 'Rejected' | 'Created' | 'Issued' | 'Signed'
   comment?: string
   /** System text under the step: why it was skipped, or what a return waits on. */
   note?: string
   daysWaiting?: number
+  /** Earlier returns at this step that were resubmitted since (REJ-003). */
+  earlierReturns?: { actorName?: string; at: string; comment?: string }[]
 }
 
 export interface CurrentStep {

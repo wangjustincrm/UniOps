@@ -7,7 +7,7 @@
 // only produces a point-in-time copy. Portal modal, same shape as
 // NewVersionModal.tsx.
 import { useState } from 'react'
-import { Loader2, Sparkles } from 'lucide-react'
+import { Sparkles } from 'lucide-react'
 import { Button, Input, FormField, Modal } from '@uniops/shell'
 import { currentMonthISO } from '@/lib/utils'
 
@@ -59,6 +59,12 @@ export function GenerateOutlookModal({
       size="full"
       className="max-w-md"
       bodyClassName="p-0"
+      footer={<>
+        <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={busy}>Cancel</Button>
+        <Button type="button" size="sm" onClick={submit} loading={busy} disabled={busy || !monthValid || !horizonValid}>
+          Generate
+        </Button>
+      </>}
     >
         <div className="px-5 py-4 space-y-4">
           <p className="text-sm text-fg-secondary">
@@ -100,14 +106,6 @@ export function GenerateOutlookModal({
               {error}
             </p>
           )}
-        </div>
-
-        <div className="flex justify-end gap-2 px-5 py-4 border-t border-line">
-          <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button type="button" size="sm" onClick={submit} disabled={busy || !monthValid || !horizonValid}>
-            {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            Generate
-          </Button>
         </div>
     </Modal>
   )

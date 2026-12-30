@@ -1,5 +1,6 @@
 /**
- * WeekStrip — 7 small day columns with busy-density from week_bookings.
+ * WeekStrip — today and the next 6 days (the days week_bookings covers) as
+ * small columns with busy-density (BK-SRCH-06).
  * Clicking a column selects that day (lifted to parent).
  */
 import type { BookingSlimOut } from '@/lib/types'
@@ -10,20 +11,9 @@ interface Props {
   weekBookings: BookingSlimOut[]
   selectedDay: string        // YYYY-MM-DD
   onSelectDay: (day: string) => void
-  /** Start of week — defaults to current Monday */
-  weekStart?: string         // YYYY-MM-DD
 }
 
-const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-
-/** Get Monday of the ISO week containing `day`. */
-function getMondayOf(day: string): Date {
-  const d = new Date(`${day}T00:00:00`)
-  const dow = d.getDay() // 0=Sun
-  const diff = (dow === 0 ? -6 : 1 - dow) // shift to Monday
-  d.setDate(d.getDate() + diff)
-  return d
-}
+const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] // by getDay()
 
 function addDays(base: Date, n: number): Date {
   const d = new Date(base)
@@ -43,15 +33,15 @@ function countOnDay(bookings: BookingSlimOut[], day: string): number {
   return bookings.filter((b) => isoDateInZone(new Date(b.starts_at)) === day).length
 }
 
-export function WeekStrip({ weekBookings, selectedDay, onSelectDay, weekStart }: Props) {
-  const monday = weekStart ? new Date(`${weekStart}T00:00:00`) : getMondayOf(selectedDay)
+export function WeekStrip({ weekBookings, selectedDay, onSelectDay }: Props) {
   const today = todayISO()
+  const first = new Date(`${today}T00:00:00`)
 
   const days = Array.from({ length: 7 }, (_, i) => {
-    const date   = addDays(monday, i)
+    const date   = addDays(first, i)
     const ymd    = toYMD(date)
     const count  = countOnDay(weekBookings, ymd)
-    const label  = DAY_LABELS[i]
+    const label  = DAY_LABELS[date.getDay()]
     const dayNum = date.getDate()
     return { ymd, count, label, dayNum }
   })
@@ -88,7 +78,9 @@ export function WeekStrip({ weekBookings, selectedDay, onSelectDay, weekStart }:
                 <div
                   className={cn(
                     'h-full rounded-full transition-all',
-                    isSelected ? 'bg-primary-700' : 'bg-primary-700/50',
+                    // Filled accent like the primary button (ISS-0302); the other
+                    // days' bars are the same colour at half strength.
+                    isSelected ? 'bg-accent-fill' : 'bg-accent-fill/50',
                   )}
                   style={{ width: `${Math.max(density * 100, 20)}%` }}
                 />

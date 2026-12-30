@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react'
 import {
   Search, Plus, Pencil, Trash2, X, Check,
-  Upload, Download, Filter, AlertCircle, Package, ImagePlus,
+  Upload, Download, Filter, Package, ImagePlus,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -12,15 +12,16 @@ import {
   useExportParts, useImportParts,
 } from '@/hooks/useParts'
 import type { ApiPart, CreatePartBody, UpdatePartBody } from '@/services/parts'
+import { importSummary, type ImportSummary } from '@/lib/partsImport'
 import { useUomCodes } from '@/hooks/useUoms'
 import { useAuthStore } from '@/stores/auth.store'
 import { useRolePermissions } from '@/hooks/useConfig'
-import { FileInput, Radio, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Badge } from '@uniops/shell'
+import { ActionMessage, Alert, errorText, FileInput, Radio, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Badge, ClampText, Pagination } from '@uniops/shell'
 
 type PartSortKey =
   | 'code' | 'category' | 'name' | 'supplier' | 'supplier_part_no'
   | 'unit_price' | 'unit' | 'status'
-const PART_TH = 'px-4 py-3 text-left text-xs font-semibold text-fg-muted whitespace-nowrap'
+const PART_TH = 'py-3 text-left text-xs font-semibold text-fg-muted whitespace-nowrap'
 
 // ─── Part form ────────────────────────────────────────────────────────────────
 
@@ -166,9 +167,14 @@ interface PartFormProps {
   onCancel: () => void
   title: string
   errors: Partial<Record<keyof PartFormData, string>>
+  /** Why the server refused the save; the form stays open with it (ISS-0385). */
+  saveError: string | null
+  saving: boolean
+  /** Edit form: Part Code is read-only, the server keeps the saved code (ISS-0412 ②, Cassie 15/12/2026). */
+  editing: boolean
 }
 
-function PartForm({ form, categories, onChanges, onSave, onCancel, title, errors }: PartFormProps) {
+function PartForm({ form, categories, onChanges, onSave, onCancel, title, errors, saveError, saving, editing }: PartFormProps) {
   const set = (k: keyof PartFormData, v: string | boolean | null) =>
     onChanges({ ...form, [k]: v })
 
@@ -181,7 +187,7 @@ function PartForm({ form, categories, onChanges, onSave, onCancel, title, errors
     <div className="rounded-xl border border-primary-200 bg-primary-50/60 p-5 mb-4">
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-sm font-semibold text-fg">{title}</h3>
-        <Button size="icon-xs" variant="subtle" onClick={onCancel} aria-label="Close">
+        <Button type="button" size="icon-xs" variant="subtle" onClick={onCancel} aria-label="Close">
           <X className="h-4 w-4" />
         </Button>
       </div>
@@ -202,7 +208,8 @@ function PartForm({ form, categories, onChanges, onSave, onCancel, title, errors
             <label className="text-xs font-medium text-fg-secondary">
               Part Code <span className="text-danger-fg">*</span>
             </label>
-            <Input error={!!errors.code} value={form.code}
+            <Input error={!!errors.code} value={form.code} disabled={editing}
+              title={editing ? 'The Part Code cannot be changed after the part is created.' : undefined}
               onChange={(e) => set('code', e.target.value)} placeholder="PART-0001" />
             {errors.code && <p className="text-xs text-danger-fg">{errors.code}</p>}
           </div>
@@ -253,10 +260,12 @@ function PartForm({ form, categories, onChanges, onSave, onCancel, title, errors
 
           {/* Supplier Part No */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-fg-secondary">Supplier Part No.</label>
-            <Input value={form.supplierPartNo}
+            {/* Required (PRD 3.5); was unmarked and refused by the server (ISS-0385). */}
+            <label className="text-xs font-medium text-fg-secondary">Supplier Part No. <span className="text-danger-fg">*</span></label>
+            <Input error={!!errors.supplierPartNo} value={form.supplierPartNo}
               onChange={(e) => set('supplierPartNo', e.target.value)}
               placeholder="6205-2RS/C3" />
+            {errors.supplierPartNo && <p className="text-xs text-danger-fg">{errors.supplierPartNo}</p>}
           </div>
 
           {/* Supplier Item ID */}
@@ -274,10 +283,10 @@ function PartForm({ form, categories, onChanges, onSave, onCancel, title, errors
               Unit Price (CAD) <span className="text-danger-fg">*</span>
             </label>
             <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-fg-muted">$</span>
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-fg-muted">CA$</span>
               <Input
                 type="number" min="0" step="0.01"
-                error={!!errors.unitPrice} className="pl-6"
+                error={!!errors.unitPrice} className="pl-10"
                 value={form.unitPrice}
                 onChange={(e) => set('unitPrice', e.target.value)}
                 placeholder="0.00"
@@ -312,9 +321,11 @@ function PartForm({ form, categories, onChanges, onSave, onCancel, title, errors
         </div>
       </div>
 
-      <div className="mt-4 flex justify-end gap-2 border-t border-primary-200 pt-4">
-        <Button variant="secondary" size="sm" onClick={onCancel}>Cancel</Button>
-        <Button size="sm" onClick={onSave}>
+      {saveError && <Alert tone="danger" className="mt-4">{saveError}</Alert>}
+
+      <div data-assistant-clear className="mt-4 flex justify-end gap-2 border-t border-primary-200 pt-4">
+        <Button type="button" variant="secondary" size="sm" onClick={onCancel}>Cancel</Button>
+        <Button type="button" size="sm" onClick={onSave} disabled={saving}>
           <Check className="h-3.5 w-3.5" />
           Save Part
         </Button>
@@ -346,10 +357,6 @@ export function PartThumbnail({ src, size = 36 }: { src?: string | null; size?: 
   )
 }
 
-// ─── CSV Import Toast ──────────────────────────────────────────────────────────
-
-interface ImportResult { imported: number; errors: number }
-
 // ─── Main page ────────────────────────────────────────────────────────────────
 
 export default function PartsListPage() {
@@ -359,6 +366,8 @@ export default function PartsListPage() {
 
   const [search, setSearch] = useState('')
   const [catFilter, setCatFilter] = useState('all')
+  // §3.5 "Filter by … active status"; All by default (ISS-0420).
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   // Paged by the API, so the API sorts (null = its default, by code).
@@ -368,7 +377,8 @@ export default function PartsListPage() {
   const [formData, setFormData] = useState<PartFormData>(BLANK_FORM(''))
   const [formErrors, setFormErrors] = useState<Partial<Record<keyof PartFormData, string>>>({})
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
-  const [importResult, setImportResult] = useState<ImportResult | null>(null)
+  const [importResult, setImportResult] = useState<ImportSummary | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [importError, setImportError] = useState<string | null>(null)
 
   const csvImportRef = useRef<HTMLInputElement>(null)
@@ -376,17 +386,19 @@ export default function PartsListPage() {
   // Reset to page 1 when filters change
   const setSearchAndReset = (v: string) => { setSearch(v); setPage(1) }
   const setCatAndReset = (v: string) => { setCatFilter(v); setPage(1) }
+  const setStatusAndReset = (v: 'all' | 'active' | 'inactive') => { setStatusFilter(v); setPage(1) }
 
   const { data: partsData } = useParts({
     search: search || undefined,
     category: catFilter === 'all' ? undefined : catFilter,
+    active_only: statusFilter === 'active' ? true : undefined,
+    inactive_only: statusFilter === 'inactive' ? true : undefined,
     ...sortParams(sort),
     page,
     page_size: pageSize,
   })
   const parts = partsData?.items ?? []
   const total = partsData?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / pageSize))
   const filtered = parts
 
   // Total count (unfiltered)
@@ -411,6 +423,7 @@ export default function PartsListPage() {
     if (!f.category.trim()) e.category = 'Required'
     if (!f.name.trim()) e.name = 'Required'
     if (!f.supplier.trim()) e.supplier = 'Required'
+    if (!f.supplierPartNo.trim()) e.supplierPartNo = 'Required'
     const price = parseFloat(f.unitPrice)
     if (isNaN(price) || price < 0) e.unitPrice = 'Must be a valid number ≥ 0'
     setFormErrors(e)
@@ -420,6 +433,7 @@ export default function PartsListPage() {
   const openAdd = () => {
     setFormData(BLANK_FORM(suggestedCode))
     setFormErrors({})
+    setSaveError(null)
     setMode('add')
     setDeleteConfirm(null)
   }
@@ -427,12 +441,21 @@ export default function PartsListPage() {
   const openEdit = (part: ApiPart) => {
     setFormData(partToForm(part))
     setFormErrors({})
+    setSaveError(null)
     setMode({ edit: part.id })
     setDeleteConfirm(null)
   }
 
+  // Closes only once the server saved it; a refusal such as a duplicate Part
+  // Code stays in the form with the input kept (ISS-0385).
+  const saveCallbacks = {
+    onSuccess: () => setMode('none'),
+    onError: (err: unknown) => setSaveError(errorText(err, 'The part could not be saved.')),
+  }
+
   const handleSave = () => {
     if (!validate(formData)) return
+    setSaveError(null)
     if (mode === 'add') {
       const body: CreatePartBody = {
         code: formData.code.trim(),
@@ -447,10 +470,9 @@ export default function PartsListPage() {
         is_active: formData.isActive,
         image_data_url: formData.imageDataUrl,
       }
-      createPart.mutate(body)
+      createPart.mutate(body, saveCallbacks)
     } else if (typeof mode === 'object' && 'edit' in mode) {
       const body: UpdatePartBody = {
-        code: formData.code.trim(),
         category: formData.category.trim(),
         name: formData.name.trim(),
         description: formData.description.trim() || undefined,
@@ -462,25 +484,24 @@ export default function PartsListPage() {
         is_active: formData.isActive,
         image_data_url: formData.imageDataUrl,
       }
-      updatePart.mutate({ id: mode.edit, body })
+      updatePart.mutate({ id: mode.edit, body }, saveCallbacks)
     }
-    setMode('none')
   }
 
   // ── CSV Import ─────────────────────────────────────────────────
   const handleCsvFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
+    // A new import replaces the previous message.
+    setImportError(null)
+    setImportResult(null)
     importParts.mutate(file, {
       onSuccess: (result) => {
-        setImportError(null)
-        setImportResult(result)
-        setTimeout(() => setImportResult(null), 5000)
+        setImportResult(importSummary(result))
       },
       onError: (err: unknown) => {
         const msg = err instanceof Error ? err.message : 'Import failed'
         setImportError(msg)
-        setTimeout(() => setImportError(null), 8000)
       },
     })
     e.target.value = ''
@@ -523,40 +544,26 @@ export default function PartsListPage() {
         </div>
       </div>
 
-      {/* Import error toast */}
+      {/* Import result: stays until closed (UI-MSG-001) */}
       {importError && (
-        <div className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm bg-danger-soft border border-danger-line text-danger-fg">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>Import failed: {importError}</span>
-          <Button aria-label="Dismiss" variant="subtle" size="icon-xs" onClick={() => setImportError(null)} className="ml-auto">
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
+        <ActionMessage tone="error" onDismiss={() => setImportError(null)}>Import failed: {importError}</ActionMessage>
       )}
-
-      {/* Import result toast */}
       {importResult && (
-        <div className={cn(
-          'flex items-center gap-3 rounded-xl px-4 py-3 text-sm',
-          importResult.errors > 0
-            ? 'bg-warning-soft border border-warning-line text-warning-fg'
-            : 'bg-success-soft border border-success-line text-success-fg'
-        )}>
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>
-            Imported <strong>{importResult.imported}</strong> parts successfully.
-            {importResult.errors > 0 && ` ${importResult.errors} rows skipped (missing required fields).`}
-          </span>
-          <Button aria-label="Dismiss" variant="subtle" size="icon-xs" onClick={() => setImportResult(null)} className="ml-auto">
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
+        <ActionMessage tone={importResult.tone} onDismiss={() => setImportResult(null)}>
+          {importResult.text}
+          {importResult.rows.length > 0 && (
+            <ul className="mt-1 list-disc pl-5">
+              {importResult.rows.map((r) => <li key={r}>{r}</li>)}
+            </ul>
+          )}
+        </ActionMessage>
       )}
 
       {/* CSV format hint */}
       <div className="rounded-lg bg-surface-subtle border border-line px-4 py-2.5 text-xs text-fg-muted">
         <span className="font-medium text-fg-secondary">CSV format: </span>
         code, category, name, description, supplier, supplierPartNo, supplierItemId, unitPrice, unit
+        <span className="ml-2 text-fg-muted">(the column names of Export CSV work too)</span>
         <span className="ml-2 text-fg-muted">(images managed via the form only)</span>
       </div>
 
@@ -577,6 +584,15 @@ export default function PartsListPage() {
             <option value="all">All Categories</option>
             {categories.map((c) => <option key={c} value={c}>{c}</option>)}
           </Select>
+          <Select
+            aria-label="Status"
+            value={statusFilter}
+            onChange={(e) => setStatusAndReset(e.target.value as 'all' | 'active' | 'inactive')}
+          >
+            <option value="all">All Statuses</option>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+          </Select>
         </div>
       </div>
 
@@ -589,16 +605,20 @@ export default function PartsListPage() {
           errors={formErrors}
           onChanges={setFormData}
           onSave={handleSave}
+          saveError={saveError}
+          saving={createPart.isPending || updatePart.isPending}
+          editing={mode !== 'add'}
           onCancel={() => setMode('none')}
         />
       )}
 
       {/* Table */}
       <div className="rounded-xl bg-surface shadow-sm overflow-hidden">
+        {/* ISS-0322: scrolls sideways only on a narrow window; the actions stay pinned */}
         <div className="overflow-x-auto">
-          <Table>
+          <Table fit>
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 <Th className="w-12" />
                 <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className={PART_TH} />
                 <SortTh label="Category" sortKey="category" sort={sort} onSort={onSort} className={PART_TH} />
@@ -608,7 +628,7 @@ export default function PartsListPage() {
                 <SortTh label="Unit Price" sortKey="unit_price" sort={sort} onSort={onSort} className={PART_TH} />
                 <SortTh label="UOM" sortKey="unit" sort={sort} onSort={onSort} className={PART_TH} />
                 <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className={PART_TH} />
-                <Th className={PART_TH} />
+                <Th pin="end" className={PART_TH} />
               </Tr>
             </THead>
             <TBody>
@@ -618,7 +638,7 @@ export default function PartsListPage() {
                     <Package className="h-8 w-8 text-fg-faint mx-auto mb-3" />
                     <p className="text-sm font-medium text-fg-muted">No parts found</p>
                     <p className="text-xs text-fg-muted mt-1">
-                      {search || catFilter !== 'all' ? 'Try adjusting your filters' : 'Add your first part to the catalog'}
+                      {search || catFilter !== 'all' || statusFilter !== 'all' ? 'Try adjusting your filters' : 'Add your first part to the catalog'}
                     </p>
                   </Td>
                 </Tr>
@@ -627,7 +647,7 @@ export default function PartsListPage() {
                 <Tr
                   key={part.id}
                   className={cn(
-                    'border-b border-line-subtle hover:bg-primary-50/40 transition-colors',
+                    'group border-b border-line-subtle hover:bg-primary-50/40 transition-colors',
                     i % 2 === 1 ? 'bg-surface-subtle/60' : 'bg-surface',
                     !part.is_active && 'opacity-60'
                   )}
@@ -642,13 +662,13 @@ export default function PartsListPage() {
                     </Badge>
                   </Td>
                   <Td className="text-fg-muted whitespace-nowrap">{part.category}</Td>
-                  <Td className="text-fg font-medium max-w-52">
-                    <p className="truncate">{part.name}</p>
+                  <Td className="text-fg font-medium">
+                    <ClampText className="min-w-40 max-w-56">{part.name}</ClampText>
                     {part.description && (
-                      <p className="text-xs text-fg-muted truncate">{part.description}</p>
+                      <p className="max-w-56 text-xs text-fg-muted truncate" title={part.description ?? undefined}>{part.description}</p>
                     )}
                   </Td>
-                  <Td className="text-fg-secondary whitespace-nowrap">{part.supplier}</Td>
+                  <Td className="text-fg-secondary"><ClampText className="min-w-28 max-w-48">{part.supplier}</ClampText></Td>
                   <Td className="font-mono text-xs text-fg-muted">{part.supplier_part_no || '—'}</Td>
                   <Td align="right" className="font-mono text-sm text-fg ">
                     {formatCAD(part.unit_price)}
@@ -660,7 +680,7 @@ export default function PartsListPage() {
                     </Badge>
                   </Td>
                   {canWrite && (
-                  <Td>
+                  <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle', 'group-hover:bg-primary-50')}>
                     <div className="flex items-center justify-end gap-1">
                       {deleteConfirm === part.id ? (
                         <>
@@ -697,42 +717,8 @@ export default function PartsListPage() {
             </TBody>
           </Table>
         </div>
-        {/* Pagination footer */}
-        <div className="flex items-center justify-between border-t border-line bg-surface-subtle px-4 py-2.5 text-xs text-fg-muted gap-4 flex-wrap">
-          <div className="flex items-center gap-2">
-            <span>Rows per page:</span>
-            <Select selectSize="sm"
-              value={pageSize}
-              onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1) }}
-             
-            >
-              {[10, 20, 50, 100].map((n) => <option key={n} value={n}>{n}</option>)}
-            </Select>
-            <span>
-              {total === 0 ? '0' : `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)}`} of {total}
-            </span>
-          </div>
-          <div className="flex items-center gap-1">
-            <Button variant="subtle" size="icon-xs" onClick={() => setPage(1)} disabled={page === 1}
-             >«</Button>
-            <Button variant="subtle" size="icon-xs" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}
-             >‹</Button>
-            {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-              const start = Math.max(1, Math.min(page - 2, totalPages - 4))
-              const p = start + i
-              return (
-                <Button key={p} size="icon-xs" variant={p === page ? 'primary' : 'subtle'} onClick={() => setPage(p)}
-                  aria-current={p === page ? 'page' : undefined} className="text-xs">
-                  {p}
-                </Button>
-              )
-            })}
-            <Button variant="subtle" size="icon-xs" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page === totalPages}
-             >›</Button>
-            <Button variant="subtle" size="icon-xs" onClick={() => setPage(totalPages)} disabled={page === totalPages}
-             >»</Button>
-          </div>
-        </div>
+        <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} onPageSizeChange={setPageSize}
+          className="border-t border-line bg-surface-subtle px-4 py-2.5" />
       </div>
     </div>
   )

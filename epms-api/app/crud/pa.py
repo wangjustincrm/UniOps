@@ -7,8 +7,10 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.plant_time import plant_now
+from app.core.display_dates import text_date
 from app.crud._list_order import blank_as_null, lower_text, sort_clauses
-from app.crud._numbering import next_number
+from uniops_numbering import next_number
+from app.models.document_counter import DocumentCounter
 from app.crud.current_step import status_step_sort_keys
 from app.models.agreement import PurchaseAgreement
 from app.models.approval import ApprovalEvent
@@ -28,6 +30,7 @@ from app.models.user import User
 from app.schemas.pa import PA_WORKFLOW, PaActionRequest, PaCreate, PaUpdate
 from app.schemas.pr import ApprovalEventResponse
 from app.services.pdf_pa import generate_pa_pdf
+from app.services.task_titles import task_title
 
 
 # ── Number generation ──────────────────────────────────────────────────────────
@@ -35,7 +38,7 @@ from app.services.pdf_pa import generate_pa_pdf
 async def _next_number(db: AsyncSession) -> str:
     today = plant_now().strftime("%Y%m%d")
     prefix = f"PA-{today}-"
-    return await next_number(db, PaymentApplication.pa_number, prefix, width=4)
+    return await next_number(db, PaymentApplication.pa_number, prefix, width=4, counter=DocumentCounter)
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -748,7 +751,8 @@ async def create_direct(db: AsyncSession, payload, user_id: uuid.UUID) -> Paymen
     for n, inv in enumerate(invs):
         db.add(PaLineItem(
             pa_id=pa.id, sort_order=n, qty=Decimal("1"), unit="invoice",
-            description=f"Invoice {inv.vendor_invoice_number} ({inv.invoice_date.isoformat()})"[:500],
+            # Screen date format, as the freight PA's lines (UI-DATE-002, ISS-0401).
+            description=f"Invoice {inv.vendor_invoice_number} ({text_date(inv.invoice_date)})"[:500],
             unit_price=inv.amount, line_total=inv.amount))
     await db.flush()
     await db.refresh(pa)
@@ -792,7 +796,7 @@ async def create_settlement_confirm_task(
         document_id=pa.id,
         document_number=pa.pa_number,
         assigned_role="finance_bp",
-        title=f"Confirm Settlement: {pa.pa_number} — {pa.title}",
+        title=task_title("Confirm Settlement", pa.pa_number, pa.title),
         description=(
             f"Prepayment reconciliation with a variance of {variance} "
             f"(overpaid — credit note expected). Confirm to settle; no payment will be made."
@@ -824,7 +828,7 @@ async def create_deposit_refund_confirm_task(
         document_id=pa.id,
         document_number=pa.pa_number,
         assigned_role="finance_bp",
-        title=f"Confirm Deposit Refund: {pa.pa_number} — {pa.title}",
+        title=task_title("Confirm Deposit Refund", pa.pa_number, pa.title),
         description=desc,
         amount=refund,
         vendor=pa.vendor_name,

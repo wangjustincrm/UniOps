@@ -20,15 +20,12 @@
 // autosave instead of refetching/remounting the grid).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertCircle, Check, Lightbulb, Link2, Loader2, Lock, Sparkles, Trash2, X } from 'lucide-react'
-import { Badge, Button } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { AlertCircle, Check, Lightbulb, Link2, Lock, Sparkles, Trash2, X } from 'lucide-react'
+import { Badge, Button, ConfirmDialog, Spinner, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { MatrixGrid, type GridRow as MatrixRow, type GridCol as MatrixCol } from '@/components/MatrixGrid'
-import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { cellKey, parseCellKey } from '@/components/matrixGrid/pasteLogic'
 import type { CellValueMap } from '@/components/matrixGrid/history'
-import { ToastStack } from '@/components/Toast'
-import { useToasts } from '@/hooks/useToasts'
 import { usePermissions } from '@/hooks/usePermissions'
 import { MaterialPicker } from '@/pages/consignment/MaterialPicker'
 import { materialsApi, type MaterialOption } from '@/lib/materials'
@@ -50,10 +47,6 @@ const EMPTY_STRING_SET: ReadonlySet<string> = new Set()
 // Responsive grid height floor/margin — see the gridHeight effect below.
 const GRID_MIN_HEIGHT = 400
 const GRID_BOTTOM_MARGIN = 16
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
 
 function formatQty(n: number): string {
   return new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(n)
@@ -108,7 +101,7 @@ type SaveState = 'idle' | 'saving' | 'saved' | 'error'
 
 function SaveIndicator({ state }: { state: SaveState }) {
   if (state === 'saving') {
-    return <span className="flex items-center gap-1 text-xs text-fg-muted"><Loader2 className="h-3 w-3 animate-spin" /> Saving…</span>
+    return <span className="flex items-center gap-1 text-xs text-fg-muted"><Spinner className="h-3 w-3" /> Saving…</span>
   }
   if (state === 'saved') {
     return <span className="flex items-center gap-1 text-xs text-success-fg"><Check className="h-3 w-3" /> Saved</span>
@@ -120,7 +113,8 @@ function SaveIndicator({ state }: { state: SaveState }) {
 }
 
 export default function SalesForecastPage() {
-  const toasts = useToasts()
+  const msgs = useActionMessages()
+  const autosaveMsg = useRef<number | null>(null)
   const queryClient = useQueryClient()
   const permsQuery = usePermissions()
   const canWriteForecast = !!(permsQuery.data?.permissions['mrp.demand.write'] || permsQuery.data?.permissions['data_maintenance'])
@@ -198,23 +192,16 @@ export default function SalesForecastPage() {
   const [addIntentOpen, setAddIntentOpen] = useState(false)
   const [bindTarget, setBindTarget] = useState<IntentProduct | null>(null)
   const [dropTarget, setDropTarget] = useState<IntentProduct | null>(null)
-  const [dropBusy, setDropBusy] = useState(false)
 
+  // A refusal throws: the dialog shows it and stays open. The backend 409s a
+  // bound intent product with a human sentence — surfaced verbatim, the same
+  // contract bind follows.
   async function handleConfirmDrop() {
     if (!dropTarget) return
-    setDropBusy(true)
-    try {
-      await intentApi.drop(dropTarget.id)
-      await queryClient.invalidateQueries({ queryKey: ['intent-products'] })
-      toasts.success(`Dropped "${dropTarget.name}".`)
-      setDropTarget(null)
-    } catch (err) {
-      // The backend 409s a bound intent product with a human sentence —
-      // surfaced verbatim, the same contract bind follows.
-      toasts.error(err instanceof ApiError ? err.message : 'Could not drop this planned product.')
-    } finally {
-      setDropBusy(false)
-    }
+    await intentApi.drop(dropTarget.id)
+    await queryClient.invalidateQueries({ queryKey: ['intent-products'] })
+    msgs.success(`Dropped "${dropTarget.name}".`)
+    setDropTarget(null)
   }
   const [bindBusy, setBindBusy] = useState(false)
   const [bindError, setBindError] = useState<string | null>(null)
@@ -573,13 +560,16 @@ export default function SalesForecastPage() {
         return next
       })
       setSaveState('saved')
-      toasts.success(`${res.upserted} cell${res.upserted === 1 ? '' : 's'} saved.`)
+      // One autosave result at a time: the next save replaces it.
+      if (autosaveMsg.current) msgs.dismiss(autosaveMsg.current)
+      autosaveMsg.current = msgs.success(`${res.upserted} cell${res.upserted === 1 ? '' : 's'} saved.`)
       if (savedResetTimer.current) window.clearTimeout(savedResetTimer.current)
       savedResetTimer.current = window.setTimeout(() => setSaveState('idle'), 3000)
       return true
     } catch (err) {
       setSaveState('error')
-      toasts.error(errMsg(err, 'Autosave failed — please retry.'))
+      if (autosaveMsg.current) msgs.dismiss(autosaveMsg.current)
+      autosaveMsg.current = msgs.error(errorText(err, 'Autosave failed — please retry.', isApiError))
       return false
     }
   }
@@ -737,7 +727,7 @@ export default function SalesForecastPage() {
         queryClient.invalidateQueries({ queryKey: ['intent-products'] }, { throwOnError: true }),
       ])
     } catch {
-      // Cross-task finding 1. A toast alone was not enough: `finally` still
+      // Cross-task finding 1. A result message alone was not enough: `finally` still
       // bumps `bindGeneration`, and handleConfirmBind then clears
       // `bindTarget`, which used to release `readOnly` and hand a live,
       // EDITABLE grid back — remounted from the stale `liveCells`, which
@@ -745,9 +735,9 @@ export default function SalesForecastPage() {
       // Typing there autosaves series rows back under a now-`bound`
       // placeholder. This flag keeps the grid read-only for the rest of the
       // page's life (see gridReadOnly), and drives a standing banner rather
-      // than a toast that scrolls away.
+      // than a result message the planner can close.
       setBindRefreshFailed(true)
-      toasts.error('Bind succeeded, but the grid could not refresh automatically — reload the page to see the moved numbers.')
+      msgs.error('Bind succeeded, but the grid could not refresh automatically — reload the page to see the moved numbers.')
     } finally {
       setBindGeneration((g) => g + 1)
     }
@@ -819,7 +809,7 @@ export default function SalesForecastPage() {
       // change retroactively — but a planner who binds and then re-runs the
       // existing outlook sees the product skipped again and reads that as
       // the bind not having worked.
-      toasts.success(
+      msgs.success(
         `Bound ${bindTarget.name} to ${materialCode} — moved ${result.moved_months} month(s), `
         + `${formatTonnes(Number(result.moved_qty))} t. Existing outlooks still exclude it: `
         + 'generate a new outlook before MPS will schedule this product.',
@@ -857,10 +847,10 @@ export default function SalesForecastPage() {
     } catch (err) {
       // Verbatim: the 409 body here is exactly what decision D11 wants a
       // human to read (e.g. "<code> already has forecast rows — merge them
-      // by hand first") — errMsg/ApiError already carry FastAPI's `detail`
-      // through as-is (see lib/api.ts's detailToMessage), so this is not a
+      // by hand first") — errorText/ApiError already carry FastAPI's `detail`
+      // through as-is (see detailText in @uniops/shell), so this is not a
       // generic "bind failed" fallback overwriting it.
-      setBindError(errMsg(err, 'Could not bind this intent product — please retry.'))
+      setBindError(errorText(err, 'Could not bind this intent product — please retry.', isApiError))
     } finally {
       setBindBusy(false)
     }
@@ -939,9 +929,9 @@ export default function SalesForecastPage() {
       // the multi-tab keep-alive shell keeps that page's component and its
       // query mounted indefinitely once visited.
       await invalidateOutlookLists(queryClient)
-      toasts.success(`Outlook ${created.version_no} generated — run it from Production Plan when ready.`)
+      msgs.success(`Outlook ${created.version_no} generated — run it from Production Plan when ready.`)
     } catch (err) {
-      setOutlookError(errMsg(err, 'Could not generate the outlook.'))
+      setOutlookError(errorText(err, 'Could not generate the outlook.', isApiError))
     } finally {
       setOutlookBusy(false)
     }
@@ -967,13 +957,15 @@ export default function SalesForecastPage() {
         </div>
       </div>
 
+      <ActionMessages {...msgs.props} />
+
       {gridQuery.isError && (
         <p role="alert" className="rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
-          {errMsg(gridQuery.error, 'Could not load the forecast grid.')}
+          {errorText(gridQuery.error, 'Could not load the forecast grid.', isApiError)}
         </p>
       )}
 
-      {/* Cross-task finding 1 — persistent, not a toast: the bind DID land
+      {/* Cross-task finding 1 — a standing banner, not a closable message: the bind DID land
           server-side, but this page's numbers are stale and editing is now
           locked (gridReadOnly), so the planner needs a standing explanation
           plus the one action that resolves it. */}
@@ -1016,7 +1008,7 @@ export default function SalesForecastPage() {
                 variant={displayUnit === 'kg' ? 'primary' : 'secondary'}
                 aria-pressed={displayUnit === 'kg'}
                 onClick={() => setDisplayUnit('kg')}
-                className="h-11 min-w-11 rounded-none border-0"
+                className="rounded-none border-0"
               >
                 KG
               </Button>
@@ -1026,7 +1018,7 @@ export default function SalesForecastPage() {
                 variant={displayUnit === 't' ? 'primary' : 'secondary'}
                 aria-pressed={displayUnit === 't'}
                 onClick={() => setDisplayUnit('t')}
-                className="h-11 min-w-11 rounded-none border-0 border-l border-line"
+                className="rounded-none border-0 border-l border-line"
               >
                 Tonne
               </Button>
@@ -1230,8 +1222,7 @@ export default function SalesForecastPage() {
         <OutlooksPanel
           canWrite={canWriteForecast}
           onView={setViewingVersion}
-          notifySuccess={toasts.success}
-          notifyError={toasts.error}
+          notifySuccess={msgs.success}
         />
       )}
 
@@ -1249,8 +1240,7 @@ export default function SalesForecastPage() {
         <AddIntentProductModal
           onClose={() => setAddIntentOpen(false)}
           onCreated={handleIntentCreated}
-          notifySuccess={toasts.success}
-          notifyError={toasts.error}
+          notifySuccess={msgs.success}
         />
       )}
 
@@ -1268,17 +1258,19 @@ export default function SalesForecastPage() {
 
       {dropTarget && (
         <ConfirmDialog
+          stacked
           title={`Drop "${dropTarget.name}"?`}
           confirmLabel="Drop"
-          danger
-          busy={dropBusy}
-          onCancel={() => setDropTarget(null)}
-          onConfirm={() => { void handleConfirmDrop() }}
-        >
-          This planned product was never bound to a material code. Its forecast quantities
-          stay in the grid until you clear them — dropping only retires the placeholder so
-          it stops being offered.
-        </ConfirmDialog>
+          onClose={() => setDropTarget(null)}
+          onConfirm={handleConfirmDrop}
+          failureFallback="Could not drop this planned product."
+          formatError={(e, fallback) => errorText(e, fallback, isApiError)}
+          message={<>
+            This planned product was never bound to a material code. Its forecast quantities
+            stay in the grid until you clear them — dropping only retires the placeholder so
+            it stops being offered.
+          </>}
+        />
       )}
 
       {viewingVersion && (
@@ -1302,7 +1294,6 @@ export default function SalesForecastPage() {
         />
       )}
 
-      <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />
     </div>
   )
 }

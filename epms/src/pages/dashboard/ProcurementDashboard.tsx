@@ -1,30 +1,21 @@
 import { Link } from 'react-router-dom'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
+import { useRolePermissions } from '@/hooks/useConfig'
+import { useAuthStore } from '@/stores/auth.store'
 import { formatAmount } from '@/lib/utils'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Badge, type BadgeTone, cardClass } from '@uniops/shell'
+import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, cardClass, ClampText } from '@uniops/shell'
 import { cn } from '@/lib/utils'
-
-const PO_STATUS_TONE: Record<string, BadgeTone> = {
-  draft:      'neutral',
-  submitted:  'warning',
-  in_review:  'info',
-  approved:   'success',
-  issued:     'success',
-  closed:     'dark',
-  cancelled:  'outline',
-}
-
-function PoStatusBadge({ status }: { status: string }) {
-  return (
-    <Badge variant={PO_STATUS_TONE[status] ?? 'neutral'}>
-      {status.replace('_', ' ')}
-    </Badge>
-  )
-}
+// Same status words and colours as the Purchase Orders list (ISS-0307: this
+// table showed the raw lowercase status).
+import { StatusBadge, statusLabel } from '@/components/ui/badge'
+import type { DocumentStatus } from '@/types'
 
 export default function ProcurementDashboard() {
   const { data } = useDashboard()
+  const { user } = useAuthStore()
+  const perms = useRolePermissions().data?.permissions
+  const canCreatePo = user?.role === 'system_admin' || !!perms?.['epms.po.write']
 
   const kpi = (title: string) => data?.kpis.find((k) => k.title === title)
   // Recent-N widget, loaded whole: sorting the rows here is exact.
@@ -33,7 +24,7 @@ export default function ProcurementDashboard() {
     title: (p) => p.title,
     vendor_name: (p) => p.vendor_name,
     total: (p) => Number(p.total),
-    status: (p) => p.status.replace('_', ' '),
+    status: (p) => statusLabel(p.status),
   })
 
   return (
@@ -66,9 +57,9 @@ export default function ProcurementDashboard() {
               <p className="py-8 text-center text-sm text-fg-muted">No purchase orders yet.</p>
             ) : (
               <div className="overflow-x-auto">
-                <Table density="compact">
+                <Table fit>
                   <THead>
-                    <Tr className="text-left">
+                    <Tr>
                       <SortTh label="PO #" sortKey="number" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                       <SortTh label="Title" sortKey="title" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                       <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
@@ -80,16 +71,16 @@ export default function ProcurementDashboard() {
                     {recentPos.map((po) => (
                       <Tr key={po.id} className="group hover:bg-surface-subtle">
                         <Td className="pr-3">
-                          <Link to={`/po/${po.id}`} className="font-mono text-xs text-primary-600 hover:underline">
+                          <Link to={`/po/${po.id}`} className="font-mono text-xs text-primary-600 hover:underline whitespace-nowrap">
                             {po.number}
                           </Link>
                         </Td>
-                        <Td className="pr-3 text-fg-secondary max-w-[140px] truncate">{po.title}</Td>
-                        <Td className="pr-3 text-fg-muted max-w-[120px] truncate">{po.vendor_name}</Td>
-                        <Td align="right" className="pr-3 font-mono text-fg">
+                        <Td className="pr-3 text-fg-secondary"><ClampText>{po.title}</ClampText></Td>
+                        <Td className="pr-3 text-fg-muted"><ClampText>{po.vendor_name}</ClampText></Td>
+                        <Td align="right" className="pr-3 font-mono text-fg whitespace-nowrap">
                           {formatAmount(Number(po.total), po.currency)}
                         </Td>
-                        <Td><PoStatusBadge status={po.status} /></Td>
+                        <Td><StatusBadge status={po.status as DocumentStatus} /></Td>
                       </Tr>
                     ))}
                   </TBody>
@@ -104,9 +95,12 @@ export default function ProcurementDashboard() {
           <div className="rounded-xl bg-surface shadow-sm p-5">
             <h2 className="mb-4 text-base font-semibold text-fg">Quick Actions</h2>
             <div className="flex flex-col gap-3">
-              <Link to="/po/new" className="flex items-center justify-between rounded-lg bg-primary-600 px-4 py-3 text-sm font-semibold text-white hover:bg-primary-700 transition-colors">
-                <span>New Purchase Order</span><span>→</span>
-              </Link>
+              {/* DSH-017: only for those who may create a PO (epms.po.write, as the API checks). */}
+              {canCreatePo && (
+                <Link to="/po/new" className="flex items-center justify-between rounded-lg bg-accent-fill px-4 py-3 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
+                  <span>New Purchase Order</span><span>→</span>
+                </Link>
+              )}
               <Link to="/po" className={cn(cardClass({ inset: true }), 'flex items-center justify-between px-4 py-3 text-sm font-medium text-fg-secondary hover:bg-surface-subtle transition-colors')}>
                 <span>View All POs</span><span className="text-fg-muted">→</span>
               </Link>

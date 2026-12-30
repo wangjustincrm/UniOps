@@ -81,7 +81,11 @@ services:
     volumes:
       - ./epms-api:/app
       - ./packages/authz:/packages/authz
+      - ./packages/assistant-query:/packages/assistant-query
+      - ./packages/numbering:/packages/numbering
     environment:
+      ASSISTANT_ANSWERS_ENABLED: ${ASSISTANT_ANSWERS_ENABLED:-false}
+      ASSISTANT_API_URL: ${ASSISTANT_API_URL:-}
       DATABASE_URL: postgresql+asyncpg://epms:${DB_PASSWORD}@postgres:5432/epms
       POSTGRES_HOST: postgres
       # epms-api computes its connection string from POSTGRES_* as a @property
@@ -108,7 +112,7 @@ services:
       APP_NAME: EPMS API
       APP_VERSION: 0.1.0
       API_V1_PREFIX: /api/v1
-      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${SALES_PORT:-5182}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
       # 测试/开发栈: 所有外发邮件进 MailHog, 绝不外发
       SMTP_HOST: mailhog
       SMTP_PORT: 1025
@@ -131,6 +135,8 @@ services:
       IDENTITY_API_URL: http://identity-api:8009
       MDM_API_URL: http://mdm-api:8002
       MDM_API_TIMEOUT_SECONDS: "30"
+      # PDF of an OA claim approved by an Approval Workflows save (ISS-0420).
+      EXPENSE_API_URL: http://expense-api:8006
       # NC65 read-only connection for the NC Purchase Sync page — same NC65_*
       # root-.env values finance-api uses. Missing = feature hidden.
       NC_HOST: ${NC65_HOST:-}
@@ -172,7 +178,7 @@ services:
       JWT_ALGORITHM: HS256
       SERVICE_NAME: approval-engine
       PORT: "8003"
-      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${SALES_PORT:-5182}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
     command: uvicorn app.main:app --host 0.0.0.0 --port 8003 --reload
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8003/health"]
@@ -192,6 +198,7 @@ services:
     volumes:
       - ./mdm-api:/app
       - ./packages/authz:/packages/authz
+      - ./packages/assistant-query:/packages/assistant-query
     environment:
       DATABASE_URL: postgresql+asyncpg://epms:${DB_PASSWORD}@postgres:5432/epms
       POSTGRES_HOST: postgres
@@ -200,7 +207,7 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       SERVICE_NAME: mdm-stub
       PORT: "8002"
-      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${SALES_PORT:-5182}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
       ERP_BASE_URL: http://10.10.95.66
       ERP_TIMEOUT_SECONDS: "60"
       # NC65 read-only connection for the BOM raw mirror sync (values live in the
@@ -252,7 +259,7 @@ services:
       # specific person, so they would otherwise stay with the previous
       # holder). Missing/wrong value = silent "failed:" in the response.
       APPROVAL_ENGINE_URL: http://approval-api:8003/approval/v1
-      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${SALES_PORT:-5182}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
       # 测试/开发栈: 所有外发邮件进 MailHog, 绝不外发
       SMTP_HOST: mailhog
       SMTP_PORT: 1025
@@ -278,12 +285,15 @@ services:
     volumes:
       - ./finance-api:/app
       - ./packages/authz:/packages/authz
+      - ./packages/assistant-query:/packages/assistant-query
+      - ./packages/numbering:/packages/numbering
       # QBO credentials (gitignored, outside the repo). Mounted read-WRITE so the
       # containerized finance-api can read them AND persist the rotated refresh
       # token back (QBO rotates it every ~24-26h). QBO_CONN_ENV below points the
       # client at this in-container path.
       - ${QBO_CONN_ENV_HOST:-/dev/null}:/run/qbo_conn.env
     environment:
+      ASSISTANT_ANSWERS_ENABLED: ${ASSISTANT_ANSWERS_ENABLED:-false}
       DATABASE_URL: postgresql+asyncpg://epms:${DB_PASSWORD}@postgres:5432/epms
       POSTGRES_HOST: postgres
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
@@ -291,7 +301,7 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       SERVICE_NAME: finance-core
       PORT: "8004"
-      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${SALES_PORT:-5182}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
       EPMS_API_URL: http://epms-api:8000/api/v1
       BUDGET_API_URL: http://budget-api:8007
       # Where the client reads QBO creds inside the container (see the volume above).
@@ -340,7 +350,7 @@ services:
       SERVICE_NAME: file-server
       PORT: "8005"
       STORAGE_ROOT: /file-storage
-      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${SALES_PORT:-5182}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
     command: uvicorn app.main:app --host 0.0.0.0 --port 8005 --reload
     healthcheck:
       # Router is mounted under /files/v1 (app/main.py) — health lives there, not at /health.
@@ -353,14 +363,17 @@ services:
   expense-api:
     <<: *python-base
     build:
-      context: ./expense-api
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: expense-api/Dockerfile
     container_name: ${STACK_PREFIX:-uniops}_expense_api
     ports:
       - "${EXPENSE_API_PORT:-8006}:8006"
     volumes:
       - ./expense-api:/app
+      - ./packages/assistant-query:/packages/assistant-query
+      - ./packages/numbering:/packages/numbering
     environment:
+      ASSISTANT_ANSWERS_ENABLED: ${ASSISTANT_ANSWERS_ENABLED:-false}
       DATABASE_URL: postgresql+asyncpg://epms:${DB_PASSWORD}@postgres:5432/epms
       POSTGRES_HOST: postgres
       REDIS_HOST: redis
@@ -372,7 +385,7 @@ services:
       JWT_ALGORITHM: HS256
       SERVICE_NAME: expense-api
       PORT: "8006"
-      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${SALES_PORT:-5182}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
       DEBUG: "true"
       APPROVAL_ENGINE_URL: http://approval-api:8003/approval/v1
       FILE_SERVER_URL: http://file-api:8005/files/v1
@@ -399,7 +412,9 @@ services:
     volumes:
       - ./budget-api:/app
       - ./packages/authz:/packages/authz
+      - ./packages/assistant-query:/packages/assistant-query
     environment:
+      ASSISTANT_ANSWERS_ENABLED: ${ASSISTANT_ANSWERS_ENABLED:-false}
       DATABASE_URL: postgresql+asyncpg://epms:${DB_PASSWORD}@postgres:5432/epms
       POSTGRES_HOST: postgres
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
@@ -410,7 +425,7 @@ services:
       DEBUG: "true"
       ENVIRONMENT: development
       API_V1_PREFIX: /api/v1
-      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${SALES_PORT:-5182}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
       APPROVAL_API_URL: http://approval-api:8003/approval/v1
       EPMS_API_URL: http://epms-api:8000
       FINANCE_API_URL: http://finance-api:8004
@@ -422,6 +437,40 @@ services:
       retries: 5
       start_period: 15s
 
+  # The AI Assistant of every module (assistant split, step 3.8). Reached only by the
+  # other services, so no port on the host. In use only where ASSISTANT_API_URL is set
+  # for epms-api, with the modules' answers on (ASSISTANT_ANSWERS_ENABLED) — per stack,
+  # in its .env.
+  assistant-api:
+    <<: *python-base
+    build:
+      context: .
+      dockerfile: assistant-api/Dockerfile
+    container_name: ${STACK_PREFIX:-uniops}_assistant_api
+    volumes:
+      - ./assistant-api:/app
+      - ./packages/assistant-query:/packages/assistant-query
+    environment:
+      DATABASE_URL: postgresql+asyncpg://epms:${DB_PASSWORD}@postgres:5432/epms
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      JWT_ALGORITHM: HS256
+      ENVIRONMENT: development
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}"]'
+      # Its own key only: a stack without one answers what needs no model, 503 the rest.
+      ANTHROPIC_API_KEY: ${ASSISTANT_ANTHROPIC_API_KEY:-}
+      EPMS_API_URL: http://epms-api:8000
+      BUDGET_API_URL: http://budget-api:8007
+      FINANCE_API_URL: http://finance-api:8004
+      MRP_API_URL: http://mrp-api:8011
+      MDM_API_URL: http://mdm-api:8002
+      EXPENSE_API_URL: http://expense-api:8006
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8014 --reload
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8014/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
   mrp-api:
     <<: *python-base
     build:
@@ -433,7 +482,9 @@ services:
     volumes:
       - ./mrp-api:/app
       - ./packages/authz:/packages/authz
+      - ./packages/assistant-query:/packages/assistant-query
     environment:
+      ASSISTANT_ANSWERS_ENABLED: ${ASSISTANT_ANSWERS_ENABLED:-false}
       DATABASE_URL: postgresql+asyncpg://epms:${DB_PASSWORD}@postgres:5432/epms
       POSTGRES_HOST: postgres
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
@@ -444,7 +495,7 @@ services:
       DEBUG: "true"
       ENVIRONMENT: development
       API_V1_PREFIX: /api/v1
-      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${SALES_PORT:-5182}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
       APPROVAL_API_URL: http://approval-api:8003/approval/v1
       EPMS_API_URL: http://epms-api:8000
       # Server-to-server mdm-api URL (container DNS name), NOT the
@@ -506,7 +557,7 @@ services:
       DEBUG: "true"
       ENVIRONMENT: development
       API_V1_PREFIX: /api/v1
-      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${SALES_PORT:-5182}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
       # NC65 read-only connection for the NC mirrors (values live in the
       # gitignored root .env as NC65_*; missing values = Refresh returns 503).
       NC_HOST: ${NC65_HOST:-}
@@ -529,6 +580,60 @@ services:
     command: uvicorn app.main:app --host 0.0.0.0 --port 8013 --reload
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8013/health').status==200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # Sales (design docs/superpowers/specs/2026-10-23-order-bridge-design.md §2).
+  # The three switches are explicit here: dev and test stacks never run the
+  # scheduler and never reach a partner or an outside mailbox (§5.5).
+  sales-api:
+    <<: *python-base
+    build:
+      context: .
+      dockerfile: sales-api/Dockerfile
+    container_name: ${STACK_PREFIX:-uniops}_sales_api
+    ports:
+      - "${SALES_API_PORT:-8014}:8014"
+    volumes:
+      - ./sales-api:/app
+      - ./packages/authz:/packages/authz
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: epms
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: epms
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      JWT_ALGORITHM: HS256
+      APP_NAME: UniOps Sales API
+      APP_VERSION: 0.1.0
+      DEBUG: "true"
+      ENVIRONMENT: development
+      API_V1_PREFIX: /api/v1
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${SALES_PORT:-5182}"]'
+      SALES_SCHEDULER_ENABLED: "false"
+      SALES_EXTERNAL_EMAIL_ENABLED: "false"
+      SALES_PARTNER_WRITES_ENABLED: "false"
+      # Fail closed (design §5.1): this stack's only SFTP host is its own test
+      # container below — never a partner's server, whatever a connection row says.
+      SALES_SFTP_ALLOWED_HOSTS: sftp-test
+      # The only host a write may touch here: the test container (P4).
+      SALES_SFTP_WRITE_HOSTS: sftp-test
+      # P6: this stack's mail catcher — never a real mail server (and the
+      # external-email switch above stays false).
+      SALES_SMTP_HOST: mailhog
+      SALES_SMTP_PORT: "1025"
+      SALES_SMTP_STARTTLS: "false"
+      SALES_SMTP_FROM: sales@uniops.local
+      # The test container's password, under the name its connection row uses
+      # (secret_name = SALES_SECRET_SFTP_TEST). A throwaway container on the
+      # stack's own network: no port is published.
+      SALES_SECRET_SFTP_TEST: ${SALES_SFTP_TEST_PASSWORD:-sftp-test-only}
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8014 --reload
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8014/health').status==200 else 1)"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -589,7 +694,7 @@ services:
       DEBUG: "true"
       ENVIRONMENT: development
       API_V1_PREFIX: /api/v1
-      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${SALES_PORT:-5182}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
       EPMS_API_URL: http://epms-api:8000/api/v1
       APPROVAL_ENGINE_URL: http://approval-api:8003/approval/v1
       FILE_SERVER_URL: http://file-api:8005/files/v1
@@ -631,7 +736,7 @@ services:
       DEBUG: "true"
       ENVIRONMENT: development
       API_V1_PREFIX: /api/v1
-      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}","http://${LAN_HOST:-localhost}:${SALES_PORT:-5182}","http://${LAN_HOST:-localhost}:${HR_PORT:-5183}"]'
       EPMS_API_URL: http://epms-api:8000/api/v1
       FILE_SERVER_URL: http://file-api:8005/files/v1
       SCHEDULER_ENABLED: "true"
@@ -680,6 +785,8 @@ services:
       VITE_EXPENSE_API_URL: http://${LAN_HOST:-localhost}:${EXPENSE_API_PORT:-8006}
       # Task Inbox 里的 vms_* 任务整页跳 VMS(lib/api.ts VMS_URL)。
       VITE_VMS_URL: http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}
+      # Task Inbox 里的 sales_* 任务整页跳 Sales 的 /inbox/<问题键>(lib/api.ts SALES_URL)。
+      VITE_SALES_URL: http://${LAN_HOST:-localhost}:${SALES_PORT:-5182}
     command: sh -c "npm install --install-links && npm run dev -- --host 0.0.0.0 --port 5173"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:5173"]
@@ -709,6 +816,7 @@ services:
       VITE_BOOKING_URL: http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}
       VITE_MRP_URL: http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}
       VITE_INVENTORY_URL: http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}
+      VITE_SALES_URL: http://${LAN_HOST:-localhost}:${SALES_PORT:-5182}
       VITE_HR_URL: http://${LAN_HOST:-localhost}:${HR_PORT:-5183}
       VITE_EPMS_API_URL: http://${LAN_HOST:-localhost}:${EPMS_API_PORT:-8000}
       VITE_OA_API_URL: http://${LAN_HOST:-localhost}:${EXPENSE_API_PORT:-8006}
@@ -903,6 +1011,31 @@ services:
       retries: 5
       start_period: 30s
 
+  sales-frontend:
+    image: node:20-alpine
+    container_name: ${STACK_PREFIX:-uniops}_sales_frontend
+    restart: unless-stopped
+    working_dir: /app
+    ports:
+      - "${SALES_PORT:-5182}:5182"
+    volumes:
+      - ./sales:/app
+      - sales_node_modules:/app/node_modules
+      # Shared workspace package (see mrp-frontend) — `/packages/shell`
+      # matches `../packages/shell` resolved from /app.
+      - ./packages/shell:/packages/shell
+    environment:
+      VITE_API_URL: http://${LAN_HOST:-localhost}:${SALES_API_PORT:-8014}
+      VITE_EPMS_API_URL: http://${LAN_HOST:-localhost}:${EPMS_API_PORT:-8000}
+      VITE_PORTAL_URL: http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}
+    command: sh -c "npm install --install-links && npm run dev -- --host --port 5182"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:5182"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
   hr-frontend:
     image: node:20-alpine
     container_name: ${STACK_PREFIX:-uniops}_hr_frontend
@@ -925,6 +1058,19 @@ services:
       timeout: 10s
       retries: 5
       start_period: 30s
+
+  # Sales: a throwaway SFTP server standing in for Radiant / TrueCommerce on
+  # dev stacks (P2). Reachable only on the stack's network as `sftp-test`;
+  # user radiant with the folders in, processed and error. Host keys are kept
+  # in a volume, so a key pinned on the Connections page survives a recreate.
+  sftp-test:
+    image: atmoz/sftp:alpine
+    container_name: ${STACK_PREFIX:-uniops}_sftp_test
+    restart: unless-stopped
+    command: "radiant:${SALES_SFTP_TEST_PASSWORD:-sftp-test-only}:1001::in,processed,error"
+    volumes:
+      - sales_sftp_test_keys:/etc/ssh
+      - sales_sftp_test_home:/home/radiant
 
   # ── MailHog: 拦下所有外发邮件 ──────────────────────────────────────────────
   # dev 栈默认 SMTP_HOST=localhost:1025 且无人覆盖, 所以邮件本来就发不出去 ——
@@ -951,4 +1097,7 @@ volumes:
   booking_node_modules:
   mrp_node_modules:
   inventory_node_modules:
+  sales_node_modules:
+  sales_sftp_test_keys:
+  sales_sftp_test_home:
   hr_node_modules:

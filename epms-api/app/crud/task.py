@@ -16,6 +16,8 @@ from app.models.pa import PaymentApplication
 from app.models.po import PurchaseOrder
 from app.models.pr import PurchaseRequest
 from app.models.task import Task
+from app.schemas.gr import DEAD_GR_STATUSES
+from app.services.task_titles import fit_title, task_title
 
 # Import-reconstruction backfills only synthesize follow-on tasks for reasonably
 # recent documents. PMS carries years of history; without a floor the backfills
@@ -352,6 +354,21 @@ _TASK_NO_STATUS_INVARIANT: dict[str, str] = {
     "vms_confirm_ppe": "同 vms_confirm_training。",
     "import_erp_vendor": "NC 同步每趟自己对账(services/nc_purchase_sync/error_tasks.py)。",
     "resolve_nc_sync_error": "同 import_erp_vendor。",
+    # Sales(sales-api,P8):一问题一任务,问题消失时 sales-api 自己 resolve_problem 收口,
+    # 也可在收件箱手工完成;document_type 'sales' 在 epms-api 没有 model。类型清单 =
+    # sales-api app/domain/notifications.py 的 EVENT_TYPES + sales_test(规则测试)。
+    **{t: "sales-api 自己收口(问题消失即完成);document_type 'sales' 在 epms-api 没有 model。"
+       for t in ("sales_unreadable_file", "sales_sftp_fetch_failed", "sales_sftp_auth_failed",
+                 "sales_file_not_stored", "sales_shopify_fetch_failed", "sales_shopify_auth_failed",
+                 "sales_amazon_fetch_failed", "sales_amazon_auth_failed",
+                 "sales_order_file_bad", "sales_order_review", "sales_order_archived", "sales_changed_after_940",
+                 "sales_940_failed", "sales_940_rejected", "sales_940_timeout", "sales_997_unmatched",
+                 "sales_send_refused", "sales_945_validation", "sales_short_shipment", "sales_second_945",
+                 "sales_945_no_order", "sales_945_line", "sales_shopify_write", "sales_invoice_hold",
+                 "sales_invoice_failed", "sales_order_return", "sales_cancel_after_940", "sales_transfer_failed",
+                 "sales_943_rejected", "sales_943_timeout", "sales_transfer_discrepancy", "sales_partial_receipt",
+                 "sales_second_944", "sales_944_no_transfer", "sales_test",
+                 "sales_partner_no_abbrev")},
     "resolve_nc_person_todos": "mdm-api 的 services/nc_readback.py sync_task 收口。",
     # HR module, Performance Review: hr_reviews 归 hr-api,epms-api 没有该 model。
     # hr-api 每次改状态都按状态重算任务(services/tasks.py sync),外加后台 sweep。
@@ -470,7 +487,7 @@ async def _backfill_create_po_tasks(db: AsyncSession) -> None:
                 document_id=pr.id,
                 document_number=pr.number,
                 assigned_role="procurement_officer",
-                title=f"Create PO: {pr.number} — {pr.title}",
+                title=fit_title(f"Create PO: {pr.number} — ", pr.title),
                 description=f"PR {pr.number} has been fully approved. Please create a Purchase Order.",
                 amount=pr.amount,
                 vendor=pr.vendor_name,
@@ -505,7 +522,7 @@ async def _backfill_place_order_tasks(db: AsyncSession) -> None:
                 document_id=po.id,
                 document_number=po.number,
                 assigned_role="procurement_officer",
-                title=f"Place Order: {po.number} — {po.title}",
+                title=fit_title(f"Place Order: {po.number} — ", po.title),
                 description=f"PO {po.number} has been approved. Please place the order with the vendor.",
                 amount=po.total,
                 vendor=po.vendor_name,
@@ -554,7 +571,10 @@ async def _backfill_create_pa_tasks(db: AsyncSession) -> None:
             Invoice.created_at >= _BACKFILL_MIN_CREATED,
         )
     )
-    pos_with_gr = select(GoodsReceipt.po_id)
+    # A cancelled / rejected GR received nothing: the PA receipt gate refuses the
+    # PO, so asking for a PA on it would be a task nobody can finish.
+    pos_with_gr = select(GoodsReceipt.po_id).where(
+        GoodsReceipt.status.not_in(DEAD_GR_STATUSES))
     candidates_q = select(PurchaseOrder).where(
         or_(
             PurchaseOrder.status.in_(("issued", "partially_received", "fully_received")),
@@ -603,7 +623,7 @@ async def _backfill_create_pa_tasks(db: AsyncSession) -> None:
             document_number=po.number,
             assigned_role=assigned_role,
             assigned_user_id=assigned_user_id,
-            title=f"Create Payment Application for {po.number}",
+            title=task_title("Create Payment Application", po.number),
             description=f"Invoices matched to PO {po.number} await a Payment Application.",
             amount=po.total,
             vendor=po.vendor_name,
@@ -738,8 +758,13 @@ async def get_for_role(
         from app.core.delegation import active_delegator_ids, delegated_broadcast_roles
         delegator_ids = await active_delegator_ids(db, user_id)
         deleg_roles = await delegated_broadcast_roles(db, delegator_ids)
+        # A primary-only Finance BP cannot approve as Finance BP (ISS-0391): no
+        # approval tasks of that pool. Its payment / settlement tasks stay.
+        from app.core.access_scope import approver_role_codes
+        approve_roles = await approver_role_codes(db, role, user_id, broadcast_roles)
         clauses = [
-            and_(Task.assigned_user_id.is_(None), Task.assigned_role.in_(broadcast_roles)),
+            and_(Task.assigned_user_id.is_(None), Task.assigned_role.in_(broadcast_roles),
+                 or_(Task.type.notlike("approve%"), Task.assigned_role.in_(approve_roles))),
             Task.assigned_user_id == user_id,
         ]
         if delegator_ids:

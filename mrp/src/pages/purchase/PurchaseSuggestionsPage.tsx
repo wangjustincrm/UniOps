@@ -11,21 +11,15 @@
 // starts trusting the quantities.
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CalendarClock, Download, Loader2, RefreshCw } from 'lucide-react'
-import { Badge, Button, SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, Td, Tr, Card, cardClass } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { AlertTriangle, CalendarClock, Download, RefreshCw } from 'lucide-react'
+import { Badge, Button, SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, TableScroll, Td, Tr, Card, cardClass, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { saveBlob } from '@/pages/forecast/forecastApi'
 import { cn, formatDate, formatDateTime, todayISO, toLocalDate } from '@/lib/utils'
-import { ToastStack } from '@/components/Toast'
-import { useToasts } from '@/hooks/useToasts'
 import { usePermissions } from '@/hooks/usePermissions'
 import {
   purchaseApi, type PurchaseLine, type PurchaseLineStatus,
 } from './purchaseApi'
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
 
 /** " (18 days ago)" — how late, not just that it is late. A date on its own
  *  makes the reader do the subtraction, and the answer decides whether this
@@ -50,7 +44,7 @@ const STATUS_VARIANT: Record<PurchaseLineStatus, 'neutral' | 'success' | 'warnin
 }
 
 export default function PurchaseSuggestionsPage() {
-  const toasts = useToasts()
+  const msgs = useActionMessages()
   const queryClient = useQueryClient()
   const permsQuery = usePermissions()
   const canExecute = !!permsQuery.data?.permissions['mrp.run.execute']
@@ -74,9 +68,9 @@ export default function PurchaseSuggestionsPage() {
     onSuccess: async (created) => {
       setRunId(created.id)
       await queryClient.invalidateQueries({ queryKey: ['purchase-runs'] })
-      toasts.success(`${created.run_no} — ${created.lines.length} suggestion(s).`)
+      msgs.success(`${created.run_no} — ${created.lines.length} suggestion(s).`)
     },
-    onError: (err) => toasts.error(errMsg(err, 'Could not calculate purchase suggestions.')),
+    onError: (err) => msgs.error(errorText(err, 'Could not calculate purchase suggestions.', isApiError)),
   })
 
   const setStatus = useMutation({
@@ -85,7 +79,7 @@ export default function PurchaseSuggestionsPage() {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['purchase-run', activeId] })
     },
-    onError: (err) => toasts.error(errMsg(err, 'Could not update this line.')),
+    onError: (err) => msgs.error(errorText(err, 'Could not update this line.', isApiError)),
   })
 
   async function handleExport() {
@@ -94,7 +88,7 @@ export default function PurchaseSuggestionsPage() {
       const { blob, filename } = await purchaseApi.exportRun(activeId)
       saveBlob(blob, filename, 'purchase-suggestions.xlsx')
     } catch (err) {
-      toasts.error(errMsg(err, 'Could not export this calculation.'))
+      msgs.error(errorText(err, 'Could not export this calculation.', isApiError))
     }
   }
 
@@ -121,8 +115,6 @@ export default function PurchaseSuggestionsPage() {
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />
-
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-lg font-semibold text-fg">Purchase Suggestions</h1>
@@ -146,23 +138,22 @@ export default function PurchaseSuggestionsPage() {
             </Select>
           )}
           {run && (
-            <Button type="button" size="sm" variant="secondary" className="min-h-[44px]"
+            <Button type="button" size="sm" variant="secondary"
               onClick={() => { void handleExport() }}>
               <Download className="h-3.5 w-3.5" /> Export
             </Button>
           )}
           {canExecute && (
-            <Button type="button" size="sm" className="min-h-[44px]"
+            <Button type="button" size="sm"
               disabled={generate.isPending}
-              onClick={() => generate.mutate()}>
-              {generate.isPending
-                ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                : <RefreshCw className="h-3.5 w-3.5" />}
+              onClick={() => generate.mutate()} loading={generate.isPending} icon={<RefreshCw className="h-3.5 w-3.5" />}>
               Calculate
             </Button>
           )}
         </div>
       </header>
+
+      <ActionMessages {...msgs.props} />
 
       {stats && (
         <div className="flex flex-wrap gap-2 text-xs">
@@ -201,19 +192,21 @@ export default function PurchaseSuggestionsPage() {
         </label>
       )}
 
-      <Card inset className="overflow-x-auto">
-        <Table density="compact" className="min-w-full">
+      <Card inset>
+        {/* ISS-0322: scrolls sideways only on a narrow window */}
+        <TableScroll scroll="x" bare>
+        <Table fit density="compact" className="min-w-full">
           <THead>
             <Tr>
-              <SortTh label="Order by" sortKey="order_date" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="Material" sortKey="material" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="Supplier" sortKey="supplier" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="Needed" sortKey="need_week" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Gross" sortKey="gross" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Available" sortKey="available" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Net" sortKey="net" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Suggested" sortKey="suggested" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} align="center" className="px-3 py-2" />
+              <SortTh label="Order by" sortKey="order_date" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="Material" sortKey="material" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="Supplier" sortKey="supplier" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="Needed" sortKey="need_week" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Gross" sortKey="gross" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Available" sortKey="available" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Net" sortKey="net" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Suggested" sortKey="suggested" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} align="center" className="py-2" />
             </Tr>
           </THead>
           <TBody>
@@ -239,7 +232,7 @@ export default function PurchaseSuggestionsPage() {
                       + `${daysAgo(line.order_date)}. Ordered now, it arrives after it is `
                       + `needed in the week of ${formatDate(line.need_week)}.`
                     : `Order by ${formatDate(line.order_date)} to have it for the week of ${formatDate(line.need_week)}.`}>
-                  <span className="flex items-center gap-1">
+                  <span className="flex items-center gap-1 whitespace-nowrap">
                     {line.order_date_passed && (
                       // Not aria-hidden: for a screen reader this icon is the
                       // only thing saying the row is late.
@@ -249,8 +242,8 @@ export default function PurchaseSuggestionsPage() {
                     {formatDate(line.order_date)}
                   </span>
                 </Td>
-                <Td className="font-mono text-xs">{line.material_code}</Td>
-                <Td className="text-xs">
+                <Td className="whitespace-nowrap font-mono text-xs">{line.material_code}</Td>
+                <Td className="whitespace-nowrap text-xs">
                   {line.partner_code ?? (
                     <span title="No supplier on record for this material — set one in Supply Parameters"
                       className="text-danger-fg">none</span>
@@ -260,11 +253,11 @@ export default function PurchaseSuggestionsPage() {
                       className="ml-1 text-danger-fg">?</span>
                   )}
                 </Td>
-                <Td align="right" className="font-mono text-xs text-fg-muted">{formatDate(line.need_week)}</Td>
-                <Td align="right" className="font-mono text-fg-secondary">{fmt(line.gross_qty)}</Td>
-                <Td align="right" className="font-mono text-fg-secondary">{fmt(line.available_qty)}</Td>
-                <Td align="right" className="font-mono">{fmt(line.net_qty)}</Td>
-                <Td align="right" className="font-mono font-semibold">
+                <Td align="right" className="whitespace-nowrap font-mono text-xs text-fg-muted">{formatDate(line.need_week)}</Td>
+                <Td align="right" className="whitespace-nowrap font-mono text-fg-secondary">{fmt(line.gross_qty)}</Td>
+                <Td align="right" className="whitespace-nowrap font-mono text-fg-secondary">{fmt(line.available_qty)}</Td>
+                <Td align="right" className="whitespace-nowrap font-mono">{fmt(line.net_qty)}</Td>
+                <Td align="right" className="whitespace-nowrap font-mono font-semibold">
                   <span title={Number(line.raised_to_moq) > 0
                     ? `Includes ${fmt(line.raised_to_moq)} added to reach the minimum order quantity`
                     : undefined}>
@@ -294,6 +287,7 @@ export default function PurchaseSuggestionsPage() {
             ))}
           </TBody>
         </Table>
+        </TableScroll>
       </Card>
 
       {run && lines.length > 0 && (

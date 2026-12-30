@@ -17,7 +17,7 @@ from reportlab.platypus import (
 from app.core.plant_time import fmt_date, fmt_datetime, plant_now
 from app.models.gr import GoodsReceipt
 from app.services.pdf_template import (
-    build_logo, esc, footer_note_element, get_tmpl, header_note_element, qty_text,
+    build_logo, build_with_footer_note, esc, get_tmpl, header_note_element, qty_text,
     terms_element, unit_price_text,
 )
 
@@ -82,7 +82,6 @@ def generate_gr_pdf(
     footer_style = _s("ft", fontSize=7, textColor=_GRAY, fontName="Helvetica")
 
     elements = []
-    elements.extend(header_note_element(tmpl.get("header_note", "")))
 
     # ── Header ───────────────────────────────────────────────────────────────
     logo = build_logo(logo_data_url) if tmpl.get("show_logo", True) else None
@@ -97,6 +96,7 @@ def generate_gr_pdf(
     ]))
     elements.append(header)
     elements.append(HRFlowable(width="100%", thickness=2, color=_PRIMARY, spaceAfter=6))
+    elements.extend(header_note_element(tmpl.get("header_note", "")))
 
     # ── Meta grid ────────────────────────────────────────────────────────────
     def _cell(lbl: str, val: str | None) -> list:
@@ -239,7 +239,6 @@ def generate_gr_pdf(
     ))
     if tmpl.get("show_terms") and tmpl.get("terms_text"):
         elements.extend(terms_element(tmpl["terms_text"]))
-    elements.extend(footer_note_element(tmpl.get("footer_note", "")))
 
-    doc.build(elements)
+    build_with_footer_note(doc, elements, tmpl.get("footer_note"))
     return buf.getvalue()

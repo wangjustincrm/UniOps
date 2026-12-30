@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useReplaceTab, FileInput, Select, Textarea, MenuItem, Badge } from '@uniops/shell'
+import { useReplaceTab, FileInput, Select, Textarea, MenuItem, Badge, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, Search, Upload, X, Paperclip, Check } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
@@ -23,9 +23,10 @@ import { userService, type ApiUserBrief } from '@/services/users'
 import { BudgetAccountCascade } from '@/components/budget/BudgetAccountCascade'
 import { RecurringFields, EMPTY_RECURRING_FIELDS, type RecurringFieldsValue } from '@/components/agreements/RecurringFields'
 import { MilestoneEditor } from '@/components/agreements/MilestoneEditor'
-import { errorMessage, rememberSubmitFailure } from '@/lib/submitFailure'
+import { rememberSubmitFailure } from '@/lib/submitFailure'
 import { ATTACHMENT_RULE, partitionUploads } from '@/lib/uploadLimits'
-import { useNoticeDialog } from '@/components/ui/ConfirmDialog'
+import { AGREEMENT_TYPE_TIPS } from '@/lib/agreements'
+import { useNoticeDialog } from '@uniops/shell'
 
 const TYPE_OPTIONS: { value: AgreementType; label: string; hint: string }[] = [
   // Whole-branch review (M8): a house account is not necessarily a counter
@@ -242,7 +243,7 @@ export default function AgreementCreatePage() {
       try {
         newAgreement = await createAgreement.mutateAsync(body)
       } catch (err) {
-        setSaveError(errorMessage(err, 'Failed to create agreement'))
+        setSaveError(errorText(err, 'Failed to create agreement', (e) => e instanceof Error))
         return
       }
       if (attachments.length > 0) {
@@ -271,7 +272,7 @@ export default function AgreementCreatePage() {
         } catch (err) {
           rememberSubmitFailure(
             newAgreement.id,
-            `Saved as a draft but not submitted: ${errorMessage(err, 'the submission was refused')}`,
+            `Saved as a draft but not submitted: ${errorText(err, 'the submission was refused', (e) => e instanceof Error)}`,
           )
         }
       }
@@ -431,7 +432,9 @@ export default function AgreementCreatePage() {
                 />
                 {errors.validTo && <p className="text-xs text-danger-fg">{errors.validTo}</p>}
               </div>
-              <FormField label="Grace Days" htmlFor="graceDays" hint="Days after Valid To an invoice can still settle against this agreement">
+              <FormField label="Grace Days" htmlFor="graceDays" hint={agreementType === 'deposit'
+                ? 'Days after Valid To the deposit PA can still be raised'
+                : 'Days after Valid To an invoice can still settle against this agreement'}>
                 <Input
                   id="graceDays"
                   type="number"
@@ -653,7 +656,7 @@ export default function AgreementCreatePage() {
                 <p className="text-sm font-medium text-fg-secondary">Drag &amp; drop or click to upload</p>
                 <p className="text-xs text-fg-muted mt-1">
                   {agreementType === 'deposit'
-                    ? 'Required before the deposit PA can be raised — the signed agreement or deposit request is its only evidence.'
+                    ? 'Required to submit — the signed agreement or deposit request is the deposit’s only evidence. A draft can be saved without it.'
                     : 'Contract copies, signed schedules, etc.'}
                 </p>
                 <p className="text-xs text-fg-muted mt-1">{ATTACHMENT_RULE.hint}</p>
@@ -682,7 +685,7 @@ export default function AgreementCreatePage() {
             <Link to="/agreements">
               <Button variant="ghost">Cancel</Button>
             </Link>
-            <div className="flex items-center gap-3">
+            <div data-assistant-clear className="flex items-center gap-3">
               {saveError && <p role="alert" className="text-sm text-danger-fg">{saveError}</p>}
               <Button
                 variant="secondary"
@@ -706,10 +709,7 @@ export default function AgreementCreatePage() {
           <div className="rounded-xl bg-surface shadow-sm p-5 sticky top-6">
             <h3 className="text-sm font-semibold text-fg-secondary mb-3">Tips</h3>
             <ul className="flex flex-col gap-2.5 text-xs text-fg-muted leading-relaxed">
-              <li>• An agreement replaces keeping one PO open indefinitely — use it for house-account spend with no PO and no goods receipt.</li>
-              <li>• Every invoice matched to this agreement is flagged as a legacy settlement with a mandatory reason, since there is no receipt evidence yet.</li>
-              <li>• Not to Exceed is a warning only — it never blocks matching, approval, or payment.</li>
-              <li>• Grace Days lets an invoice dated shortly after Valid To still settle against this agreement.</li>
+              {AGREEMENT_TYPE_TIPS[agreementType].map((tip) => <li key={tip}>• {tip}</li>)}
             </ul>
           </div>
         </div>

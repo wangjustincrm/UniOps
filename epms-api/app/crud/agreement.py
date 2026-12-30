@@ -8,7 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.plant_time import plant_now, plant_today
 from app.crud import agreement_schedule
 from app.crud._list_order import lower_text, sort_clauses
-from app.crud._numbering import next_number
+from uniops_numbering import next_number
+from app.models.document_counter import DocumentCounter
 from app.models.agreement import PurchaseAgreement
 from app.schemas.agreement import (
     AgreementCreate,
@@ -25,7 +26,7 @@ EDITABLE_STATUSES = ("draft", "returned")
 
 async def _next_number(db: AsyncSession) -> str:
     ym = plant_now().strftime("%Y%m")
-    return await next_number(db, PurchaseAgreement.number, f"AGR-{ym}-", width=4)
+    return await next_number(db, PurchaseAgreement.number, f"AGR-{ym}-", width=4, counter=DocumentCounter)
 
 
 async def get_by_id(db: AsyncSession, agreement_id: uuid.UUID) -> PurchaseAgreement | None:
@@ -309,3 +310,33 @@ async def get_approval_events(db: AsyncSession, agreement_id: uuid.UUID):
         )
         for ev, full_name in result.all()
     ]
+
+
+# Non-approval actions written to the same trail, so Agreement Detail's Audit
+# History lists them (ISS-0276). The engine and the timelines read only
+# submit / approve / return / reject / cancel / recall, so these change no
+# approval state. Kept to deposit agreements: their attachments are the
+# deposit PA's only evidence (AGR-090 / AGR-092).
+DEPOSIT_EVENT_ATTACHMENT_ADDED = "attachment_added"
+DEPOSIT_EVENT_ATTACHMENT_REMOVED = "attachment_removed"
+DEPOSIT_EVENT_PA_CREATED = "deposit_pa_created"
+
+
+async def record_deposit_event(
+    db: AsyncSession, agr: PurchaseAgreement, action: str, user: dict, comment: str | None,
+) -> None:
+    """One Audit History row on a deposit agreement; no-op on other types."""
+    if agr.agreement_type != "deposit":
+        return
+    from app.models.approval import ApprovalEvent
+
+    db.add(ApprovalEvent(
+        document_type="agr",
+        document_id=agr.id,
+        document_number=agr.number,
+        step_idx=0,
+        action=action,
+        actor_id=uuid.UUID(user["sub"]),
+        actor_role=user.get("role") or "",
+        comment=comment,
+    ))

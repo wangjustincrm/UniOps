@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Routes, Route } from 'react-router-dom'
-import { TabStoreProvider, TabBar, TabHost, TabRouterSync, Sidebar as ShellSidebar, Topbar, UserMenu, useSidebarCollapsed } from '@uniops/shell'
+import { TabStoreProvider, TabHost, TabRouterSync, TabStrip, withTabRefresh, Sidebar as ShellSidebar, Topbar, UserMenu, roleLabel, useSidebarCollapsed } from '@uniops/shell'
 import type { TabMeta } from '@uniops/shell'
 import { oaRoutes } from '@/app/routes'
 import { useQuery } from '@tanstack/react-query'
@@ -8,7 +8,6 @@ import { Receipt, FileText, Settings, User, CheckSquare, Plane } from 'lucide-re
 import { api } from '@/lib/api'
 import { signOut } from '@/lib/signOut'
 import { useBranding } from '@/hooks/useBranding'
-import { TabQueryScope, TabRefreshButton } from './TabQueryScope'
 
 const PORTAL_URL = (import.meta.env.VITE_PORTAL_URL as string | undefined) || 'http://localhost:5174'
 
@@ -16,11 +15,9 @@ const PORTAL_URL = (import.meta.env.VITE_PORTAL_URL as string | undefined) || 'h
 // get a Refresh button beside the tab bar (as EPMS, UI-TAB-004). The Task Inbox
 // has its own Refresh button beside its title (as EPMS, DSH-021), so it is not
 // listed here. Create / edit forms and the admin settings forms are left out on
-// purpose — see TabQueryScope.
+// purpose — see TabQueryScope in @uniops/shell (shared by every module, ISS-0299).
 const REFRESHABLE_ROUTES = new Set(['/expenses', '/expenses/:id', '/travel', '/travel/:id'])
-const tabRoutes = oaRoutes.map((r) => REFRESHABLE_ROUTES.has(r.path)
-  ? { ...r, element: <TabQueryScope routes={oaRoutes}>{r.element}</TabQueryScope> }
-  : r)
+const tabRoutes = withTabRefresh(oaRoutes, REFRESHABLE_ROUTES)
 
 // ── Auth helpers ──────────────────────────────────────────────────────────────
 
@@ -111,8 +108,6 @@ function Sidebar({ mobileOpen, onClose }: { mobileOpen: boolean; onClose: () => 
 
 function Header({ onMobileMenuToggle }: { onMobileMenuToggle: () => void }) {
   const { user } = getStoredSession()
-  const role = user?.role ?? ''
-  const roleLabel = role.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
 
   return (
     <Topbar
@@ -121,7 +116,7 @@ function Header({ onMobileMenuToggle }: { onMobileMenuToggle: () => void }) {
       end={
         <UserMenu
           name={user?.full_name ?? 'User'}
-          subtitle={roleLabel}
+          subtitle={roleLabel(user?.role)}
           items={[{ label: 'Portal Home', icon: <User />, href: `${PORTAL_URL}/` }]}
           onSignOut={signOut}
         />
@@ -191,11 +186,7 @@ export default function AppLayout() {
         <div className="flex flex-1 flex-col overflow-hidden min-w-0">
           <Header onMobileMenuToggle={() => setMobileOpen(v => !v)} />
           <TabRouterSync routes={oaRoutes} />
-          {/* The tab strip scrolls sideways only (no ▲▼ arrows beside it). */}
-          <div className="flex shrink-0">
-            <div className="min-w-0 flex-1 [&>div]:overflow-y-hidden"><TabBar /></div>
-            <TabRefreshButton />
-          </div>
+          <TabStrip />
           <main className="relative flex-1 overflow-hidden">
             <TabHost routes={tabRoutes} pageClassName="mx-auto max-w-[1440px] p-6" />
           </main>

@@ -37,8 +37,8 @@ rules:
       - can I raise a PA on an agreement after Valid To
       - 过期的协议还能匹配发票吗
     answer: >
-      Yes, for a while. New invoices can be matched, and payment applications
-      raised, until Valid To plus the agreement's Grace Days (30 unless set
+      An expired agreement stays open for a while: new invoices can be matched,
+      and payment applications raised, until Valid To plus the agreement's Grace Days (30 unless set
       otherwise on the agreement), because a period's invoice always arrives
       after the period ends. After that, both are refused. Valid From is not
       checked, so invoices dated before it can still be matched to a back-dated
@@ -81,7 +81,7 @@ rules:
       - what happens when an agreement goes over its NTE
       - 超过协议金额上限还能付款吗
     answer: >
-      Yes. Not to Exceed is a warning only: going over it never blocks
+      Not to Exceed is a warning only: going over it never blocks
       matching, approval or payment, and adds no approval step. Agreement Detail
       shows how much has been consumed (the pre-tax total of the invoices
       matched to it) against the ceiling, and warns when it is exceeded. The

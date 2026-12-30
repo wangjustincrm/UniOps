@@ -8,8 +8,8 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ChevronLeft, ChevronRight, Download, Loader2, Mail, RefreshCw } from 'lucide-react'
-import { Button, Input, Modal as ShellModal, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useSort, Card } from '@uniops/shell'
+import { AlertTriangle, Download, Mail, RefreshCw } from 'lucide-react'
+import { Button, Input, Modal as ShellModal, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useSort, Card, ClampText, TableScroll, LoadingState, Spinner, Pagination } from '@uniops/shell'
 import { qboApi, ENTITY_TABS, type QboBackfillResult, type QboDetail } from '@/services/qboApi'
 import { financeDownload } from '@/lib/api'
 import { cn, formatDate, formatDateTime } from '@/lib/utils'
@@ -83,7 +83,7 @@ export default function QboMirrorPage() {
           {running && (
             <div className="rounded-lg border border-line px-3 py-3 text-sm">
               <div className="flex items-center gap-2 font-medium text-fg-secondary">
-                <Loader2 className="h-4 w-4 animate-spin" /> Running ({running.mode})…
+                <Spinner className="h-4 w-4 text-current" /> Running ({running.mode})…
               </div>
               <ul className="mt-2 grid grid-cols-2 gap-x-6 gap-y-0.5 font-mono text-xs text-fg-muted md:grid-cols-3">
                 {Object.entries(running.counters).map(([k, v]) => (
@@ -104,7 +104,7 @@ export default function QboMirrorPage() {
         </Card>
 
         {confirming && (
-          <ShellModal open onClose={() => setConfirming(false)} title="Full reload" closeOnBackdrop closeOnEscape={false}
+          <ShellModal open onClose={() => setConfirming(false)} title="Full reload" closeOnBackdrop
             icon={<AlertTriangle className="h-4 w-4 text-danger-fg" />} size="full" className="max-w-md"
             footer={<>
               <Button variant="secondary" size="sm" onClick={() => setConfirming(false)}>Cancel</Button>
@@ -175,7 +175,6 @@ function QboTabs() {
   const items = data?.items ?? []
   const cols = items[0] ? Object.keys(items[0]).filter((c) => c !== 'raw') : []
   const total = data?.total ?? 0
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   const switchTab = (slug: string) => {
     setTab(slug); setQ(''); setQInput(''); setPage(1); setOpenId(null); setExportError(null)
@@ -187,7 +186,7 @@ function QboTabs() {
       <Tabs items={ENTITY_TABS.map((t) => ({ key: t.slug, label: t.label }))} value={tab} onChange={switchTab} />
 
       <div className="flex flex-wrap items-center gap-2">
-        <form className="flex items-center gap-1"
+        <form role="search" className="flex items-center gap-1"
           onSubmit={(e) => { e.preventDefault(); setQ(qInput.trim()); setPage(1) }}>
           <Input
             value={qInput}
@@ -213,9 +212,7 @@ function QboTabs() {
             } finally {
               setExporting(false)
             }
-          }}
-        >
-          {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+          }} loading={exporting} icon={<Download className="h-4 w-4" />}>
           Export CSV
         </Button>
         {tab === 'vendors' && canSync && <VendorEmailBackfill />}
@@ -237,7 +234,7 @@ function QboTabs() {
 
       <div className="overflow-auto rounded-lg border border-line max-h-[70vh]">
         <Table density="compact">
-            <THead className="sticky top-0 z-10">
+            <THead>
               <Tr>
                 {cols.map((c) => (
                   <SortTh key={c} label={c} sortKey={c} sort={sort} onSort={onSort}
@@ -249,7 +246,7 @@ function QboTabs() {
             <TBody>
               {isFetching && (
                 <Tr><Td align="center" colSpan={cols.length || 1} className="text-fg-muted">
-                  <Loader2 className="mx-auto h-5 w-5 animate-spin" /></Td></Tr>
+                  <LoadingState className="py-0" /></Td></Tr>
               )}
               {!isFetching && items.length === 0 && (
                 <Tr><Td align="center" colSpan={cols.length || 1} className="text-fg-muted">No rows.</Td></Tr>
@@ -272,18 +269,8 @@ function QboTabs() {
         </Table>
       </div>
 
-      <div className="mt-3 flex items-center justify-between text-sm text-fg-muted">
-        <span>{total.toLocaleString()} row{total === 1 ? '' : 's'}</span>
-        <div className="flex items-center gap-2">
-          <Button variant="secondary" size="md" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1}>
-            <ChevronLeft className="h-4 w-4" /> Prev
-          </Button>
-          <span>Page {page} / {pageCount}</span>
-          <Button variant="secondary" size="md" onClick={() => setPage((p) => Math.min(pageCount, p + 1))} disabled={page >= pageCount}>
-            Next <ChevronRight className="h-4 w-4" />
-          </Button>
-        </div>
-      </div>
+      <Pagination page={page} pageSize={PAGE_SIZE} total={total} noun={total === 1 ? 'row' : 'rows'}
+                  onPageChange={setPage} className="mt-3" />
 
       {openId && <DetailModal entity={tab} id={openId} onClose={() => setOpenId(null)} />}
     </section>
@@ -315,9 +302,9 @@ function DetailModal({ entity, id, onClose }: { entity: string; id: string; onCl
   }
 
   return createPortal(
-    <ShellModal open onClose={onClose} title={<>{entity} · {id}</>} closeOnBackdrop closeOnEscape={false} size="full" className="max-w-3xl">
+    <ShellModal open onClose={onClose} title={<>{entity} · {id}</>} closeOnBackdrop size="full" className="max-w-3xl">
       {!data && (
-        <div className="py-8 text-center text-fg-muted"><Loader2 className="mx-auto h-5 w-5 animate-spin" /></div>
+        <LoadingState className="py-8" />
       )}
 
       {data && (
@@ -372,10 +359,7 @@ function DetailModal({ entity, id, onClose }: { entity: string; id: string; onCl
                     <Button variant="link"
                       type="button"
                       disabled={downloadingId === a.attachment_qbo_id}
-                      onClick={() => downloadAttachment(a.attachment_qbo_id)}
-                     
-                    >
-                      {downloadingId === a.attachment_qbo_id && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                      onClick={() => downloadAttachment(a.attachment_qbo_id)} loading={downloadingId === a.attachment_qbo_id}>
                       {a.attachment_qbo_id}
                     </Button>
                   </li>
@@ -418,12 +402,12 @@ function VendorEmailBackfill() {
       </Button>
 
       {confirming && (
-        <ShellModal open onClose={() => setConfirming(false)} busy={busy} title="Fill Remittance Emails" closeOnBackdrop closeOnEscape={false}
+        <ShellModal open onClose={() => setConfirming(false)} busy={busy} title="Fill Remittance Emails" closeOnBackdrop
           icon={<Mail className="h-4 w-4" />} size="full" className="max-w-md"
           footer={<>
             <Button variant="secondary" size="sm" disabled={busy} onClick={() => setConfirming(false)}>Cancel</Button>
-            <Button size="sm" disabled={busy} onClick={run}>
-              {busy && <Loader2 className="h-4 w-4 animate-spin" />} Fill emails
+            <Button size="sm" disabled={busy} onClick={run} loading={busy}>
+              Fill emails
             </Button>
           </>}>
           <div className="space-y-3">
@@ -438,7 +422,7 @@ function VendorEmailBackfill() {
       )}
 
       {result && (
-        <ShellModal open onClose={() => setResult(null)} title="Backfill result" closeOnBackdrop closeOnEscape={false} size="full" className="max-w-2xl">
+        <ShellModal open onClose={() => setResult(null)} title="Backfill result" closeOnBackdrop size="full" className="max-w-2xl">
           <p className="text-sm text-fg-secondary">
             {result.updated.length} filled · {result.skipped_has_value} already had a value ·{' '}
             {result.ambiguous.length} ambiguous · {result.unmatched_qbo.length} unmatched
@@ -447,8 +431,8 @@ function VendorEmailBackfill() {
           {result.updated.length > 0 && (
             <div>
               <h3 className="mb-1 text-sm font-semibold text-fg-secondary">Filled</h3>
-              <div className="overflow-hidden rounded-lg border border-line">
-                <Table density="compact">
+              <TableScroll scroll="x" bare className="rounded-lg border border-line">
+                <Table density="compact" fit>
                   <THead>
                     <Tr>
                       <Th>Code</Th>
@@ -460,13 +444,13 @@ function VendorEmailBackfill() {
                     {result.updated.map((u) => (
                       <Tr key={u.code}>
                         <Td className="whitespace-nowrap">{u.code}</Td>
-                        <Td>{u.name}</Td>
-                        <Td>{u.email}</Td>
+                        <Td><ClampText>{u.name}</ClampText></Td>
+                        <Td><ClampText>{u.email}</ClampText></Td>
                       </Tr>
                     ))}
                   </TBody>
                 </Table>
-              </div>
+              </TableScroll>
             </div>
           )}
 

@@ -5,12 +5,12 @@
  * declaration (answers + e-signature) in a read-only modal.
  */
 import { useState } from 'react'
-import { SortTh, useSort, sortParams, Input, TBody, THead, Table, Td, Th, Tr, Button, Card } from '@uniops/shell'
+import { SortTh, useSort, sortParams, Input, Pagination, TBody, THead, Table, Td, Th, Tr, Button, Card, ClampText, TableScroll } from '@uniops/shell'
 import { Eye, Search, ShieldCheck, ShieldAlert } from 'lucide-react'
 import {
   useAreaRules, useBrowseHealthDeclarations, type HealthDeclarationListItem,
 } from '@/services/api'
-import { zoneName } from '@/lib/visitOptions'
+import { healthDeclLabel, zoneName } from '@/lib/visitOptions'
 import { HealthDeclView } from '@/components/HealthDeclView'
 import { formatDate, formatDateTime } from '@/lib/utils'
 
@@ -31,11 +31,10 @@ export default function HealthDeclarationsPage() {
   })
   const items = data?.items ?? []
   const total = data?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
     <div>
-      <h1 className="text-2xl font-semibold text-fg">Health declarations</h1>
+      <h1 className="text-2xl font-semibold text-fg">Health Declarations</h1>
       <p className="mt-1 text-sm text-fg-muted">
         Signed GMP / Laboratory visitor health declarations.
       </p>
@@ -73,18 +72,19 @@ export default function HealthDeclarationsPage() {
       </div>
 
       {/* Table */}
-      <Card inset className="mt-4 overflow-x-auto">
-        <Table density="compact">
+      <Card inset className="mt-4 overflow-hidden">
+        <TableScroll scroll="x" bare>
+        <Table density="compact" fit>
           <THead>
             <Tr>
-              <SortTh label="Date" sortKey="visit_date" sort={sort} onSort={onSort} className="px-3 py-2" />
-              <SortTh label="Visitor" sortKey="visitor_name" sort={sort} onSort={onSort} className="px-3 py-2" />
-              <SortTh label="Company" sortKey="company" sort={sort} onSort={onSort} className="px-3 py-2" />
-              <SortTh label="Host" sortKey="host_name" sort={sort} onSort={onSort} className="px-3 py-2" />
-              <SortTh label="Zone" sortKey="access_area" sort={sort} onSort={onSort} className="px-3 py-2" />
-              <SortTh label="Result" sortKey="result" sort={sort} onSort={onSort} className="px-3 py-2" />
-              <SortTh label="Submitted" sortKey="updated_at" sort={sort} onSort={onSort} className="px-3 py-2" />
-              <Th />
+              <SortTh label="Date" sortKey="visit_date" sort={sort} onSort={onSort} className="py-2" />
+              <SortTh label="Visitor" sortKey="visitor_name" sort={sort} onSort={onSort} className="py-2" />
+              <SortTh label="Company" sortKey="company" sort={sort} onSort={onSort} className="py-2" />
+              <SortTh label="Host" sortKey="host_name" sort={sort} onSort={onSort} className="py-2" />
+              <SortTh label="Zone" sortKey="access_area" sort={sort} onSort={onSort} className="py-2" />
+              <SortTh label="Result" sortKey="result" sort={sort} onSort={onSort} className="py-2" />
+              <SortTh label="Submitted" sortKey="updated_at" sort={sort} onSort={onSort} className="py-2" />
+              <Th pin="end" />
             </Tr>
           </THead>
           <TBody>
@@ -95,12 +95,12 @@ export default function HealthDeclarationsPage() {
               <Tr><Td align="center" colSpan={8} className="text-fg-muted">No declarations found.</Td></Tr>
             )}
             {items.map((it) => (
-              <Tr key={it.id} className="hover:bg-surface-subtle">
-                <Td>{formatDate(it.visit_date)}</Td>
-                <Td className="font-medium text-fg">{it.visitor_name}</Td>
-                <Td className="text-fg-secondary">{it.company}</Td>
-                <Td className="text-fg-secondary">{it.host_name}</Td>
-                <Td className="text-fg-secondary">{zoneName(areaRules, it.access_area)}</Td>
+              <Tr key={it.id} className="group hover:bg-surface-subtle">
+                <Td className="whitespace-nowrap">{formatDate(it.visit_date)}</Td>
+                <Td className="font-medium text-fg"><ClampText>{it.visitor_name}</ClampText></Td>
+                <Td className="text-fg-secondary"><ClampText>{it.company}</ClampText></Td>
+                <Td className="text-fg-secondary"><ClampText>{it.host_name}</ClampText></Td>
+                <Td className="text-fg-secondary"><ClampText>{zoneName(areaRules, it.access_area)}</ClampText></Td>
                 <Td>
                   <span className={
                     'inline-flex items-center gap-1 text-xs font-medium ' +
@@ -109,11 +109,11 @@ export default function HealthDeclarationsPage() {
                     {it.result === 'passed'
                       ? <ShieldCheck className="h-3.5 w-3.5" />
                       : <ShieldAlert className="h-3.5 w-3.5" />}
-                    {it.result}
+                    {healthDeclLabel(it.result)}
                   </span>
                 </Td>
-                <Td className="text-fg-muted">{formatDateTime(it.updated_at)}</Td>
-                <Td align="right">
+                <Td className="text-fg-muted whitespace-nowrap">{formatDateTime(it.updated_at)}</Td>
+                <Td align="right" pin="end" className="group-hover:bg-surface-subtle">
                   <Button variant="secondary" size="xs"
                     onClick={() => setView(it)}
                    
@@ -125,32 +125,14 @@ export default function HealthDeclarationsPage() {
             ))}
           </TBody>
         </Table>
+        </TableScroll>
       </Card>
 
       {error && <p className="mt-2 text-xs text-danger-fg">{error.message}</p>}
 
       {/* Pagination */}
       {total > PAGE_SIZE && (
-        <div className="mt-3 flex items-center justify-between text-xs text-fg-muted">
-          <span>{total} total</span>
-          <div className="flex items-center gap-2">
-            <Button variant="secondary" size="xs"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => p - 1)}
-             
-            >
-              Prev
-            </Button>
-            <span>Page {page} / {totalPages}</span>
-            <Button variant="secondary" size="xs"
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => p + 1)}
-             
-            >
-              Next
-            </Button>
-          </div>
-        </div>
+        <Pagination page={page} pageSize={PAGE_SIZE} total={total} onPageChange={setPage} className="mt-3" />
       )}
 
       {view && (

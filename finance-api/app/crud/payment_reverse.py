@@ -45,7 +45,7 @@ from app.models.journal_voucher import JournalVoucher, JournalVoucherLine
 from app.models.mirrors import Invoice, Task
 from app.models.pa import PaymentApplication
 from app.models.payment import PaymentRecord
-from app.models.payment_batch import EXECUTED, REVERSED, PaymentBatch, PaymentBatchLine
+from app.models.payment_batch import HAS_PAYMENTS, REVERSED, PaymentBatch, PaymentBatchLine
 from app.models.posting import PostingEvent
 from app.models.vendor_credit import (
     AVAILABLE,
@@ -217,7 +217,9 @@ async def reverse_batch(db: AsyncSession, batch: PaymentBatch, user: dict, reaso
     reason = (reason or "").strip()
     if not reason:
         raise ValueError("A reason is required to reverse a payment batch")
-    if batch.status != EXECUTED:
+    # A partly paid batch reverses its paid lines like an executed one; a
+    # failed batch paid nothing, so there is nothing to reverse (ISS-0415).
+    if batch.status not in HAS_PAYMENTS:
         raise ValueError(f"Only an executed batch can be reversed (this one is {batch.status})")
     actor_name = await payment_execute._actor_name(db, uuid.UUID(user["sub"]))
 

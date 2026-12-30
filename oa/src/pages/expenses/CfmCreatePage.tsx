@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { BackLink } from '@/components/BackLink'
-import { useReplaceTab, Button, Input, Select, Textarea, Card } from '@uniops/shell'
+import { useReplaceTab, Button, Input, Select, Textarea, Card, LoadingState } from '@uniops/shell'
 import { oaRoutes } from '@/app/routes'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, Loader2 } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import { api } from '@/lib/api'
 import { todayLocal } from '@/lib/utils'
 import { useEditableClaim, useSaveClaim, type EditableFormProps } from '@/lib/editableClaim'
@@ -142,9 +142,7 @@ export default function CfmCreatePage({ editClaimId }: EditableFormProps = {}) {
   }
 
   if (isLoading || loadingClaim) return (
-    <div className="flex items-center justify-center py-16">
-      <Loader2 className="h-6 w-6 animate-spin text-fg-muted" />
-    </div>
+    <LoadingState />
   )
 
   if (loadError) return <ErrorBanner message={loadError.message} />
@@ -201,6 +199,7 @@ export default function CfmCreatePage({ editClaimId }: EditableFormProps = {}) {
       <Button type="submit" size="sm" disabled={mutation.isPending} className="self-start">
         {mutation.isPending ? 'Saving…' : editing ? 'Save Changes' : 'Save Draft'}
       </Button>
+      {mutation.dialog}
     </form>
   )
 }

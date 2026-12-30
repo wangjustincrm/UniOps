@@ -1,9 +1,9 @@
 import { useRef, useState, useEffect, useCallback } from 'react'
-import { createPortal } from 'react-dom'
 import { Plus, X, GripVertical, Search, Package } from 'lucide-react'
-import { cn, formatCAD } from '@/lib/utils'
+import { cn, formatAmount, formatCAD } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import type { PrLineItem, ProcurementType } from '@/types'
+import { PRICE_REQUIRED, parsePrice } from './linePrice'
 import { useUomCodes } from '@/hooks/useUoms'
 import { useParts } from '@/hooks/useParts'
 import type { ApiPart } from '@/services/parts'
@@ -11,7 +11,7 @@ import { PartThumbnail } from '@/pages/parts/PartsListPage'
 import { useQuery } from '@tanstack/react-query'
 import { mdmApi } from '@/lib/api'
 
-import { Input, MenuItem, PickerTrigger, Select, TBody, THead, Table, Td, Th, Tr, Badge, Card } from '@uniops/shell'
+import { DropdownPortal, Input, MenuItem, PickerTrigger, useAnchorRect, Select, TBody, THead, Table, Td, Th, Tr, Badge, Card, currencyPrefix } from '@uniops/shell'
 function newLine(): PrLineItem {
   return {
     id: crypto.randomUUID(),
@@ -27,8 +27,11 @@ function newLine(): PrLineItem {
 }
 
 function recompute(item: PrLineItem): PrLineItem {
-  return { ...item, lineTotal: Math.round(item.qty * item.unitPrice * 100) / 100 }
+  // An empty price (NaN) totals 0 until it is filled in (ISS-0387).
+  const price = Number.isFinite(item.unitPrice) ? item.unitPrice : 0
+  return { ...item, lineTotal: Math.round(item.qty * price * 100) / 100 }
 }
+
 
 // Unit price may be 0 or negative (PRD §3.2.1 / §3.12.1), so the box shows the
 // text being typed rather than re-deriving it from the number: `value || ''`
@@ -44,16 +47,16 @@ function UnitPriceInput({ value, onChange, ...rest }: {
   error?: boolean
   inputSize?: 'sm' | 'md'
 }) {
-  const [text, setText] = useState(() => String(value))
+  const [text, setText] = useState(() => (Number.isFinite(value) ? String(value) : ''))
   useEffect(() => {
-    setText((t) => ((parseFloat(t) || 0) === value ? t : String(value)))
+    setText((t) => (Object.is(parsePrice(t), value) ? t : Number.isFinite(value) ? String(value) : ''))
   }, [value])
   return (
     <Input
       type="number"
       step="0.01"
       value={text}
-      onChange={(e) => { setText(e.target.value); onChange(parseFloat(e.target.value) || 0) }}
+      onChange={(e) => { setText(e.target.value); onChange(parsePrice(e.target.value)) }}
       onFocus={(e) => e.target.select()}
       {...rest}
     />
@@ -71,6 +74,9 @@ interface PrLineItemsProps {
   items: PrLineItem[]
   onChange: (items: PrLineItem[]) => void
   errors?: Record<string, LineErrors>   // keyed by index string e.g. "0", "1"
+  /** The document's currency, so a USD PR / PO shows "US$…" and not "CA$…"
+   *  (ISS-0307). Default CAD. */
+  currency?: string
 }
 
 // Exported so procurementTypes.test.ts can pin them: these two rules are the
@@ -88,43 +94,26 @@ interface PartsPickerProps {
   hasError?: boolean
 }
 
+// Search box (~50 px) + results list (max-h-60 = 240 px) + borders.
+const PARTS_PANEL_HEIGHT = 300
+
 function PartsPicker({ value, onSelect, onClear, hasError }: PartsPickerProps) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
 
   const { data: partsData } = useParts({ active_only: true, search: query || undefined, page_size: 50 })
   const activeParts = partsData?.items ?? []
-  const [pos, setPos] = useState({ top: 0, left: 0, width: 0 })
-  const inputRef = useRef<HTMLInputElement>(null)
-  const dropdownRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLDivElement>(null)
+  // The Shell's anchored panel: placed against the viewport (position: fixed),
+  // follows scrolling, and opens upward when the list does not fit below. It
+  // used to add the page scroll to a fixed position and never flip, so near the
+  // bottom of the screen only the search box showed (ISS-0400).
+  const rect = useAnchorRect(open, inputRef)
 
   const filtered = activeParts
 
-  const openDropdown = useCallback(() => {
-    if (!inputRef.current) return
-    const rect = inputRef.current.getBoundingClientRect()
-    setPos({
-      top: rect.bottom + window.scrollY + 4,
-      left: rect.left + window.scrollX,
-      width: Math.max(rect.width, 360),
-    })
-    setOpen(true)
-  }, [])
-
-  useEffect(() => {
-    if (!open) return
-    const handler = (e: MouseEvent) => {
-      if (
-        !inputRef.current?.contains(e.target as Node) &&
-        !dropdownRef.current?.contains(e.target as Node)
-      ) {
-        setOpen(false)
-        setQuery('')
-      }
-    }
-    document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
-  }, [open])
+  const openDropdown = useCallback(() => setOpen(true), [])
+  const close = useCallback(() => { setOpen(false); setQuery('') }, [])
 
   const handleSelect = (part: ApiPart) => {
     onSelect(part)
@@ -142,7 +131,7 @@ function PartsPicker({ value, onSelect, onClear, hasError }: PartsPickerProps) {
             open && 'border-primary-600 ring-1 ring-primary-600'
           )}
           onClick={openDropdown}
-          ref={inputRef as unknown as React.RefObject<HTMLDivElement>}
+          ref={inputRef}
         >
           <Search className="h-3 w-3 shrink-0 text-fg-muted" />
           <span className={cn('flex-1 truncate', value ? 'text-fg' : 'text-fg-muted')}>
@@ -160,11 +149,13 @@ function PartsPicker({ value, onSelect, onClear, hasError }: PartsPickerProps) {
         </div>
       </div>
 
-      {open && createPortal(
-        <div
-          ref={dropdownRef}
-          style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width, zIndex: 9999 }}
-          className="flex flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-lg"
+      {open && rect && (
+        <DropdownPortal
+          anchorRect={rect}
+          onClose={close}
+          width={Math.max(rect.width, 360)}
+          flipHeight={PARTS_PANEL_HEIGHT}
+          className="flex max-h-none flex-col overflow-hidden py-0 shadow-lg"
         >
           {/* Search box inside dropdown */}
           <div className="border-b border-line-subtle p-2">
@@ -226,8 +217,7 @@ function PartsPicker({ value, onSelect, onClear, hasError }: PartsPickerProps) {
               ))
             )}
           </div>
-        </div>,
-        document.body
+        </DropdownPortal>
       )}
     </div>
   )
@@ -291,7 +281,7 @@ function MaterialsPicker({ value, onSelect, onClear, hasError }: MaterialsPicker
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Search part no or description…"
-                className="flex-1"
+                bare className="flex-1"
               />
             </div>
           </div>
@@ -323,7 +313,10 @@ function MaterialsPicker({ value, onSelect, onClear, hasError }: MaterialsPicker
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
-export function PrLineItems({ procurementType, items, onChange, errors = {} }: PrLineItemsProps) {
+export function PrLineItems({ procurementType, items, onChange, errors = {}, currency = 'CAD' }: PrLineItemsProps) {
+  // The unit-price box shows the document's currency, not a bare "$" (ISS-0307: CA$, US$, €, or the code).
+  const pricePrefix = currencyPrefix(currency).trim()
+  const pricePad = pricePrefix.length > 1 ? 'pl-9' : 'pl-5'
   const hasMaterial = showMaterialId(procurementType)
   const isType3 = isSparePartsType(procurementType)
   const isType1 = procurementType === 1
@@ -409,7 +402,7 @@ export function PrLineItems({ procurementType, items, onChange, errors = {} }: P
       <div className="hidden md:block overflow-x-auto rounded-lg border border-line">
         <Table density="compact" className={cn('w-full text-sm', isType3 ? 'min-w-[740px]' : 'min-w-[860px]')}>
           <THead>
-            <Tr className="bg-surface-subtle">
+            <Tr>
               <Th className="w-8">#</Th>
               <Th className={cn('px-3 py-2.5 text-left text-xs font-semibold text-fg-secondary', isType3 ? 'min-w-[220px]' : 'min-w-[180px]')}>
                 Description <span className="text-danger-fg">*</span>
@@ -428,7 +421,7 @@ export function PrLineItems({ procurementType, items, onChange, errors = {} }: P
               {/* Wide enough to read the chosen unit: at w-16 the select showed
                   only its first letter beside the arrow (ISS-0225). */}
               <Th className="w-28">Unit</Th>
-              <Th align="right" className="w-28 ">
+              <Th align="right" className="w-32 ">
                 Unit Price <span className="text-danger-fg">*</span>
               </Th>
               <Th align="right" className="w-24 ">
@@ -559,22 +552,25 @@ export function PrLineItems({ procurementType, items, onChange, errors = {} }: P
                   {/* Unit Price */}
                   <Td>
                     <div className="relative">
-                      <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-fg-muted">$</span>
+                      <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-fg-muted">{pricePrefix}</span>
                       <UnitPriceInput
                         value={item.unitPrice}
                         onChange={(unitPrice) => update(i, { unitPrice })}
                         inputSize="sm"
                         error={!!rowErrors.unitPrice}
-                        className="pl-5 pr-2 text-right font-mono"
+                        className={cn(pricePad, 'pr-2 text-right font-mono')}
                         aria-invalid={!!rowErrors.unitPrice}
                       />
                     </div>
+                    {rowErrors.unitPrice && (
+                      <p className="mt-0.5 text-2xs text-danger-fg">{rowErrors.unitPrice}</p>
+                    )}
                   </Td>
 
                   {/* Line Total */}
                   <Td align="right">
                     <span className={cn('amount text-sm', item.lineTotal > 0 ? 'text-fg' : 'text-fg-faint')}>
-                      {formatCAD(item.lineTotal)}
+                      {formatAmount(item.lineTotal, currency)}
                     </span>
                   </Td>
 
@@ -616,9 +612,9 @@ export function PrLineItems({ procurementType, items, onChange, errors = {} }: P
             Add Line
           </Button>
           <div className="flex items-center gap-3">
-            <span className="text-xs font-medium text-fg-muted">Total (CAD)</span>
+            <span className="text-xs font-medium text-fg-muted">Total ({currency})</span>
             <span className={cn('amount text-base font-semibold', total > 0 ? 'text-fg' : 'text-fg-faint')}>
-              {formatCAD(total)}
+              {formatAmount(total, currency)}
             </span>
           </div>
         </div>
@@ -725,13 +721,18 @@ export function PrLineItems({ procurementType, items, onChange, errors = {} }: P
                 <div className="flex flex-col gap-1">
                   <label className="text-xs text-fg-muted">Unit Price *</label>
                   <div className="relative">
-                    <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-fg-muted">$</span>
+                    <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-fg-muted">{pricePrefix}</span>
                     <UnitPriceInput
                       value={item.unitPrice}
                       onChange={(unitPrice) => update(i, { unitPrice })}
-                      className="pl-5 pr-2 text-right font-mono"
+                      error={!!rowErrors.unitPrice}
+                      className={cn(pricePad, 'pr-2 text-right font-mono')}
+                      aria-invalid={!!rowErrors.unitPrice}
                     />
                   </div>
+                  {rowErrors.unitPrice && (
+                    <p className="text-2xs text-danger-fg">{rowErrors.unitPrice}</p>
+                  )}
                 </div>
               </div>
 
@@ -750,7 +751,7 @@ export function PrLineItems({ procurementType, items, onChange, errors = {} }: P
 
               <div className="flex items-center justify-between rounded bg-surface-subtle px-2 py-1.5">
                 <span className="text-xs text-fg-muted">Line Total</span>
-                <span className="amount text-sm font-semibold text-fg">{formatCAD(item.lineTotal)}</span>
+                <span className="amount text-sm font-semibold text-fg">{formatAmount(item.lineTotal, currency)}</span>
               </div>
             </div>
           )
@@ -762,9 +763,9 @@ export function PrLineItems({ procurementType, items, onChange, errors = {} }: P
         </Button>
 
         <Card inset className="flex items-center justify-between px-4 py-3">
-          <span className="text-sm font-semibold text-fg-secondary">Total (CAD)</span>
+          <span className="text-sm font-semibold text-fg-secondary">Total ({currency})</span>
           <span className={cn('amount text-lg font-semibold', total > 0 ? 'text-fg' : 'text-fg-faint')}>
-            {formatCAD(total)}
+            {formatAmount(total, currency)}
           </span>
         </Card>
       </div>
@@ -784,7 +785,7 @@ export function validateLineItems(items: PrLineItem[]): Record<string, LineError
     if (!item.qty || item.qty <= 0) e.qty = 'Must be > 0'
     // unit price may be 0 or negative (discount / rebate / credit line); only a
     // missing / non-numeric value is an error. Applies to both PR and PO forms.
-    if (!Number.isFinite(item.unitPrice)) e.unitPrice = 'Required'
+    if (!Number.isFinite(item.unitPrice)) e.unitPrice = PRICE_REQUIRED
     if (Object.keys(e).length) errs[String(i)] = e
   })
   return errs

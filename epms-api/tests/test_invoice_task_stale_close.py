@@ -133,7 +133,7 @@ async def test_credit_note_request_keeps_the_exception_task_open(admin_client):
 
     open_tasks = await _tasks(inv["id"], "resolve_exception")
     assert len(open_tasks) == 1, "credit note requested ≠ done: the task must stay open"
-    assert open_tasks[0].title.startswith("Awaiting credit note")
+    assert open_tasks[0].title == f"Awaiting Credit Note — {inv['internal_ref']}"  # ISS-0272
     assert "Vendor to credit 10 units" in open_tasks[0].description
 
     r = await admin_client.post(f"{INV_URL}/{inv['id']}/exception",

@@ -13,15 +13,15 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { AlertTriangle, Check, Loader2, Search } from 'lucide-react'
-import { Button, Input, MenuItem, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card } from '@uniops/shell'
+import { AlertTriangle, Check, Search } from 'lucide-react'
+import { Button, Input, MenuItem, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 import {
   qboCreditImportApi,
   type ImportRunResponse,
   type VendorOption,
 } from '@/services/qboCreditImport'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
-import { cn, formatDateTime } from '@/lib/utils'
+import { cn, formatAmount, formatDateTime } from '@/lib/utils'
 
 const STORAGE_KEY = 'qbo-credit-import-decisions'
 
@@ -59,9 +59,10 @@ function saveDecisions(d: Decisions) {
   }
 }
 
-function money(v: string): string {
+// "CA$1,234.00": the currency before the number (ISS-0307).
+function money(v: string, ccy?: string | null): string {
   const n = Number(v)
-  return Number.isNaN(n) ? v : n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return Number.isNaN(n) ? v : formatAmount(n, ccy || 'CAD')
 }
 
 export default function QboCreditImportPage() {
@@ -185,7 +186,8 @@ export default function QboCreditImportPage() {
               and correct it by hand. After cutover, vendor credits should be applied
               only in UniOps; two ledgers decrementing independently will double-spend.
             </p>
-            <Table density="compact">
+            <TableScroll scroll="x" bare>
+            <Table density="compact" fit>
               <THead>
                 <Tr>
                   <SortTh label="Credit" sortKey="credit" sort={driftSort.sort} onSort={driftSort.onSort} className="py-1 pr-3 font-medium" />
@@ -198,20 +200,23 @@ export default function QboCreditImportPage() {
               <TBody>
                 {driftSort.rows.map((d) => (
                   <Tr key={d.source_ref} className="border-warning-line">
-                    <Td className="pr-3 font-mono text-xs">{d.credit_number}</Td>
-                    <Td className="pr-3">{d.vendor_name}</Td>
-                    <Td align="right" className="pr-3 tabular-nums">{money(d.imported_total)}</Td>
-                    <Td align="right" className="pr-3 tabular-nums">{money(d.qbo_balance)}</Td>
-                    <Td align="right" className="tabular-nums">{money(d.applied_amount)}</Td>
+                    <Td className="pr-3 font-mono text-xs whitespace-nowrap">{d.credit_number}</Td>
+                    <Td className="pr-3"><ClampText>{d.vendor_name}</ClampText></Td>
+                    <Td align="right" className="pr-3 tabular-nums whitespace-nowrap">{money(d.imported_total)}</Td>
+                    <Td align="right" className="pr-3 tabular-nums whitespace-nowrap">{money(d.qbo_balance)}</Td>
+                    <Td align="right" className="tabular-nums whitespace-nowrap">{money(d.applied_amount)}</Td>
                   </Tr>
                 ))}
               </TBody>
             </Table>
+            </TableScroll>
           </section>
         )}
 
-        <Card inset as="section" className="overflow-auto">
-          <Table density="compact">
+        <Card inset as="section" className="overflow-hidden">
+          {/* ISS-0322: scrolls sideways only on a narrow window */}
+          <TableScroll scroll="x" bare>
+          <Table density="compact" fit>
             <THead>
               <Tr>
                 <SortTh label="QuickBooks vendor" sortKey="vendor" sort={candSort.sort} onSort={candSort.onSort} className="border-b border-line bg-surface-subtle px-3 py-2 font-medium" />
@@ -225,7 +230,7 @@ export default function QboCreditImportPage() {
             <TBody>
               {isLoading && (
                 <Tr><Td align="center" colSpan={6} className="text-fg-muted">
-                  <Loader2 className="mx-auto h-5 w-5 animate-spin" /></Td></Tr>
+                  <LoadingState className="py-0" /></Td></Tr>
               )}
               {!isLoading && candidates.length === 0 && (
                 <Tr><Td align="center" colSpan={6} className="text-fg-muted">
@@ -236,9 +241,9 @@ export default function QboCreditImportPage() {
                 const chosen = decisions.chosen[c.qbo_vendor_id] ?? null
                 return (
                   <Tr key={c.qbo_vendor_id} className={cn('border-t border-line-subtle', skipped && 'opacity-50')}>
-                    <Td>{c.qbo_display_name ?? '—'}</Td>
+                    <Td><ClampText className="min-w-32">{c.qbo_display_name ?? '—'}</ClampText></Td>
                     <Td align="right" className="tabular-nums">{c.credit_count}</Td>
-                    <Td align="right" className="tabular-nums">{money(c.credit_total)}</Td>
+                    <Td align="right" className="tabular-nums whitespace-nowrap">{money(c.credit_total, c.currencies.length === 1 ? c.currencies[0] : null)}</Td>
                     <Td className="text-xs text-fg-secondary">{c.currencies.join(', ')}</Td>
                     <Td>
                       <VendorPicker
@@ -270,6 +275,7 @@ export default function QboCreditImportPage() {
               })}
             </TBody>
           </Table>
+          </TableScroll>
         </Card>
 
         <section className="flex flex-wrap items-center gap-3">
@@ -277,10 +283,7 @@ export default function QboCreditImportPage() {
             type="button"
             
             disabled={run.isPending || mappedCount === 0}
-            onClick={() => { if (!run.isPending) run.mutate(true) }}
-          >
-            {run.isPending && run.variables === true
-              ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            onClick={() => { if (!run.isPending) run.mutate(true) }} loading={run.isPending && run.variables === true}>
             Preview {mappedCount > 0 ? `(${mappedCount} vendors)` : ''}
           </Button>
           <Button size="md"
@@ -288,10 +291,7 @@ export default function QboCreditImportPage() {
             
             // Import unlocks only after a preview of the CURRENT mapping.
             disabled={run.isPending || !preview || preview.imported === 0}
-            onClick={() => { if (!run.isPending) run.mutate(false) }}
-          >
-            {run.isPending && run.variables === false
-              ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+            onClick={() => { if (!run.isPending) run.mutate(false) }} loading={run.isPending && run.variables === false} icon={<Check className="h-4 w-4" />}>
             Import
           </Button>
           {mappedCount === 0 && (
@@ -343,9 +343,9 @@ function RunSummary({ run }: { run: ImportRunResponse }) {
       )}
 
       {run.rows.length > 0 && (
-        <div className="max-h-72 overflow-auto rounded-lg border border-line">
-          <Table density="compact">
-            <THead className="sticky top-0">
+        <TableScroll bare maxHeight="max-h-72" className="rounded-lg border border-line">
+          <Table density="compact" fit>
+            <THead>
               <Tr>
                 <Th className="border-b border-line bg-surface-subtle">Credit note</Th>
                 <Th className="border-b border-line bg-surface-subtle">Vendor</Th>
@@ -356,15 +356,15 @@ function RunSummary({ run }: { run: ImportRunResponse }) {
             <TBody>
               {run.rows.map((r) => (
                 <Tr key={r.qbo_id}>
-                  <Td className="font-mono text-xs">{r.vendor_credit_number}</Td>
-                  <Td>{r.vendor_name}</Td>
-                  <Td align="right" className="tabular-nums">{money(r.amount)}</Td>
+                  <Td className="font-mono text-xs whitespace-nowrap">{r.vendor_credit_number}</Td>
+                  <Td><ClampText>{r.vendor_name}</ClampText></Td>
+                  <Td align="right" className="tabular-nums whitespace-nowrap">{money(r.amount, r.currency)}</Td>
                   <Td className="text-xs text-fg-secondary">{r.currency}</Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
-        </div>
+        </TableScroll>
       )}
     </Card>
   )

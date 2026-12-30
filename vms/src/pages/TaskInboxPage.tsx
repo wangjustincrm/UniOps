@@ -6,13 +6,15 @@
  * doc_type deeplinks to the page that lets the assignee actually do the
  * thing.
  */
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Inbox, ArrowRight, Clock, ShieldCheck, HardHat, UserCheck } from 'lucide-react'
+import { Inbox, ArrowRight, Clock, ShieldCheck, HardHat, UserCheck, ChevronDown, ChevronRight } from 'lucide-react'
 import { useMyVmsTasks } from '@/services/api'
 import { timeAgo } from '@/lib/utils'
 import { groupTasks } from '@/lib/groupTasks'
+import { vmsRoleLabel } from '@/lib/vmsRoles'
 
-import { Badge, Card, cardClass } from '@uniops/shell'
+import { Badge, Button, Card, cardClass } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 function taskHref(docType: string, docId: string): string {
   if (docType === 'vms_train' || docType === 'vms_ppe') {
@@ -42,6 +44,16 @@ const VMS_GROUP_LABELS: Record<string, string> = {
 export default function TaskInboxPage() {
   const { data, isLoading } = useMyVmsTasks()
   const tasks = data ?? []
+  // Group headers collapse, as in the EPMS Task Inbox (EPMS.md "group headers
+  // collapse"; Cassie 30/11: same behaviour in the VMS inbox).
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+  const toggleGroup = (key: string) =>
+    setCollapsed((s) => {
+      const next = new Set(s)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
   const groups = groupTasks(
     tasks,
     (t) => t.document_type,
@@ -79,14 +91,26 @@ export default function TaskInboxPage() {
 
         {!isLoading && tasks.length > 0 && (
           <div className="flex flex-col gap-6">
-            {groups.map((group) => (
+            {groups.map((group) => {
+              const isCollapsed = collapsed.has(group.key)
+              return (
               <section key={group.key}>
-                <div className="mb-2 flex items-center gap-2">
+                <Button
+                  variant="subtle"
+                  size="sm"
+                  onClick={() => toggleGroup(group.key)}
+                  aria-expanded={!isCollapsed}
+                  className="-ml-2 mb-2 gap-2 px-2"
+                >
+                  {isCollapsed
+                    ? <ChevronRight className="h-4 w-4 text-fg-muted" />
+                    : <ChevronDown className="h-4 w-4 text-fg-muted" />}
                   <h3 className="text-sm font-semibold text-fg-secondary">{group.label}</h3>
                   <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-surface-sunken px-1.5 text-2xs font-semibold text-fg-muted">
                     {group.items.length}
                   </span>
-                </div>
+                </Button>
+                {!isCollapsed && (
                 <ul className={cn(cardClass({ inset: true }), 'divide-y divide-line-subtle overflow-hidden')}>
                   {group.items.map((t) => (
                     <li key={t.id}>
@@ -101,7 +125,7 @@ export default function TaskInboxPage() {
                               {t.title || `Visit ${t.document_number}`}
                             </p>
                             <p className="mt-0.5 flex items-center gap-3 text-xs text-fg-muted">
-                              <span>{t.assigned_role.replace(/_/g, ' ')}</span>
+                              <span>{vmsRoleLabel(t.assigned_role)}</span>
                               <span className="inline-flex items-center gap-1">
                                 <Clock className="h-3 w-3" />
                                 {timeAgo(t.created_at)}
@@ -119,8 +143,10 @@ export default function TaskInboxPage() {
                     </li>
                   ))}
                 </ul>
+                )}
               </section>
-            ))}
+              )
+            })}
           </div>
         )}
       </div>

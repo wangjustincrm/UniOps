@@ -414,7 +414,8 @@ def test_gr_without_pr_rule_matches_the_code():
     from app.crud import gr as gr_crud
 
     answer = _rules("gr")["gr_without_pr"]
-    assert answer.startswith("Nobody") and "System Admins" in answer
+    # A statement, not "Nobody." (ISS-0262: a card is said to other questions too).
+    assert "has no requester or" in answer and "System Admins" in answer
     src = inspect.getsource(gr_crud._auto_complete_requester_steps)
     assert '"collected" if gr.gr_type == "physical" else "confirmed"' in src
     assert "no PR" in doc_type_guide.RECEIPT_SERVICE

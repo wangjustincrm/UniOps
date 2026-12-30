@@ -1,5 +1,5 @@
 import { useState, type ChangeEvent } from 'react'
-import { Plus, Pencil, Loader2 } from 'lucide-react'
+import { Plus, Pencil } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useDepartments } from '@/hooks/useDepartments'
@@ -7,8 +7,8 @@ import { useCostCenters } from '@/hooks/useCostCenters'
 import { useVendors } from '@/hooks/useVendors'
 import { useFreightCarriersAll, useFreightSettings, useSaveCarrier, useSaveFreightSettings } from '@/hooks/useFreight'
 import type { FreightCarrier } from '@/services/freight'
-import { CostCenterSelect, Modal, SELECT_CLS, TH_CLS, errorMessage } from './freightUi'
-import { SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, Td, Th, Tr, Card } from '@uniops/shell'
+import { CostCenterSelect } from './freightUi'
+import { SortTh, useSortableRows, Checkbox, Modal, Select, TBody, THead, Table, Td, Th, Tr, Card, LoadingState, Spinner, errorText } from '@uniops/shell'
 
 /** Couriers paid through Freight. Doubles as the whitelist: only a vendor set
  *  up here can be paid by a Freight PA (design §1.1). epms.freight.admin only. */
@@ -45,21 +45,22 @@ export function CarriersTab() {
         </Button>
       </div>
       {isLoading ? (
-        <div className="flex justify-center py-12"><Loader2 className="h-5 w-5 animate-spin text-fg-faint" /></div>
+        <LoadingState className="py-12" />
       ) : carriers.length === 0 ? (
         <p className="py-12 text-center text-sm text-fg-muted">No carriers yet. Add UPS, FedEx, Purolator…</p>
       ) : (
         <div className="overflow-x-auto">
-          <Table density="compact">
+          {/* ISS-0322: scrolls sideways only on a narrow window; Edit stays pinned */}
+          <Table fit>
             <THead>
               <Tr>
-                <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className={TH_CLS} />
-                <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className={TH_CLS} />
-                <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className={TH_CLS} />
-                <SortTh label="Tracking pattern" sortKey="tracking_pattern" sort={sort} onSort={onSort} className={TH_CLS} />
-                <SortTh label="Default cost center" sortKey="default_cost_center" sort={sort} onSort={onSort} className={TH_CLS} />
-                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className={TH_CLS} />
-                <Th className={TH_CLS} />
+                <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} />
+                <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} />
+                <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} />
+                <SortTh label="Tracking pattern" sortKey="tracking_pattern" sort={sort} onSort={onSort} />
+                <SortTh label="Default cost center" sortKey="default_cost_center" sort={sort} onSort={onSort} />
+                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} />
+                <Th pin="end" />
               </Tr>
             </THead>
             <TBody>
@@ -73,7 +74,7 @@ export function CarriersTab() {
                   <Td>
                     <span className={c.is_active ? 'text-success-fg' : 'text-fg-muted'}>{c.is_active ? 'Active' : 'Inactive'}</span>
                   </Td>
-                  <Td align="right">
+                  <Td align="right" pin="end">
                     <Button variant="link" onClick={() => setEditing(c)} className="text-xs">
                       <Pencil className="h-3.5 w-3.5" /> Edit
                     </Button>
@@ -110,7 +111,7 @@ function ProjectFreightSetting({ costCenters, departments }: {
   const change = (id: string) => {
     if (save.isPending) return
     setError(null)
-    save.mutate(id || null, { onError: (e) => setError(errorMessage(e, 'Could not save the setting')) })
+    save.mutate(id || null, { onError: (e) => setError(errorText(e, 'Could not save the setting', (e) => e instanceof Error)) })
   }
   return (
     <Card className="px-5 py-4">
@@ -121,12 +122,12 @@ function ProjectFreightSetting({ costCenters, departments }: {
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <label className="text-xs font-medium text-fg-secondary">Default cost center</label>
-        {isPending ? <Loader2 className="h-4 w-4 animate-spin text-fg-faint" /> : (
+        {isPending ? <Spinner className="text-fg-faint" /> : (
           <CostCenterSelect
             value={settings?.project_cost_center_id ?? ''} onChange={change}
             costCenters={costCenters} departments={departments}
             disabled={save.isPending} placeholder="None — the matcher picks one"
-            className={`${SELECT_CLS} min-w-72`}
+            className="min-w-72"
           />
         )}
         {save.isPending && <span className="text-xs text-fg-muted">Saving…</span>}
@@ -166,12 +167,18 @@ function CarrierDialog({ carrier, costCenters, departments, onClose }: {
       } })
       onClose()
     } catch (e) {
-      setError(errorMessage(e, 'Could not save the carrier'))
+      setError(errorText(e, 'Could not save the carrier', (e) => e instanceof Error))
     }
   }
 
   return (
-    <Modal title={isEdit ? `Edit ${carrier!.name}` : 'Add Carrier'} subtitle="A courier paid through Freight" onClose={onClose}>
+    // A form: closes by its buttons only, no backdrop, no Escape (ISS-0348).
+    <Modal open onClose={onClose} title={isEdit ? `Edit ${carrier!.name}` : 'Add Carrier'} description="A courier paid through Freight"
+      closeOnEscape={false} size="full" className="max-w-lg"
+      footer={<>
+        <Button type="button" variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="sm" onClick={submit} disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</Button>
+      </>}>
       <div className="flex flex-col gap-4">
         {!isEdit && (
           <div className="flex flex-col gap-1.5">
@@ -214,10 +221,6 @@ function CarrierDialog({ carrier, costCenters, departments, onClose }: {
           </label>
         )}
         {error && <p className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-fg">{error}</p>}
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
-          <Button size="sm" onClick={submit} disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</Button>
-        </div>
       </div>
     </Modal>
   )

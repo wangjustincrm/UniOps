@@ -10,7 +10,7 @@
  * Both are evidence for finance to judge, never netted off the balance.
  */
 
-import { formatDate } from '@/lib/utils'
+import { formatAmount, formatDate } from '@/lib/utils'
 import { Badge } from '@uniops/shell'
 
 export interface JvMatch {
@@ -32,10 +32,11 @@ export interface OtherCurrencyBill {
   invoice_nos: string[]
 }
 
-function money(v: string) {
+// "CA$1,234.00": the currency before the number (ISS-0307).
+function money(v: string, ccy?: string | null) {
   const n = Number(v)
   if (!Number.isFinite(n)) return '—'
-  return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return formatAmount(n, ccy || 'CAD')
 }
 
 export function BillEvidence({ jv, other }: { jv?: JvMatch[]; other?: OtherCurrencyBill[] }) {
@@ -48,16 +49,16 @@ export function BillEvidence({ jv, other }: { jv?: JvMatch[]; other?: OtherCurre
              className={m.amount_matches ? 'text-success-fg' : 'text-info-fg'}>
           <Badge variant="blue" size="sm">In JV</Badge>{' '}
           <span className="font-mono">{m.jv_number}</span> · {formatDate(m.voucher_date)} ·{' '}
-          {money(m.amount)} {m.currency} · inv {m.invoice_no}
+          {money(m.amount, m.currency)} · inv {m.invoice_no}
           {m.amount_matches && <span className="font-semibold"> · amount matches</span>}
         </div>
       ))}
       {other?.map((o) => (
         <div key={o.bill_no} className="text-warning-fg"
-             title={`Invoice ${o.invoice_nos.join(', ')} is also on ${o.bill_no} (${o.currency}), billed ${money(o.money_cr)}`}>
+             title={`Invoice ${o.invoice_nos.join(', ')} is also on ${o.bill_no} (${o.currency}), billed ${money(o.money_cr, o.currency)}`}>
           <Badge variant="warning" size="sm">Also in {o.currency}</Badge>{' '}
           <span className="font-mono">{o.bill_no}</span> · {formatDate(o.bill_date)} · inv {o.invoice_nos.join(', ')} ·{' '}
-          {Number(o.money_bal) === 0 ? 'settled' : `open ${money(o.money_bal)}`}
+          {Number(o.money_bal) === 0 ? 'settled' : `open ${money(o.money_bal, o.currency)}`}
         </div>
       ))}
     </div>

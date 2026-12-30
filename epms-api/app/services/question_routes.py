@@ -28,6 +28,7 @@ from __future__ import annotations
 import re
 
 from app.core import doc_numbers
+from app.services import rule_book
 
 # ── Splitting ────────────────────────────────────────────────────────────────
 
@@ -185,8 +186,6 @@ _SHORT_ASK = re.compile(
 
 
 def _stands_alone(piece: str) -> bool:
-    from app.services import rule_registry
-
     body = piece.rstrip("？? ").strip()
     if not piece.rstrip().endswith(("?", "？")) and not _asks(piece):
         return False                                  # a statement: "我是申请人。"
@@ -194,7 +193,7 @@ def _stands_alone(piece: str) -> bool:
         return False                                  # "原材料类呢？"
     if doc_numbers.find_all(piece) or _DATED.search(piece) or _EN_NEW.match(piece):
         return True
-    if rule_registry.pinned_for(piece):
+    if rule_book.pinned_for(piece):
         return True                                   # "停用后还能下单吗？"
     return bool(_SUBJECT.search(piece)) and not _SHORT_ASK.match(body)
 

@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { Loader2, Plus, Trash2, AlertTriangle, CheckCircle2, ArrowLeft } from 'lucide-react'
+import { Plus, Trash2, AlertTriangle, CheckCircle2, ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { cn, formatAmount, formatBytes } from '@/lib/utils'
+import { cn, formatAmount, formatBytes, todayISO } from '@/lib/utils'
+import { invoiceDateWarnings } from '@/lib/invoiceDateCheck'
 import { useCreateFreightInvoice, useUploadFreightAttachment } from '@/hooks/useFreight'
 import {
   freightService, readFreightInvoice,
   type ChargeType, type FreightCarrier, type FreightOcrResult,
 } from '@/services/freight'
-import { CHARGE_TYPE_LABEL, Modal, TH_CLS, addDaysISO, cents, errorMessage, isDateOnly, num } from '@/pages/freight/freightUi'
-import { useNoticeDialog } from '@/components/ui/ConfirmDialog'
+import { CHARGE_TYPE_LABEL, addDaysISO, cents, isDateOnly, num } from '@/pages/freight/freightUi'
+import { useNoticeDialog, Spinner, errorText } from '@uniops/shell'
 
-import { Select, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
+import { Modal, Select, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
 interface LineDraft {
   key: number
   charge_type: ChargeType
@@ -66,6 +67,8 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
   const [invoiceDate, setInvoiceDate] = useState('')
   const [dueDate, setDueDate] = useState('')
   const [dueTouched, setDueTouched] = useState(false)
+  // ISS-0260: the read date is checked until the user sets it themselves.
+  const [invDateFromAi, setInvDateFromAi] = useState(false)
   const [currency, setCurrency] = useState('CAD')
   const [amount, setAmount] = useState('')
   const [tax, setTax] = useState('0')
@@ -102,6 +105,7 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
     setInvoiceNo(r.invoice_number ?? '')
     const inv = isDateOnly(r.invoice_date) ? r.invoice_date : ''
     setInvoiceDate(inv)
+    setInvDateFromAi(Boolean(inv))
     setDueDate(isDateOnly(r.due_date) ? r.due_date : (inv ? addDaysISO(inv, 30) : ''))
     setDueTouched(isDateOnly(r.due_date))
     setCurrency(r.currency || 'CAD')
@@ -157,6 +161,7 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
 
   const changeInvoiceDate = (v: string) => {
     setInvoiceDate(v)
+    setInvDateFromAi(false)
     if (!dueTouched && isDateOnly(v)) setDueDate(addDaysISO(v, 30))
   }
 
@@ -212,7 +217,7 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
         })),
       })
     } catch (e) {
-      setSaveError(errorMessage(e, 'Could not save the invoice'))
+      setSaveError(errorText(e, 'Could not save the invoice', (e) => e instanceof Error))
       return
     }
     if (file) {
@@ -223,7 +228,7 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
         // the invoice page can attach it again.
         await notice.show({
           title: 'PDF not attached',
-          message: `The invoice was saved, but the PDF did not attach: ${errorMessage(e)}. Attach it again from the invoice page.`,
+          message: `The invoice was saved, but the PDF did not attach: ${errorText(e, 'Something went wrong', (e) => e instanceof Error)}. Attach it again from the invoice page.`,
         })
       }
     }
@@ -234,16 +239,18 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
   if (step === 'reading' && embedded) {
     return (
       <div className="flex items-center gap-2 rounded-lg border border-primary-100 bg-primary-50 px-3 py-2.5 text-sm text-primary-700">
-        <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+        <Spinner className="shrink-0 text-current" />
         {carrier.vendor_name ?? carrier.name} is a courier — reading the invoice shipment by shipment. A long bill can take up to a minute…
       </div>
     )
   }
   if (step === 'reading') {
     return (
-      <Modal title="Courier invoice" subtitle={`${carrier.name}${file ? ` · ${file.name}` : ''}`} onClose={onClose}>
+      // A step in progress: no Escape (ISS-0345).
+      <Modal open onClose={onClose} title="Courier invoice" description={`${carrier.name}${file ? ` · ${file.name}` : ''}`}
+        closeOnEscape={false} size="full" className="max-w-lg">
         <div className="flex items-center gap-2 rounded-lg border border-primary-100 bg-primary-50 px-3 py-2.5 text-sm text-primary-700">
-          <Loader2 className="h-4 w-4 animate-spin" />
+          <Spinner className="text-current" />
           {carrier.vendor_name ?? carrier.name} is a courier — reading the invoice shipment by shipment. A long bill can take up to a minute…
         </div>
       </Modal>
@@ -299,6 +306,9 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-medium text-fg-secondary">Invoice date *</label>
             <Input type="date" value={invoiceDate} onChange={(e: ChangeEvent<HTMLInputElement>) => changeInvoiceDate(e.target.value)} />
+            {invDateFromAi && invoiceDateWarnings(invoiceDate, dueDate, todayISO()).map((w) => (
+              <p key={w} className="text-2xs text-warning-fg flex gap-1"><AlertTriangle className="h-3 w-3 shrink-0 mt-px" />{w}</p>
+            ))}
           </div>
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-medium text-fg-secondary">Due date *</label>
@@ -396,9 +406,9 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
           <div className="overflow-x-auto">
             <Table density="compact">
               <THead>
-                <Tr className="bg-surface-subtle">
+                <Tr>
                   {['#', 'Type', 'Tracking No', 'Other packages', 'Reference', 'Date', 'Description', 'Amount', 'Tax', ''].map((h) => (
-                    <Th key={h} className={cn(TH_CLS, ['Amount', 'Tax'].includes(h) && 'text-right')}>{h}</Th>
+                    <Th key={h} align={['Amount', 'Tax'].includes(h) ? 'right' : undefined}>{h}</Th>
                   ))}
                 </Tr>
               </THead>
@@ -466,8 +476,11 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
   )
   if (embedded) return body
   return (
-    <Modal wide title={queueLabel ? `Check the Courier Invoice — ${queueLabel}` : 'Check the Courier Invoice'}
-      subtitle={`${carrier.name}${file ? ` · ${file.name}` : ' · entered by hand'}`} onClose={onClose}>
+    // A step in progress: no Escape (ISS-0345). Its buttons stay in the step,
+    // which is also shown inside the Upload Invoice page (embedded).
+    <Modal open onClose={onClose} title={queueLabel ? `Check the Courier Invoice — ${queueLabel}` : 'Check the Courier Invoice'}
+      description={`${carrier.name}${file ? ` · ${file.name}` : ' · entered by hand'}`}
+      closeOnEscape={false} size="full" className="max-w-6xl">
       {body}
     </Modal>
   )

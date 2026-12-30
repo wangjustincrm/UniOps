@@ -9,7 +9,7 @@ rules:
       - 三单匹配会比较收货数量吗
       - can an invoice be matched before the goods are received
     answer: >
-      No. Matching compares AMOUNTS, not received quantities. For each PO line
+      Matching compares AMOUNTS, not received quantities. For each PO line
       the system adds up what every matched invoice has billed for it (before
       tax) and compares that with the line's value. Billing less is allowed —
       a line can be invoiced in several parts. Only billing MORE than the line's
@@ -185,7 +185,7 @@ rules:
       - why can't I upload this invoice, it says duplicate
       - the vendor uses the same invoice number every month
     answer: >
-      No. An invoice from the same vendor with the same vendor invoice number
+      An invoice from the same vendor with the same vendor invoice number
       is refused when one is already in EPMS — whatever its status, and even
       if you cannot open it; the message names it (reference and status). The
       server refuses it, not just the form. Numbers are compared by letters and
@@ -381,7 +381,7 @@ rules:
       - 同一张发票能被两张 PA 付款吗？
       - can one invoice be paid by two PAs
     answer: >
-      No. An invoice that is already on another payment application that is
+      An invoice that is already on another payment application that is
       not cancelled or rejected cannot be put on a second one: the New PA and
       Edit PA forms do not offer it (they say which PA holds it), and the
       server refuses it when a PA is created, when its invoices are changed
@@ -433,9 +433,28 @@ verdicts:
          货还没到, 货没到, 还没到货, 没到货, 没有收到, 还没有收到, 收货单还没, 没有收货单,
          before the goods, before receiving, before receipt, before it is received,
          not received, nothing received, without a receipt, without a goods receipt,
-         no goods receipt, not yet received, not been received]
-      - [匹配, 三单匹配, match, matched, matching]
-    unless: [付款申请, 付款, payment application, pa, pay, 哪些, 哪几, 多少, 几张, 列出, 列一下, which, list, how many, show me]
+         no goods receipt, not yet received, not been received,
+         # ISS-0249, 12/11: "The goods have not arrived yet. Can the invoice be matched first?"
+         not arrived, not yet arrived, haven't arrived, hasn't arrived, have not yet arrived, yet to arrive,
+         didn't arrive, did not arrive, haven't come, hasn't come, not come, not here yet, not in yet,
+         nothing has arrived, not all arrived, haven't yet arrived, hasn't yet arrived, aren't here,
+         not delivered, not been delivered, not yet delivered, not yet been delivered, haven't been delivered,
+         hasn't been delivered, undelivered, yet to be delivered, in transit, on the way, on its way,
+         on their way, not yet been received, haven't been received, hasn't been received, unreceived,
+         haven't received, hasn't received, have not received, has not received, didn't receive,
+         did not receive, haven't yet received, yet to be received, yet to receive, nothing has been received,
+         no receipt, no gr, without a gr, without gr, without receipt, without goods receipt, without receiving,
+         before a gr, before the gr, before gr, before arrival, before they arrive, before it arrives,
+         before delivery, before the delivery, before they are delivered, before it is delivered,
+         before they are received, before being received, before we receive, before i receive,
+         before a receipt, before the receipt, before a goods receipt, before goods are, before goods arrive,
+         before goods receipt, before any goods, before anything is received, prior to receipt,
+         prior to receiving, prior to delivery, prior to arrival, ahead of delivery, ahead of receipt,
+         awaiting delivery, waiting for delivery, waiting for the goods]
+      - [匹配, 三单匹配, match, matched, matching, matches]
+    unless: [付款申请, 付款, payment application, pa, pay, 哪些, 哪几, 多少, 几张, 列出, 列一下, which, list, how many, show me,
+             payment, payments, paid, payment applications, what invoices, any invoices, number of, how much,
+             give me, find]
     says:
       en: >
         Yes. Matching compares amounts only — what the invoice bills against
@@ -445,6 +464,17 @@ verdicts:
       zh: >
         可以。匹配只比较金额（发票对每个 PO 行开的金额和该行金额比），不比较收货数量，
         所以货还没收到，发票也可以匹配成 Matched；收货是在之后建付款申请（PA）时才检查。
+    drops:
+      # The receipt check of the payment, and a match refused for an amount, stand.
+      - '^(?!.*(?:付款|PA|金额|超出|超过|exception|异常|数量不)).*(?:收到?货|到货|货物?(?:还?没|未)).{0,24}(?:不能|不可以|无法|不行|不允许).{0,10}匹配'
+      - '^(?!.*(?:付款|PA|金额|超出|超过|exception|异常)).*(?:发票)?(?:不能|不可以|无法|不行|不允许).{0,6}(?:先|提前).{0,6}匹配'
+      - '^(?!.*(?:付款|PA|不要求|不需要|不必|无需|不用|不一定)).*(?:必须|需要|(?<![重主想只需])要|(?<![获取记觉值懂晓使显免难])得|应该|应当).{0,12}(?:收到?货|到货|货到).{0,14}(?:才|再|后).{0,8}匹配'
+      - '^(?!.*(?:付款|PA)).*(?:收到?货|到货|货到)(?:后|之后|以后).{0,4}才(?:能|可以).{0,6}匹配'
+      - '^(?!.*(?:付款|PA|不要求|不需要|不必|无需|不用|不一定)).*匹配.{0,10}(?:必须|需要|(?<![重主想只需])要|(?<![获取记觉值懂晓使显免难])得)先?.{0,8}(?:收到?货|到货|收货单)'
+      - '^(?!.*(?:payment|pay|\bPA\b|amount|exceed|exception)).*\b(?:cannot|can.?t|can not|must not|not possible to|not allowed to|not be able to)\b.{0,30}\bmatch(?:ed)?\b.{0,60}\b(?:receipt|receiv\w*|goods|deliver\w*|arriv\w*)'
+      - '^(?!.*(?:payment|pay|\bPA\b|amount|exceed|exception|(?:not|n.t|never) (?:need|have|requir)|\bno need\b)).*\b(?:must|needs? to|ha(?:ve|s) to)\b.{0,30}\b(?:receiv\w*|receipt|deliver\w*|arriv\w*).{0,40}\b(?:before|first|then|to)\b.{0,30}\bmatch'
+      - '^(?!.*(?:payment|pay|\bPA\b)).*\bonly\b.{0,20}\bmatch(?:ed)?\b.{0,24}\b(?:after|once|when)\b.{0,24}\b(?:receiv\w*|receipt|deliver\w*|arriv\w*)'
+      - '^(?!.*(?:payment|pay|\bPA\b|never requires|no longer)).*\bmatch(?:ing)?\b.{0,24}\b(?:requires|needs)\b.{0,20}\b(?:receipt|goods|received)'
     test:
       - "tests/test_assistant_iss_round2.py::test_invoice_matches_with_nothing_received"
       - "tests/test_assistant_asst2_d.py::test_a_verdict_opens_the_reply_whatever_the_narrator_writes"

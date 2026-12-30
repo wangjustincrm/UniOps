@@ -10,7 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.plant_time import plant_now
 from app.core.ontology import scope_po
 from app.crud._list_order import lower_text, sort_clauses
-from app.crud._numbering import next_number
+from uniops_numbering import next_number
+from app.models.document_counter import DocumentCounter
 from app.crud.current_step import status_step_sort_keys
 from app.crud.pr import type_label_key
 from app.models.approval import ApprovalEvent
@@ -27,6 +28,7 @@ from app.models.user import User
 from app.schemas.gr import DEAD_GR_STATUSES
 from app.schemas.po import PO_WORKFLOW, PlaceOrderRequest, PoActionRequest, PoCreate, PoImportedDetailsUpdate, PoUpdate
 from app.schemas.pr import ApprovalEventResponse
+from app.services.task_titles import fit_title
 
 
 # ── Number generation ──────────────────────────────────────────────────────────
@@ -34,7 +36,7 @@ from app.schemas.pr import ApprovalEventResponse
 async def _next_number(db: AsyncSession, vendor_code: str) -> str:
     ym = plant_now().strftime("%y%m")
     prefix = f"PO-{vendor_code}-{ym}-"
-    return await next_number(db, PurchaseOrder.number, prefix, width=2)
+    return await next_number(db, PurchaseOrder.number, prefix, width=2, counter=DocumentCounter)
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -99,6 +101,7 @@ async def get_all(
     is_prepaid: bool | None = None,
     created_by: uuid.UUID | None = None,
     search: str | None = None,
+    email_not_sent: bool = False,
     po_ids_subq=None,
     page: int = 1,
     page_size: int = 20,
@@ -128,6 +131,9 @@ async def get_all(
         ))
     if created_by:
         q = q.where(PurchaseOrder.created_by == created_by)
+    if email_not_sent:
+        # The vendor has not got the PO email (ISS-0386).
+        q = q.where(PurchaseOrder.vendor_email_failed_at.is_not(None))
     if search:
         term = f"%{search}%"
         # Match what the UI advertises: PO#, title, vendor name, budget code.
@@ -660,7 +666,7 @@ async def _create_task(db: AsyncSession, po: PurchaseOrder, step: int, workflow:
         document_id=po.id,
         document_number=po.number,
         assigned_role=wf["role"],
-        title=f"Approve PO: {po.number} — {po.title}",
+        title=fit_title(f"Approve PO: {po.number} — ", po.title),
         description=f"Step {step + 1}/{len(workflow)}: {wf['label']} review required.",
         amount=po.total,
         vendor=po.vendor_name,
@@ -675,7 +681,7 @@ async def _create_place_order_task(db: AsyncSession, po: PurchaseOrder) -> None:
         document_id=po.id,
         document_number=po.number,
         assigned_role="procurement_officer",
-        title=f"Place Order: {po.number} — {po.title}",
+        title=fit_title(f"Place Order: {po.number} — ", po.title),
         description=f"PO {po.number} has been approved. Please place the order with the vendor.",
         amount=po.total,
         vendor=po.vendor_name,
@@ -708,7 +714,7 @@ async def _create_prepayment_pa_task(db: AsyncSession, po: PurchaseOrder) -> Non
         document_number=po.number,
         assigned_role="requester",
         assigned_user_id=requester_id,
-        title=f"Create Prepayment PA: {po.number} — {po.title}",
+        title=fit_title(f"Create Prepayment PA: {po.number} — ", po.title),
         description=(
             f"PO {po.number} has been approved and requires an advance payment. "
             "Please create a Prepayment Payment Application before goods are delivered."
@@ -727,7 +733,7 @@ async def _create_revise_task(db: AsyncSession, po: PurchaseOrder) -> None:
         document_number=po.number,
         assigned_role="procurement_officer",
         assigned_user_id=po.created_by,
-        title=f"Revise PO: {po.number} — {po.title}",
+        title=fit_title(f"Revise PO: {po.number} — ", po.title),
         description="Your PO has been returned for revision.",
         amount=po.total,
         vendor=po.vendor_name,
@@ -757,8 +763,15 @@ async def place_order(
     actor_id: uuid.UUID,
     actor_role: str,
     vendor_email: str | None = None,
+    email_sent: bool | None = None,
+    email_error: str | None = None,
 ) -> PurchaseOrder:
-    """Transition PO from approved → issued and record placement method."""
+    """Transition PO from approved → issued and record placement method.
+
+    `email_sent=False`: the order is placed all the same (PT-005), History
+    says that the vendor did not get the email, and the PO keeps that
+    (vendor_email_failed_at / vendor_email_error, `email_error` = why) until
+    Resend Email gets it out (ISS-0386)."""
     if po.status != "approved":
         raise ValueError(f"Cannot place order for PO in status '{po.status}'")
 
@@ -769,6 +782,9 @@ async def place_order(
 
     if req.method == "email":
         po.place_order_email_to = req.to or vendor_email
+        if email_sent is False:
+            po.vendor_email_failed_at = now
+            po.vendor_email_error = (email_error or "Unknown error")[:255]
     elif req.method == "online":
         po.place_order_reference = req.reference
 
@@ -792,11 +808,51 @@ async def place_order(
         actor_id=actor_id,
         actor_role=actor_role,
         comment=(
-            f"Order placed via email to {po.place_order_email_to}" if req.method == "email"
+            f"Order placed via email to {po.place_order_email_to}"
+            f"{' — the email could not be sent' if email_sent is False else ''}"
+            if req.method == "email"
             else f"Order placed online{(' — ref: ' + req.reference) if req.reference else ''}"
         ),
     ))
 
+    await db.flush()
+    await db.refresh(po)
+    return po
+
+
+# Resend Email: an order placed by email, and not ended (ISS-0386).
+RESEND_EMAIL_CLOSED_STATUSES = ("cancelled", "closed")
+
+
+async def record_resent_email(
+    db: AsyncSession,
+    po: PurchaseOrder,
+    to: str,
+    email_error: str | None,
+    actor_id: uuid.UUID,
+    actor_role: str,
+) -> PurchaseOrder:
+    """Record a Resend Email try (ISS-0386). Sent (`email_error` None): the
+    "not sent" mark is cleared and History says so. Not sent: the mark stays,
+    with this try's time and reason; History is not written."""
+    if po.place_order_method != "email" or po.status in RESEND_EMAIL_CLOSED_STATUSES:
+        raise ValueError("Resend Email is only for an order placed by email that is not cancelled or closed")
+    if email_error is None:
+        po.vendor_email_failed_at = None
+        po.vendor_email_error = None
+        db.add(ApprovalEvent(
+            document_type="po",
+            document_id=po.id,
+            document_number=po.number,
+            step_idx=po.approval_step_idx,
+            action="email_sent",
+            actor_id=actor_id,
+            actor_role=actor_role,
+            comment=f"PO email resent to {to}",
+        ))
+    else:
+        po.vendor_email_failed_at = datetime.now(timezone.utc)
+        po.vendor_email_error = email_error[:255]
     await db.flush()
     await db.refresh(po)
     return po
@@ -854,7 +910,9 @@ async def pr_department_id(db: AsyncSession, pr_id: uuid.UUID | None) -> uuid.UU
     )).scalar_one_or_none()
 
 
-async def po_has_three_way_matched_invoice(db: AsyncSession, po_id: uuid.UUID) -> bool:
+async def po_has_three_way_matched_invoice(
+    db: AsyncSession, po_id: uuid.UUID, statuses: tuple[str, ...] = ("matched",),
+) -> bool:
     """True 当 PO 有任一张 3-way matched 发票:status=='matched' 且已收货。
 
     这是 PA 收货闸门 / create_pa 触发 / confirm_receipt 停发 的统一真相源。
@@ -880,7 +938,7 @@ async def po_has_three_way_matched_invoice(db: AsyncSession, po_id: uuid.UUID) -
     # One definition, shared with the Assistant's purchase_order.three_way_matched
     # (core.po_facts) — it used to be three queries here and a guess there.
     from app.core.po_facts import three_way_matched
-    return bool((await db.execute(select(three_way_matched(po_id)))).scalar())
+    return bool((await db.execute(select(three_way_matched(po_id, statuses)))).scalar())
 
 
 async def collection_gate_on(db: AsyncSession) -> bool:
@@ -983,3 +1041,39 @@ async def payable_invoice_po_ids(
         po_id for po_id, inv_id in pairs
         if po_id is not None and str(inv_id) not in claimed
     }
+
+
+async def all_invoices_claimed_po_ids(
+    db: AsyncSession, po_ids: list[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Which of `po_ids` have invoices and every one of them is already on a live
+    (not cancelled / rejected) payment application other than a prepayment —
+    a regular or settlement PA. A prepaid PO is offered for a new PA because of
+    its prepayment flag; once its invoices are all paid this way there is
+    nothing left to pay or settle (EPMS §3.15.2, ISS-0401). An invoice held only
+    by a prepayment PA still waits for its settlement."""
+    if not po_ids:
+        return set()
+    pairs = list((await db.execute(
+        select(Invoice.po_id, Invoice.id).where(Invoice.po_id.in_(po_ids))
+    )).all()) + list((await db.execute(
+        select(InvoicePoAllocation.po_id, InvoicePoAllocation.invoice_id)
+        .where(InvoicePoAllocation.po_id.in_(po_ids)).distinct()
+    )).all())
+    if not pairs:
+        return set()
+    invoice_ids = {str(inv_id) for _, inv_id in pairs}
+    claimed: set[str] = set()
+    for (ids,) in (await db.execute(
+        select(PaymentApplication.invoice_ids).where(
+            PaymentApplication.status.notin_(["cancelled", "rejected"]),
+            PaymentApplication.pa_type != "prepayment",
+            PaymentApplication.invoice_ids.op("?|")(sa_array(sorted(invoice_ids))),
+        )
+    )).all():
+        claimed.update(str(i) for i in (ids or []))
+    by_po: dict[uuid.UUID, set[str]] = {}
+    for po_id, inv_id in pairs:
+        if po_id is not None:
+            by_po.setdefault(po_id, set()).add(str(inv_id))
+    return {po_id for po_id, invs in by_po.items() if invs <= claimed}

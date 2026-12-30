@@ -530,12 +530,111 @@ build/push/deploy pattern as the other services (the release goes from 17 to
 
 ---
 
+## Sales Module Release Steps
+
+`sales-api` (`:8014`, image `uniops-sales-api`) and the `sales` frontend
+(`:5182`, image `uniops-sales-web`) follow the same build/push/deploy pattern
+as the other services (two more images). Design:
+`docs/superpowers/specs/2026-10-23-order-bridge-design.md`. One-time steps for
+the first Sales release:
+
+1. **DNS first** — `sales.canadaroyalmilk.com` and
+   `sales-api.canadaroyalmilk.com` are in the `Caddyfile`. Their public A
+   records (→ `66.102.68.69`) and internal split-DNS entries (→ `10.10.50.65`)
+   must exist **before** the edge is restarted with this Caddyfile, or Caddy
+   keeps retrying both names and burns Let's Encrypt failed-validation quota.
+
+2. **`.env` before the build** — `SALES_URL`, `SALES_API_URL` (baked into the
+   web images), `https://sales.canadaroyalmilk.com` in `ALLOWED_ORIGINS`, and
+   `SALES_SCHEDULER_ENABLED` / `SALES_EXTERNAL_EMAIL_ENABLED` /
+   `SALES_PARTNER_WRITES_ENABLED` — all three **false** until the cutover
+   decision (design §5.5: while false, no partner write and no outside email
+   happens; refused sends end Suppressed).
+
+3. **Migrations, in this order** — identity-api `0023_sales_perms` (the seven
+   `sales.*` keys, granted to `system_admin`; role `sales_operator` with all
+   seven), then sales-api `alembic upgrade head` (own `alembic_version_sales`
+   table, first migration `down_revision=None`). Both are in `migrate-prod.sh`
+   (sales-api runs last); **do not remove it from the list** — a deploy
+   without it has a healthy `/health` and no tables.
+
+4. **SFTP (when intake is turned on)** — `SALES_SFTP_ALLOWED_HOSTS` in `.env`
+   lists the partner hosts explicitly (empty = no SFTP connection at all,
+   fail closed); each connection's password is an env var named by its
+   `secret_name` (`SALES_SECRET_RADIANT`, `SALES_SECRET_TRUECOMMERCE`, `SALES_SECRET_SHOPIFY`),
+   passed to `sales-api` in `docker-compose.prod.yml`: put the rotated values in `.env`. On Configuration →
+   Connections, run **Test connection**, compare the SHA256 fingerprint with
+   the partner's and **Pin this key** — an unpinned connection never logs in.
+
+4a. **SFTP writes (the release that sends 940s, P4)** — a put / move / delete
+   needs all three guards: `SALES_PARTNER_WRITES_ENABLED=true`, the connection's
+   **Write** tick on, and its host in `SALES_SFTP_WRITE_HOSTS` (empty = no write
+   anywhere, fail closed). At that release list **Radiant only**:
+   `SALES_SFTP_WRITE_HOSTS=commhub.wheelsgroup.com` (TrueCommerce is added only
+   when 810s go out, P6). Dev stacks list only their test container.
+
+4b. **Invoices (the release that sends invoices, P6)** —
+   - The image now carries ReportLab, aiosmtplib and `fonts-wqy-zenhei` (the
+     embedded CJK font for the PDFs): rebuild `sales-api`, do not retag.
+   - Mail account (spec X3, revised: env, to keep the module boundary): copy
+     the outbound account from epms → Admin → company_config `po_smtp_*`
+     into `.env` as `SALES_SMTP_HOST` / `SALES_SMTP_PORT` / `SALES_SMTP_USER`
+     / `SALES_SMTP_FROM` / `SALES_SMTP_STARTTLS`, the password as
+     `SALES_SECRET_SMTP`. Invoice emails go out only with
+     `SALES_EXTERNAL_EMAIL_ENABLED=true`.
+   - Internal mail (the company copy of every invoice sent, notifications to staff):
+     `SALES_INTERNAL_EMAIL_ENABLED=true` and `SALES_INTERNAL_EMAIL_DOMAINS=canadaroyalmilk.com`;
+     a message with any other recipient is refused. The addresses are set on Configuration →
+     Connections → Internal invoice recipients.
+   - 810 JSON: add TrueCommerce to `SALES_SFTP_WRITE_HOSTS`
+     (`commhub.wheelsgroup.com,sftp.truecommerce.com`), turn its connection's
+     **Write** tick on with the Import folder as its write folder, and choose it as the
+     "810 invoice connection" on Configuration → Connections.
+   - Nothing is invoiced while the shadow run is on; orders received during
+     it are never invoiced by Sales.
+
+5. **Grant access** — Portal → Admin → Access Control: assign a Sales role
+   (or single `sales.*` keys) to the people who need them. The Sales card and
+   nav entry stay invisible until then. Roles (identity `0030_sales_roles` and
+   `0031_sales_roles_trim`, all additional-only): `sales_viewer` (read, customer
+   data), `sales_operator` (all order, file, transfer and invoice work; no
+   configuration, no settle) and `sales_finance` (settle). Configuration screens
+   and CSV import / export (`sales.config`) are `system_admin`'s alone.
+
+### Sales cutover from Zoho (in this order)
+
+1. Rotate the Radiant, TrueCommerce and Shopify credentials; add `write_orders` to the Shopify app.
+2. Run the controlled test with the warehouse: one 940 / 997 / 945 round trip, and one Shopify
+   order with two tracking numbers (the GraphQL path has never run on a real store).
+3. Set the start: the Shopify cursor and `order_number_cutoff` to the first order Sales owns.
+   An older order that returns then arrives Historical, and never gets a 940.
+4. Raise Sales' numbers above Zoho's last ones (internal order number, X12 control, transfer
+   number): `docker exec -i <sales-api> python -m app.scripts.raise_numbers --order <N> --control <N>
+   --transfer <T>` shows the change; add `--apply`. N is above Zoho's highest internal number
+   (1,008,686 in its archive on 2026-11-05) and T above its last transfer (00106). A sequence is only
+   raised. Without this a 945 that carries a Shopify order number can match a Sales internal number.
+5. Check the configuration the Zoho replay settled (Configuration pages): Walmart needs DC routing,
+   with the three DC rows 0681131037136 → 7101, 0681131037228 → 7102, 0681131037310 → 7103; every
+   item a retailer orders in cases has an active CASE unit (S0156 too); the 2PACK units list the
+   Shopify titles `2-Can, 2-Pack`. Then run `/srv/uniops/sales-zoho-check/tools/check.sh`: PASS.
+6. Load the Radiant export once by hand (retailer and manual orders, tracking, lots). The load
+   must not raise a 940, invoice, email, task or Shopify write.
+7. Stop Zoho's sending, then turn off `shadow_mode`, set the guards above, and turn the Radiant
+   and TrueCommerce connections' **Write** tick on (sales24: there is no Test / Live mode).
+   Before `alembic upgrade` to sales24, clear every connection's test outbound folder (the
+   migration refuses one still set, so nothing is lost silently). Set `edi.warehouse_connection_id` and
+   `invoice.connection_id`. Check Health: every gate passes.
+8. Turn on Automatic runs (Connections, the Automatic runs card: Off by default).
+9. Watch the first day: Sent (waiting for the 997), Delivery confirmation, Failed files.
+
+Rollback: stop `sales-api` and `sales-web` and leave the permissions
+ungranted; no other service needs a change.
+
 ## HR Module Release Steps
 
 `hr-api` (`:8015`, image `uniops-hr-api`) and the `hr` frontend (`:5183`,
 image `uniops-hr-web`) follow the same build/push/deploy pattern as the other
-services (the release goes from 19 to **21 images** — both must be in the
-build/retag/push list). Design: `docs/design/HR-MODULE-DESIGN.md` §10. One-time
+services (two more images — both must be in the build/retag/push list). Design: `docs/design/HR-MODULE-DESIGN.md` §10. One-time
 steps for the first HR release:
 
 1. **DNS + Caddy first** — `hr.canadaroyalmilk.com` and
@@ -553,9 +652,10 @@ steps for the first HR release:
    `0026_hr_performance` (the `hr.performance.admin` key and the `hr_performance`
    role; ★ never granted to `system_admin`), then hr-api `alembic upgrade head`
    (its own `alembic_version_hr`; seeds HR's four forms). Both are in
-   `migrate-prod.sh`. ★ Other branches also carry an identity `0026_*` on top of
-   `0025_hr_role` (Safety, Sales): whichever ships second needs an identity
-   merge revision, or `upgrade head` fails with multiple heads.
+   `migrate-prod.sh`. `0032_merge_sales_hr_perf` joins it with the Sales
+   roles (`0031_sales_roles_trim`); a branch that adds another identity
+   revision on top of `0031_*` needs its own merge revision, or `upgrade head`
+   fails with multiple heads.
 4. **Grant access** — Portal → Admin → Access Control: give the additional role
    **HR — Performance** to the HR Generalist and the HR Manager. Until then
    nobody has HR access to Performance Review (everyone still sees their own

@@ -1,5 +1,6 @@
 // In dev: Vite proxy routes /api → http://localhost:8008 (no CORS).
 // In prod: set VITE_API_URL to the absolute vms-api URL.
+import { detailText } from '@uniops/shell'
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) || ''
 const EPMS_BASE = (import.meta.env.VITE_EPMS_API_URL as string | undefined) || 'http://localhost:8000'
 const PORTAL_URL = (import.meta.env.VITE_PORTAL_URL as string | undefined) || 'http://localhost:5174'
@@ -38,7 +39,7 @@ async function request<T>(base: string, method: string, path: string, body?: unk
   }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(err.detail ?? `HTTP ${res.status}`)
+    throw new Error(detailText(err.detail, `HTTP ${res.status}`))
   }
   if (res.status === 204) return undefined as T
   return res.json()

@@ -7,7 +7,7 @@ import { Plus, Trash2, X, Save, Pencil, RotateCcw, Check, Library, Rows3, Column
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
-import { useConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { useConfirmDialog } from '@uniops/shell'
 import {
   useFactors, useCreateFactor, useUpdateFactor, useDeleteFactor,
   useCreateFactorValue, useUpdateFactorValue, useDeleteFactorValue,

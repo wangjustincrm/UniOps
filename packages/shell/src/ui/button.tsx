@@ -15,16 +15,22 @@ import React from 'react'
  *   success-outline  positive secondary (approve-like, rare)
  *
  * `loading` disables the button and shows a spinner, so a double click can
- * never fire the action twice (UI-BTN-001).
+ * never fire the action twice (UI-BTN-001). Give the leading icon as `icon`:
+ * while loading the spinner takes its place, so a page never draws its own
+ * spinner in a button (ISS-0350).
  */
 export const buttonVariants = cva(
   'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg font-medium ' +
   'transition-colors duration-150 focus-visible:outline-none focus-visible:shadow-focus ' +
-  'disabled:pointer-events-none disabled:opacity-50 active:translate-y-px',
+  // The press nudge is a transform, not translate-y: a button placed with
+  // -translate-y-1/2 (the × in a search field) shares the translate property,
+  // and active:translate-y-px replaced its -50% — it jumped half its height
+  // down and the click missed (ISS-0400). transform composes with translate.
+  'disabled:pointer-events-none disabled:opacity-50 active:[transform:translateY(1px)]',
   {
     variants: {
       variant: {
-        primary: 'bg-accent text-fg-on-accent hover:bg-accent-hover active:bg-accent-active shadow-xs',
+        primary: 'bg-accent-fill text-fg-on-accent-fill hover:bg-accent-fill-hover active:bg-accent-fill-active shadow-xs',
         secondary: 'border border-line bg-surface text-fg-secondary hover:bg-surface-subtle hover:border-line-strong hover:text-fg',
         ghost: 'text-accent-fg hover:bg-accent-soft',
         subtle: 'text-fg-secondary hover:bg-surface-sunken hover:text-fg',
@@ -39,8 +45,10 @@ export const buttonVariants = cva(
         warning: 'bg-warning-solid text-fg-on-accent hover:bg-warning-700',
         // Accent outline: an important secondary action (Create PA).
         outline: 'border border-accent bg-surface text-accent-fg hover:bg-accent-soft',
-        // Remove-row / delete icon: quiet until hovered.
-        'danger-ghost': 'text-fg-faint hover:bg-danger-soft hover:text-danger-fg',
+        // Remove-row / delete icon or a quiet "Void": secondary text until hovered.
+        // fg-muted, not fg-faint: faint is for icons/placeholders only and made a
+        // text label look disabled (THEMING §2.2, ISS-0307).
+        'danger-ghost': 'text-fg-muted hover:bg-danger-soft hover:text-danger-fg',
         'warning-outline': 'border border-warning-line bg-surface text-warning-fg hover:bg-warning-soft',
         // On dark surfaces (PDF viewer).
         inverse: 'bg-inverse-raised text-fg-on-inverse hover:bg-inverse-hover',
@@ -66,11 +74,13 @@ export interface ButtonProps
     VariantProps<typeof buttonVariants> {
   asChild?: boolean
   loading?: boolean
+  /** Leading icon (lucide element). While `loading`, the spinner replaces it. */
+  icon?: React.ReactNode
 }
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   // `type` is NOT defaulted: existing forms rely on the HTML default (submit).
-  ({ className, variant, size, children, loading, disabled, asChild: _asChild, ...props }, ref) => (
+  ({ className, variant, size, children, loading, icon, disabled, asChild: _asChild, ...props }, ref) => (
     <button
       className={cn(buttonVariants({ variant, size }), className)}
       ref={ref}
@@ -78,7 +88,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       aria-busy={loading || undefined}
       {...props}
     >
-      {loading && <Loader2 aria-hidden className="h-4 w-4 animate-spin" />}
+      {loading ? <Loader2 aria-hidden className="h-4 w-4 animate-spin" /> : icon}
       {children}
     </button>
   )
@@ -94,9 +104,7 @@ export interface IconButtonProps extends Omit<ButtonProps, 'children'> {
 /** Square icon-only button. Quiet by default. */
 export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
   ({ label, icon, variant = 'subtle', size = 'icon-sm', title, ...props }, ref) => (
-    <Button ref={ref} variant={variant} size={size} aria-label={label} title={title ?? label} {...props}>
-      {icon}
-    </Button>
+    <Button ref={ref} variant={variant} size={size} aria-label={label} title={title ?? label} icon={icon} {...props} />
   )
 )
 IconButton.displayName = 'IconButton'

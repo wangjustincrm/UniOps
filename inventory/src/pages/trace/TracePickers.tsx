@@ -3,9 +3,8 @@
 // (inventory-api/app/api/v1/trace.py); both list what has stock today first.
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Badge } from '@uniops/shell'
+import { Badge, errorText } from '@uniops/shell'
 import { Combobox } from '@/components/Combobox'
-import { ApiError } from '@/lib/api'
 import { formatQty } from '@/lib/number'
 import { formatDate } from '@/lib/utils'
 import { useDebounced } from '@/pages/nc/useDebounced'
@@ -14,10 +13,6 @@ import { traceApi, type TraceBatchOption, type TraceMaterialOption } from './tra
 import { normCode } from './traceNav'
 
 const DEBOUNCE_MS = 250
-
-function errText(e: unknown, fallback: string): string {
-  return e instanceof ApiError || e instanceof Error ? e.message || fallback : fallback
-}
 
 function Qtys({ nc, wms }: { nc: string | null; wms: string | null }) {
   return (
@@ -93,7 +88,7 @@ export function MaterialPicker({ id, value, onChange, onDeselect, autoFocus, cla
       onEnterText={(t) => { void enterText(t) }}
       onClear={() => edit('')}
       loading={q.isFetching}
-      errorText={q.isError ? errText(q.error, 'Could not load materials.') : null}
+      errorText={q.isError ? errorText(q.error, 'Could not load materials.', (e) => e instanceof Error) : null}
       emptyText={search ? `No material with movements matches “${search}”` : 'No materials'}
       placeholder="Code or name, e.g. CR0059"
       autoFocus={autoFocus}
@@ -188,7 +183,7 @@ export function BatchPicker({ id, material, value, display, onChange, lockedNote
       onClear={() => { setText(''); if (value) onChange('', '') }}
       disabled={disabled}
       loading={q.isFetching}
-      errorText={q.isError ? errText(q.error, 'Could not load batches.') : null}
+      errorText={q.isError ? errorText(q.error, 'Could not load batches.', (e) => e instanceof Error) : null}
       emptyText="No batches"
       placeholder={!material ? 'Select a material first' : lockedNote ? 'material level only' : 'whole material'}
       listMinWidth={540}

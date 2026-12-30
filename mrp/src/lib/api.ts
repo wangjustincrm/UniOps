@@ -3,6 +3,7 @@
 // prod), VITE_API_URL is always set explicitly and the proxy is unused. This
 // mirrors oa/src/lib/api.ts — see that file's note; the Vite-proxy-in-Docker
 // trap has burned this project before.
+import { detailText } from '@uniops/shell'
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) || 'http://localhost:8011'
 // epms-api (branding + the cross-module GET /config/me/permissions passthrough
 // the Sync button's mdm.bom.write gate uses — see hooks/usePermissions.ts).
@@ -60,23 +61,13 @@ export class ApiError extends Error {
   }
 }
 
-function detailToMessage(detail: unknown, fallback: string): string {
-  if (detail == null) return fallback
-  if (typeof detail === 'string') return detail
-  if (Array.isArray(detail)) {
-    const msgs = detail.map(d => (d && typeof d === 'object' && 'msg' in d ? String((d as any).msg) : String(d)))
-    return msgs.join('; ') || fallback
-  }
-  if (typeof detail === 'object' && 'message' in (detail as any)) {
-    return String((detail as any).message)
-  }
-  try { return JSON.stringify(detail) } catch { return fallback }
-}
+export const isApiError = (e: unknown): e is ApiError => e instanceof ApiError
+
 
 async function toApiError(res: Response): Promise<ApiError> {
   const body = await res.json().catch(() => ({ detail: res.statusText }))
   const detail = (body as any)?.detail
-  return new ApiError(detailToMessage(detail, `HTTP ${res.status}`), res.status, detail)
+  return new ApiError(detailText(detail, `HTTP ${res.status}`), res.status, detail)
 }
 
 async function authFetch(

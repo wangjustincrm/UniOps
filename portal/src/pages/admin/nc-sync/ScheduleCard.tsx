@@ -10,7 +10,7 @@
  */
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Clock, Loader2 } from 'lucide-react'
+import { Clock } from 'lucide-react'
 import { epmsApi, financeApi, mdmApi } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
 
@@ -159,8 +159,7 @@ export function ScheduleCard({ endpoint, title, maxMinutes = DEFAULT_MAX_MINUTES
         </Select>
 
         <Button type="button" size="md" disabled={save.isPending} className="ml-auto"
-                onClick={() => { if (!save.isPending) save.mutate() }}>
-          {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                onClick={() => { if (!save.isPending) save.mutate() }} loading={save.isPending}>
           Save
         </Button>
       </div>

@@ -41,7 +41,7 @@ def never_touch_quickbooks(monkeypatch):
 
 
 def _h(role="finance_manager"):
-    tok = jwt.encode({"sub": str(uuid.uuid4()), "role": role, "full_name": "Test",
+    tok = jwt.encode({"type": "access", "sub": str(uuid.uuid4()), "role": role, "full_name": "Test",
                       "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                      settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     return {"Authorization": f"Bearer {tok}"}

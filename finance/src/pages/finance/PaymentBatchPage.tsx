@@ -19,19 +19,18 @@
  */
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, Loader2, Play, Undo2, Wallet } from 'lucide-react'
-import { Button, Checkbox, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useOptionalTabStoreApi, useSort, useSortableRows, Badge, type BadgeTone } from '@uniops/shell'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { AlertTriangle, CheckCircle2, Play, Undo2, Wallet } from 'lucide-react'
+import { ActionMessage, Button, Checkbox, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useOptionalTabStoreApi, useSort, useSortableRows, Badge, type BadgeTone, createStatusBadge, Alert, ClampText, TableScroll, Textarea, useConfirmDialog, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
-import { financeApi, EPMS_URL, OA_URL, encodeSession } from '@/lib/api'
-import { cn, formatDate, todayISO } from '@/lib/utils'
+import { financeApi, EPMS_URL, OA_URL, encodeSession, isForbidden } from '@/lib/api'
+import { paymentMethodLabel } from '@/lib/codeLabels'
+import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
-import { ListPager } from '@/components/ListPager'
 import { RemittancePanel } from '@/components/remittance/RemittancePanel'
 import { RemittanceDialog } from '@/components/remittance/RemittanceDialog'
 import { fetchPreview, scopeKey } from '@/services/remittance'
-import { planApplications, plannedTotal, suggestCredits,
-         type CreditSuggestResponse } from '@/services/vendorCredits'
+import { fetchCreditPlan } from '@/services/vendorCredits'
 
 interface Due {
   doc_kind: string; doc_id: string; doc_number: string | null
@@ -92,9 +91,10 @@ const matchesSearch = (d: Due, term: string) =>
   [d.doc_number, d.vendor_inv_no, ...(d.invoices ?? []).map((i) => i.number)]
     .some((v) => v?.toLowerCase().includes(term))
 
-// Keeps a long list's header in view: the list scrolls in its own box.
-const listBox = 'max-h-[calc(100vh-15rem)] overflow-auto rounded-lg border border-line'
-const listHead = 'sticky top-0 z-10 bg-surface-subtle text-left text-xs text-fg-muted'
+// Keeps a long list's header in view: the list scrolls in its own box
+// (<TableScroll maxHeight={listBoxHeight}>, ISS-0322).
+const listBoxHeight = 'max-h-[calc(100vh-15rem)]'
+const listBox = 'rounded-lg border border-line'
 
 type PageTab = 'due' | 'batches'
 
@@ -119,6 +119,8 @@ interface Batch {
   id: string; batch_number: string; batch_date: string; status: string
   currency: string; total: string; payment_method: string
   bank_account_id: string | null
+  // Sum of the paid lines once the batch has run (ISS-0415); null before.
+  paid_total?: string | null
 }
 interface BankAccount { id: string; name: string; bank_name: string; currency: string; account_masked: string | null }
 interface BatchLine {
@@ -127,10 +129,16 @@ interface BatchLine {
   invoice_ids?: string[] | null   // set when the line pays part of a PA
 }
 
-function fmtMoney(v: string, ccy?: string): string {
-  const s = Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-  return ccy ? `${s} ${ccy}` : s
+// On screen an amount carries its currency before the number, "CA$1,234.00"
+// (ISS-0307); no currency given = the company currency, CAD.
+function fmtMoney(v: string, ccy?: string | null): string {
+  return formatAmount(Number(v), ccy || 'CAD')
 }
+
+// A batch that has run shows what it actually paid; when that is not the
+// planned total (some or all lines failed), the planned total too (ISS-0415).
+const paidShort = (b: Batch) =>
+  b.paid_total != null && Number(b.paid_total) !== Number(b.total)
 
 /** The label the Type column shows — sorting by it must follow what is on screen. */
 function dueTypeLabel(d: Due): string {
@@ -139,16 +147,19 @@ function dueTypeLabel(d: Due): string {
     : d.pa_source === 'freight' ? 'Freight PA' : 'PA'
 }
 
-function StatusPill({ status }: { status: string }) {
-  // cancelled is the lighter of two greys (draft is the other) → outline; paid was already the dark fill
-  const tone: Record<string, BadgeTone> = {
-    draft: 'neutral', executed: 'success',
-    cancelled: 'outline', reversed: 'warning',
-    paid: 'dark', failed: 'danger',
-    pending: 'warning',
-  }
-  return <Badge variant={tone[status] ?? 'neutral'}>{status}</Badge>
-}
+// cancelled is the lighter of two greys (draft is the other) → outline; paid was already the dark fill.
+// Words, not codes, on screen (ISS-0402).
+const { StatusBadge: StatusPill } = createStatusBadge({
+  draft: { label: 'Draft', tone: 'neutral' },
+  executed: { label: 'Executed', tone: 'success' },
+  // Some lines paid, some failed (ISS-0415). An all-failed batch is `failed` below.
+  partly_paid: { label: 'Partly paid', tone: 'warning' },
+  cancelled: { label: 'Cancelled', tone: 'outline' },
+  reversed: { label: 'Reversed', tone: 'warning' },
+  paid: { label: 'Paid', tone: 'dark' },
+  failed: { label: 'Failed', tone: 'danger' },
+  pending: { label: 'Pending', tone: 'warning' },
+})
 
 export default function PaymentBatchPage() {
   const { user, token, refreshToken } = useAuthStore()
@@ -187,7 +198,7 @@ export default function PaymentBatchPage() {
   })
   const canPay = payPerm?.can_pay ?? false
 
-  const { data: dueAll = [] } = useQuery({
+  const { data: dueAll = [], error: dueError } = useQuery({
     queryKey: ['payments-due', currency],
     queryFn: () => financeApi.get<Due[]>(`/payments/due?currency=${currency}`),
   })
@@ -243,7 +254,7 @@ export default function PaymentBatchPage() {
   // list above stays whole per currency because batch selection needs it all.
   const [batchPage, setBatchPage] = useState(1)
   const [batchSort, onBatchSort] = useSort<BatchSortKey>(null, () => setBatchPage(1))
-  const { data: batchResp } = useQuery({
+  const { data: batchResp, error: batchError } = useQuery({
     queryKey: ['payment-batches', batchPage, batchSort],
     queryFn: () => {
       const qs = new URLSearchParams({ limit: String(BATCH_PAGE_SIZE),
@@ -256,7 +267,7 @@ export default function PaymentBatchPage() {
   const batches = batchResp?.items ?? []
 
   const flash = (kind: 'ok' | 'err', text: string) => {
-    setBanner({ kind, text }); setTimeout(() => setBanner(null), 6000)
+    setBanner({ kind, text })
   }
 
   const selectedTotal = useMemo(
@@ -282,6 +293,7 @@ export default function PaymentBatchPage() {
     },
     onError: (e: Error) => flash('err', e.message),
   })
+  const dlg = useConfirmDialog()
 
   if (!user) return <Navigate to="/login" replace />
 
@@ -315,18 +327,32 @@ export default function PaymentBatchPage() {
     return numbers.length ? [`${d.doc_number} is already in draft ${numbers.join(', ')}`] : []
   })
 
+  // A role without payment access (e.g. CFO) gets 403 from the API: say so
+  // instead of showing an empty "no payments" page.
+  if (isForbidden(dueError) || isForbidden(batchError)) {
+    return (
+      <PortalChromeLayout activeKey="portal:/finance/payment-batches" title="Payment Batches">
+        <div className="mx-auto max-w-7xl">
+          <Alert tone="warning" title="You do not have permission to view payments.">
+            Payments are shown to finance roles. Ask a System Admin if you need access.
+          </Alert>
+        </div>
+      </PortalChromeLayout>
+    )
+  }
+
   return (
     <PortalChromeLayout
       activeKey="portal:/finance/payment-batches"
       title="Payment Batches"
       subtitle="Group approved payments into a run and execute them through the unified payment flow"
     >
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-7xl">
+        {dlg.dialog}
         {banner && (
-          <div className={cn('mb-3 rounded-md px-3 py-2 text-sm',
-            banner.kind === 'err' ? 'bg-danger-soft text-danger-fg' : 'bg-success-soft text-success-fg')}>
+          <ActionMessage tone={banner.kind === 'err' ? 'error' : 'success'} onDismiss={() => setBanner(null)} className="mb-3">
             {banner.text}
-          </div>
+          </ActionMessage>
         )}
 
         <Tabs
@@ -365,22 +391,25 @@ export default function PaymentBatchPage() {
             {canPay && (
               <Button size="md" onClick={() => {
                 const held = heldInDrafts()
-                if (held.length > 0 && !window.confirm(
-                  `${held.join('\n')}\n\n`
-                  + 'Add to a new batch anyway? It can be paid only once — whichever batch is executed first pays it.')) return
-                createBatch.mutate()
-              }} disabled={selected.size === 0 || createBatch.isPending}
-                      >
-                {createBatch.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wallet className="h-4 w-4" />}
+                if (held.length === 0) { createBatch.mutate(); return }
+                dlg.ask({
+                  title: 'Already in a draft batch', tone: 'primary',
+                  message: `${held.join('\n')}\n\n`
+                    + 'Add to a new batch anyway? It can be paid only once — whichever batch is executed first pays it.',
+                  confirmLabel: 'Create Batch',
+                  // The result shows in the page banner, as before.
+                  onConfirm: () => createBatch.mutate(),
+                })
+              }} disabled={selected.size === 0 || createBatch.isPending} loading={createBatch.isPending} icon={<Wallet className="h-4 w-4" />}>
                 Create Batch
               </Button>
             )}
           </div>
         </div>
 
-        <div className={listBox}>
-          <Table density="compact">
-            <THead className={listHead}>
+        <TableScroll bare maxHeight={listBoxHeight} className={listBox}>
+          <Table density="compact" fit>
+            <THead>
               <Tr>
                 <Th className="w-10">
                   <Checkbox checked={allChecked}
@@ -425,23 +454,23 @@ export default function PaymentBatchPage() {
                            checked={!!picked && !partial} onChange={() => toggle(d)}
                            ref={(el) => { if (el) el.indeterminate = partial }} />
                   </Td>
-                  <Td className="font-mono text-xs">
+                  <Td className="whitespace-nowrap font-mono text-xs">
                     {d.doc_kind === 'expense_claim' ? (
                       <Button variant="link" onClick={() => openClaim(d)}>
                         {d.doc_number || d.doc_id.slice(0, 8)}
                       </Button>
                     ) : (d.doc_number || d.doc_id.slice(0, 8))}
                     {d.in_draft_batches && d.in_draft_batches.length > 0 && (
-                      <div className="mt-0.5 font-sans text-2xs text-warning-fg"
+                      <div className="mt-0.5 whitespace-normal font-sans text-2xs text-warning-fg"
                            title="Already in a draft batch — it can still be selected, but is paid only once">
                         In draft {d.in_draft_batches.join(', ')}
                       </div>
                     )}
                   </Td>
-                  <Td className="text-xs text-fg-secondary">
+                  <Td className="whitespace-nowrap text-xs text-fg-secondary">
                     {d.submitted_at ? formatDate(d.submitted_at) : <span className="text-fg-faint">—</span>}
                   </Td>
-                  <Td>{d.payee}</Td>
+                  <Td><ClampText className="min-w-32">{d.payee}</ClampText></Td>
                   <Td className="font-mono text-xs text-fg-secondary">
                     {d.splittable ? (
                       <span className="font-sans text-fg-muted">{d.invoices!.length} invoices</span>
@@ -460,16 +489,16 @@ export default function PaymentBatchPage() {
                       </div>
                     )}
                   </Td>
-                  <Td className={cn('px-3 py-2 text-xs', d.due_date && d.due_date < today ? 'font-medium text-danger-fg' : 'text-fg-secondary')}>
+                  <Td className={cn('whitespace-nowrap px-3 py-2 text-xs', d.due_date && d.due_date < today ? 'font-medium text-danger-fg' : 'text-fg-secondary')}>
                     {d.due_date ? formatDate(d.due_date) : <span className="text-fg-faint">—</span>}
                   </Td>
                   <Td className="text-xs"><NcPaidCell d={d} /></Td>
                   <Td className="text-xs text-fg-muted">{dueTypeLabel(d)}</Td>
-                  <Td align="right" className="font-mono">
+                  <Td align="right" className="font-mono whitespace-nowrap">
                     {fmtMoney(d.amount, d.currency)}
                     {owed && (
                       <div className="font-sans text-2xs text-fg-muted">
-                        left of {fmtMoney(d.payment_amount)}
+                        left of {fmtMoney(d.payment_amount, d.currency)}
                       </div>
                     )}
                   </Td>
@@ -488,12 +517,12 @@ export default function PaymentBatchPage() {
                         {inv.number || 'Invoice'}
                       </Button>
                     </Td>
-                    <Td className={cn('px-3 py-1.5', !inv.paid && inv.due_date && inv.due_date < today ? 'font-medium text-danger-fg' : 'text-fg-muted')}>
+                    <Td className={cn('whitespace-nowrap px-3 py-1.5', !inv.paid && inv.due_date && inv.due_date < today ? 'font-medium text-danger-fg' : 'text-fg-muted')}>
                       {inv.due_date ? formatDate(inv.due_date) : <span className="text-fg-faint">—</span>}
                     </Td>
-                    <Td><NcInvoiceBadge nc={inv.nc} /></Td>
+                    <Td><NcInvoiceBadge nc={inv.nc} ccy={d.currency} /></Td>
                     <Td className="text-fg-muted">{inv.paid ? <StatusPill status="paid" /> : 'Invoice'}</Td>
-                    <Td align="right" className="font-mono text-fg-secondary">{fmtMoney(inv.amount, d.currency)}</Td>
+                    <Td align="right" className="font-mono text-fg-secondary whitespace-nowrap">{fmtMoney(inv.amount, d.currency)}</Td>
                   </Tr>
                 ))}
                 </Fragment>
@@ -501,21 +530,21 @@ export default function PaymentBatchPage() {
               })}
             </TBody>
           </Table>
-        </div>
+        </TableScroll>
 
         </>)}
 
         {pageTab === 'batches' && (<>
-        <div className={listBox}>
-          <Table density="compact">
-            <THead className={listHead}>
+        <TableScroll bare maxHeight={listBoxHeight} className={listBox}>
+          <Table density="compact" fit>
+            <THead>
               <Tr>
                 <SortTh label="Batch" sortKey="batch_number" sort={batchSort} onSort={onBatchSort} className="px-3 py-2 w-44" />
                 <SortTh label="Date" sortKey="batch_date" sort={batchSort} onSort={onBatchSort} className="px-3 py-2 w-28" />
                 <SortTh label="Status" sortKey="status" sort={batchSort} onSort={onBatchSort} className="px-3 py-2 w-24" />
                 <SortTh label="Method" sortKey="payment_method" sort={batchSort} onSort={onBatchSort} className="px-3 py-2" />
                 <SortTh label="Total" sortKey="total" sort={batchSort} onSort={onBatchSort} align="right" className="px-3 py-2 w-40" />
-                <Th className="w-24" />
+                <Th pin="end" className="w-24" />
               </Tr>
             </THead>
             <TBody>
@@ -524,21 +553,26 @@ export default function PaymentBatchPage() {
               )}
               {batches.map((b, i) => (
                 <Tr key={b.id} className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
-                  <Td className="font-mono text-xs">{b.batch_number}</Td>
-                  <Td className="text-xs text-fg-secondary">{formatDate(b.batch_date)}</Td>
+                  <Td className="whitespace-nowrap font-mono text-xs">{b.batch_number}</Td>
+                  <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(b.batch_date)}</Td>
                   <Td><StatusPill status={b.status} /></Td>
-                  <Td className="text-xs text-fg-muted">{b.payment_method}</Td>
-                  <Td align="right" className="font-mono">{fmtMoney(b.total, b.currency)}</Td>
-                  <Td align="right">
+                  <Td className="text-xs text-fg-muted">{paymentMethodLabel(b.payment_method)}</Td>
+                  <Td align="right" className="font-mono whitespace-nowrap">
+                    {paidShort(b) ? (<>
+                      {fmtMoney(b.paid_total!, b.currency)}
+                      <div className="text-2xs text-fg-muted">of {fmtMoney(b.total, b.currency)}</div>
+                    </>) : fmtMoney(b.total, b.currency)}
+                  </Td>
+                  <Td align="right" pin="end" className={cn(i % 2 && 'bg-surface-subtle')}>
                     <Button variant="secondary" size="md" onClick={() => setOpenBatch(b.id)}>Open</Button>
                   </Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
-        </div>
-        <ListPager page={batchPage} pageSize={BATCH_PAGE_SIZE} total={batchResp?.total ?? 0}
-                   noun="batches" onPage={setBatchPage} />
+        </TableScroll>
+        <Pagination page={batchPage} pageSize={BATCH_PAGE_SIZE} total={batchResp?.total ?? 0}
+                    noun="batches" onPageChange={setBatchPage} className="mt-3" />
         </>)}
       </div>
 
@@ -584,13 +618,9 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
   // pop a modal in the operator's face every time they reopen a past batch
   // to check on it — the Remittance section below covers that case instead.
   const [showRemittance, setShowRemittance] = useState(false)
-  // Vendor-credit netting preview, keyed by doc_id — fetched read-only while
-  // the batch still sits in `draft` so the operator can see what the FIFO
-  // default would apply before committing to Execute. `deselected` holds the
-  // credit_ids the operator has unchecked per doc; a doc absent here (or
-  // present with an empty Set) means "leave the automatic default alone".
-  const [suggestions, setSuggestions] = useState<Record<string, CreditSuggestResponse>>({})
-  const [deselected, setDeselected] = useState<Record<string, Set<string>>>({})
+  // Vendor credits the operator has unticked, per document. A document absent
+  // here keeps the automatic default (oldest credit first).
+  const [unticked, setUnticked] = useState<Record<string, string[]>>({})
   const { data, isLoading } = useQuery({
     queryKey: ['batch', batchId],
     queryFn: () => financeApi.get<{ batch: Batch; lines: BatchLine[] }>(`/payments/batches/${batchId}`),
@@ -603,58 +633,41 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
   const batch = data?.batch
   const lines = data?.lines ?? []
 
-  // Vendor credits only apply to vendor payments (pa / pa_dir) — the suggest
-  // endpoint 422s for expense_claim, and expense-claim payments never take
-  // credits (Phase A design). Fetch one suggestion per creditable line in
-  // parallel, once, while the batch is still draft.
+  // What executing this draft would net off, worked out by the server over the
+  // whole batch: one credit is used only up to its balance, so each tick can
+  // move what the other lines get (ISS-0161). The previous answer stays on
+  // screen while a new one loads.
+  const hasUnticked = Object.keys(unticked).length > 0
+  const plan = useQuery({
+    queryKey: ['batch-credit-plan', batchId, unticked],
+    queryFn: () => fetchCreditPlan(batchId, unticked),
+    enabled: batch?.status === 'draft' && lines.some((ln) => ln.doc_kind !== 'expense_claim'),
+    placeholderData: keepPreviousData,
+    // Credits change outside this window; a reopened draft must not show old ones.
+    gcTime: 0,
+  })
+  // Only a draft has a preview; lines no credit reaches are not listed.
+  const creditLines = batch?.status === 'draft'
+    ? (plan.data?.lines ?? []).filter((ln) => ln.credits.length > 0) : []
+  const planError = plan.isError
   useEffect(() => {
-    if (batch?.status !== 'draft') return
-    const creditable = lines.filter((ln) => ln.doc_kind === 'pa' || ln.doc_kind === 'pa_dir')
-    if (creditable.length === 0) return
-    let cancelled = false
-    // allSettled, not all: one line's suggestCredits failing must not blank
-    // the whole panel — the lines that did resolve should still render their
-    // FIFO preview. A doc missing from `suggestions` just falls back to the
-    // server's automatic default at execute time (safe), but the operator
-    // still needs to be told the preview is incomplete, or they might read
-    // "no panel" as "no credits" — hence the flash on any failure.
-    void Promise.allSettled(
-      creditable.map(async (ln) => [ln.doc_id, await suggestCredits(ln.doc_kind, ln.doc_id, ln.amount)] as const),
-    ).then((results) => {
-      if (cancelled) return
-      const entries: Array<readonly [string, CreditSuggestResponse]> = []
-      let failed = 0
-      for (const r of results) {
-        if (r.status === 'fulfilled') entries.push(r.value)
-        else failed++
-      }
-      setSuggestions(Object.fromEntries(entries))
-      if (failed > 0) {
-        onError(`Could not load the vendor-credit preview for ${failed} of ${creditable.length} line(s) — the automatic default will still apply when you execute.`)
-      }
-    })
-    return () => { cancelled = true }
+    if (planError) {
+      onError(hasUnticked
+        ? 'Could not load the vendor-credit preview for your selection. Close the batch, open it again and repeat the change before you execute.'
+        : 'Could not load the vendor-credit preview. The automatic default will still apply when you execute.')
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [batch?.status, lines])
+  }, [planError])
+  // With an unticked credit, execute only what the screen shows.
+  const planPending = hasUnticked && (!plan.isSuccess || plan.isPlaceholderData)
 
   const toggleCredit = (docId: string, creditId: string) => {
-    setDeselected((prev) => {
-      const off = new Set(prev[docId] ?? [])
-      off.has(creditId) ? off.delete(creditId) : off.add(creditId)
-      return { ...prev, [docId]: off }
+    setUnticked((prev) => {
+      const off = prev[docId] ?? []
+      const next = off.includes(creditId) ? off.filter((id) => id !== creditId) : [...off, creditId]
+      const { [docId]: _, ...rest } = prev
+      return next.length > 0 ? { ...rest, [docId]: next } : rest
     })
-  }
-
-  /** What the server would actually apply to this doc given the current
-   * selection. Recomputed with planApplications (capped FIFO over the still-
-   * checked credits) rather than summing the preview's `apply` values: those
-   * were computed in the FULL FIFO context and stop being true the moment a
-   * credit is deselected — see planApplications' doc comment for the worked
-   * example. */
-  const planFor = (docId: string) => {
-    const s = suggestions[docId]
-    if (!s) return []
-    return planApplications(s, deselected[docId] ?? new Set<string>())
   }
 
   // Cancel a draft (ISS-0163): the lines stay as history; its documents were
@@ -682,20 +695,13 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
 
   const execute = useMutation({
     mutationFn: () => {
-      // Build the override map only for docs the operator actually touched.
-      // A doc left untouched must stay absent from the map so the server
-      // keeps applying its own automatic FIFO default — sending its full id
-      // list here would work today but would silently diverge from the
-      // server's own choice if a new credit landed between preview and
-      // execute.
+      // Name credits only for the documents the operator touched. The others
+      // stay absent, so the server applies its automatic default to them even
+      // if a new credit landed since the preview.
       const creditIdsByDoc: Record<string, string[]> = {}
-      for (const ln of lines) {
-        const off = deselected[ln.doc_id]
-        if (!off || off.size === 0) continue
-        const s = suggestions[ln.doc_id]
-        creditIdsByDoc[ln.doc_id] = (s?.suggested ?? [])
-          .filter((c) => !off.has(c.credit_id))
-          .map((c) => c.credit_id)
+      for (const ln of plan.data?.lines ?? []) {
+        if (!unticked[ln.doc_id]) continue
+        creditIdsByDoc[ln.doc_id] = ln.credits.filter((c) => c.ticked).map((c) => c.credit_id)
       }
       return financeApi.post<{ batch: Batch; paid: number; failed: number; lines: BatchLine[] }>(
         `/payments/batches/${batchId}/execute`,
@@ -742,6 +748,11 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
     onError: (e: Error) => onError(e.message),
   })
 
+  // In-page questions (ISS-0339: were window.confirm / window.prompt).
+  const dlg = useConfirmDialog()
+  const [reverseOpen, setReverseOpen] = useState(false)
+  const [reverseReason, setReverseReason] = useState('')
+
   const banksForCcy = accounts.filter((a) => !batch || a.currency === batch.currency)
   const bankLabel = (id: string | null) => {
     const a = accounts.find((x) => x.id === id)
@@ -750,23 +761,89 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
 
   return (
     <>
+    {/* A form: the window holds input (credit checkboxes, bank account,
+        remittance date and recipients), so no Escape and no backdrop close
+        (Cassie 09/12, ISS-0348). */}
     <ShellModal open onClose={onClose} title={<>{batch ? `Batch ${batch.batch_number}` : 'Batch'}
-            {batch && <span className="ml-2"><StatusPill status={batch.status} /></span>}</>} closeOnBackdrop closeOnEscape={false} size="full" className="max-w-2xl">
+            {batch && <span className="ml-2"><StatusPill status={batch.status} /></span>}</>} closeOnEscape={false} size="full" className="max-w-2xl"
+      footer={isLoading ? undefined : batch?.status === 'executed' || batch?.status === 'partly_paid' ? (
+        <>
+          {canPay && lines.some((ln) => ln.status === 'paid') && (
+            <Button type="button" variant="danger-outline" size="md" onClick={() => {
+              if (reverse.isPending) return
+              setReverseReason(''); setReverseOpen(true)
+            }} disabled={reverse.isPending} loading={reverse.isPending} icon={<Undo2 className="h-4 w-4" />}>
+              Reverse Batch
+            </Button>
+          )}
+          {batch.status === 'executed' ? (
+            <span className="flex items-center gap-1.5 text-sm text-success-fg">
+              <CheckCircle2 className="h-4 w-4" /> Executed
+            </span>
+          ) : (
+            <span className="flex items-center gap-1.5 text-sm text-warning-fg">
+              <AlertTriangle className="h-4 w-4" /> Partly paid — failed lines were not paid
+            </span>
+          )}
+        </>
+      ) : batch?.status === 'failed' ? (
+        <span className="flex items-center gap-1.5 text-sm text-danger-fg">
+          <AlertTriangle className="h-4 w-4" /> Failed — nothing was paid
+        </span>
+      ) : batch?.status === 'reversed' ? (
+        <span className="flex items-center gap-1.5 text-sm text-warning-fg">
+          <Undo2 className="h-4 w-4" /> Reversed — payments cancelled
+        </span>
+      ) : canPay && batch?.status === 'draft' ? (
+        <>
+          <Button type="button" variant="secondary" size="md" onClick={() => dlg.ask({
+            title: 'Cancel draft', subtitle: batch.batch_number, tone: 'danger',
+            message: `Cancel draft ${batch.batch_number}? Nothing is paid; its payments go back to unbatched.`,
+            confirmLabel: 'Cancel Draft', cancelLabel: 'Keep draft',
+            // A failure shows in the page banner, as before.
+            onConfirm: () => cancel.mutate(),
+          })} disabled={cancel.isPending || execute.isPending} loading={cancel.isPending}>
+            Cancel Draft
+          </Button>
+          <label className="flex items-center gap-2 text-sm text-fg-secondary">
+            <span className="whitespace-nowrap">Pay from bank</span>
+            <Select selectSize="sm" value={bankId} onChange={(e) => setBankId(e.target.value)}
+                   >
+              <option value="">Select a {batch?.currency} account…</option>
+              {banksForCcy.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.bank_name} — {a.name}{a.account_masked ? ` · …${a.account_masked}` : ''}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <Button type="button" size="md" onClick={() => execute.mutate()} disabled={execute.isPending || !bankId || planPending}
+                  title={!bankId ? 'Select a funding bank first' : undefined} loading={execute.isPending} icon={<Play className="h-4 w-4" />}>
+            Execute Batch
+          </Button>
+        </>
+      ) : undefined}>
       {isLoading ? (
-        <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+        <LoadingState className="py-10" />
       ) : (
         <>
           {batch && (
             <div className="mb-3 flex flex-wrap gap-x-6 gap-y-1 text-sm text-fg-secondary">
               <span>Date: {formatDate(batch.batch_date)}</span>
               <span>Currency: {batch.currency}</span>
-              <span>Total: <span className="font-mono">{fmtMoney(batch.total, batch.currency)}</span></span>
+              {paidShort(batch)
+                ? <span>Paid: <span className="font-mono">{fmtMoney(batch.paid_total!, batch.currency)}</span> of <span className="font-mono">{fmtMoney(batch.total, batch.currency)}</span></span>
+                : <span>Total: <span className="font-mono">{fmtMoney(batch.total, batch.currency)}</span></span>}
+              {creditLines.length > 0 && plan.data && (<>
+                <span>Credits: <span className="font-mono">{fmtMoney(plan.data.credit_applied, batch.currency)}</span></span>
+                <span>To pay: <span className="font-mono font-semibold text-fg">{fmtMoney(plan.data.net, batch.currency)}</span></span>
+              </>)}
               <span>{lines.length} lines</span>
               {batch.bank_account_id && <span>Bank: {bankLabel(batch.bank_account_id)}</span>}
             </div>
           )}
-          <div className="max-h-80 overflow-y-auto rounded-lg border border-line">
-            <Table density="compact">
+          <TableScroll bare maxHeight="max-h-80" className="rounded-lg border border-line">
+            <Table density="compact" fit>
               <THead>
                 <Tr>
                   <Th>Document</Th>
@@ -789,142 +866,97 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
                       {ln.doc_kind === 'expense_claim' ? 'Claim' : ln.doc_kind === 'pa_dir' ? 'Direct PA' : 'PA'}
                     </Td>
                     <Td><StatusPill status={ln.status} /></Td>
-                    <Td align="right" className="font-mono">{fmtMoney(ln.amount)}</Td>
+                    <Td align="right" className="font-mono whitespace-nowrap">{fmtMoney(ln.amount, batch?.currency)}</Td>
                   </Tr>
                 ))}
               </TBody>
             </Table>
-          </div>
+          </TableScroll>
 
-          {batch?.status === 'draft' && lines.some((ln) => (suggestions[ln.doc_id]?.suggested.length ?? 0) > 0) && (
+          {creditLines.length > 0 && (
             <div className="mt-4">
               <h3 className="mb-2 text-sm font-semibold text-fg-secondary">Vendor credits to apply</h3>
               <div className="space-y-3 rounded-lg border border-line p-3">
-                {lines
-                  .filter((ln) => (suggestions[ln.doc_id]?.suggested.length ?? 0) > 0)
-                  .map((ln) => {
-                    const s = suggestions[ln.doc_id]!
-                    const off = deselected[ln.doc_id] ?? new Set<string>()
-                    const plan = planFor(ln.doc_id)
-                    // What each still-checked credit would actually take,
-                    // keyed for the per-row figure below. A credit absent
-                    // here contributes nothing: either deselected, or the
-                    // base ran out before FIFO reached it.
-                    const takeById = new Map(plan.map((p) => [p.credit.credit_id, p.take]))
-                    const applied = plannedTotal(plan)
-                    const net = Number(s.gross) - applied
-                    return (
-                      <div key={ln.doc_id} className="border-b border-line-subtle pb-3 last:border-0 last:pb-0 last:pt-0">
-                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
-                          <span className="font-mono text-fg-secondary">{ln.doc_number || ln.doc_id.slice(0, 8)}</span>
-                          <span className="text-fg-secondary">
-                            Gross <span className="font-mono">{fmtMoney(s.gross)}</span>
-                            {'  ·  '}Credits <span className="font-mono">{fmtMoney(String(applied))}</span>
-                            {'  ·  '}Net <span className="font-mono font-semibold text-fg">{fmtMoney(String(net))}</span>
-                          </span>
-                        </div>
-                        <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-                          {s.suggested.map((c) => {
-                            const take = takeById.get(c.credit_id)
-                            return (
-                              <label key={c.credit_id} className="flex items-center gap-1.5 text-xs text-fg-secondary">
-                                <Checkbox checked={!off.has(c.credit_id)}
-                                       onChange={() => toggleCredit(ln.doc_id, c.credit_id)} />
-                                <span className="font-mono">{c.credit_number}</span>
-                                {/* The vendor's own credit-note number — AP
-                                    needs both: credit_number to find the
-                                    record here, vendor_credit_number to
-                                    talk to the vendor about it. */}
-                                <span className="font-mono text-fg-muted">{c.vendor_credit_number}</span>
-                                <span className="text-fg-muted">{formatDate(c.credit_date)}</span>
-                                {/* The recomputed take, never c.apply — a
-                                    deselection reshuffles what every later
-                                    credit contributes, so showing the
-                                    preview figure would keep the individual
-                                    rows lying even once the total is right.
-                                    Excluded (or unreached) credits show
-                                    their remaining balance struck through. */}
-                                {take === undefined
-                                  ? <span className="font-mono text-fg-faint line-through">{fmtMoney(c.remaining)}</span>
-                                  : <span className="font-mono">{fmtMoney(String(take))}</span>}
-                              </label>
-                            )
-                          })}
-                        </div>
-                      </div>
-                    )
-                  })}
+                {creditLines.map((ln) => (
+                  <div key={ln.doc_id} className="border-b border-line-subtle pb-3 last:border-0 last:pb-0 last:pt-0">
+                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
+                      <span className="font-mono text-fg-secondary">{ln.doc_number || ln.doc_id.slice(0, 8)}</span>
+                      <span className="text-fg-secondary">
+                        Gross <span className="font-mono">{fmtMoney(ln.gross, batch?.currency)}</span>
+                        {'  ·  '}Credits <span className="font-mono">{fmtMoney(ln.credit_applied, batch?.currency)}</span>
+                        {'  ·  '}Net <span className="font-mono font-semibold text-fg">{fmtMoney(ln.net, batch?.currency)}</span>
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                      {ln.credits.map((c) => (
+                        <label key={c.credit_id} className="flex items-center gap-1.5 text-xs text-fg-secondary">
+                          <Checkbox checked={!unticked[ln.doc_id]?.includes(c.credit_id)}
+                                 onChange={() => toggleCredit(ln.doc_id, c.credit_id)} />
+                          <span className="font-mono">{c.credit_number}</span>
+                          {/* The vendor's own credit-note number — AP
+                              needs both: credit_number to find the
+                              record here, vendor_credit_number to
+                              talk to the vendor about it. */}
+                          <span className="font-mono text-fg-muted">{c.vendor_credit_number}</span>
+                          <span className="text-fg-muted">{formatDate(c.credit_date)}</span>
+                          {/* What this line takes; an unticked credit shows
+                              its remaining balance struck through. */}
+                          {c.ticked
+                            ? <span className="font-mono">{fmtMoney(c.apply, batch?.currency)}</span>
+                            : <span className="font-mono text-fg-faint line-through">{fmtMoney(c.remaining, batch?.currency)}</span>}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           )}
 
-          {batch?.status === 'executed' && (
+          {(batch?.status === 'executed' || batch?.status === 'partly_paid') && (
             <div className="mt-6">
               <h3 className="mb-2 text-sm font-semibold text-fg-secondary">Remittance</h3>
               <RemittancePanel scope={{ kind: 'batch', id: batchId }} />
             </div>
           )}
 
-          <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
-            {batch?.status === 'executed' ? (
-              <>
-                {canPay && lines.some((ln) => ln.status === 'paid') && (
-                  <Button variant="danger-outline" size="md" onClick={() => {
-                    if (reverse.isPending) return
-                    const reason = window.prompt(
-                      `Reverse ${batch.batch_number}?\n\nUse this only when the money was NOT actually sent. `
-                      + 'Every paid line is cancelled, its invoices go back to unpaid, the draft journal '
-                      + 'voucher is removed, and the PAs return to the due list to be paid again. '
-                      + 'If a remittance email already went out, tell the vendor.\n\nReason (required):')
-                    if (reason === null) return
-                    if (!reason.trim()) { onError('A reason is required to reverse a batch'); return }
-                    reverse.mutate(reason.trim())
-                  }} disabled={reverse.isPending}
-                         >
-                    {reverse.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Undo2 className="h-4 w-4" />}
-                    Reverse Batch
-                  </Button>
-                )}
-                <span className="flex items-center gap-1.5 text-sm text-success-fg">
-                  <CheckCircle2 className="h-4 w-4" /> Executed
-                </span>
-              </>
-            ) : batch?.status === 'reversed' ? (
-              <span className="flex items-center gap-1.5 text-sm text-warning-fg">
-                <Undo2 className="h-4 w-4" /> Reversed — payments cancelled
-              </span>
-            ) : canPay && batch?.status === 'draft' ? (
-              <>
-                <Button variant="secondary" size="md" onClick={() => {
-                  if (window.confirm(`Cancel draft ${batch.batch_number}? Nothing is paid; its payments go back to unbatched.`)) cancel.mutate()
-                }} disabled={cancel.isPending || execute.isPending}
-                       >
-                  {cancel.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-                  Cancel Draft
-                </Button>
-                <label className="flex items-center gap-2 text-sm text-fg-secondary">
-                  <span>Pay from bank</span>
-                  <Select selectSize="sm" value={bankId} onChange={(e) => setBankId(e.target.value)}
-                         >
-                    <option value="">Select a {batch?.currency} account…</option>
-                    {banksForCcy.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.bank_name} — {a.name}{a.account_masked ? ` · …${a.account_masked}` : ''}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
-                <Button size="md" onClick={() => execute.mutate()} disabled={execute.isPending || !bankId}
-                        title={!bankId ? 'Select a funding bank first' : undefined} >
-                  {execute.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-                  Execute Batch
-                </Button>
-              </>
-            ) : null}
-          </div>
         </>
       )}
     </ShellModal>
+    {dlg.dialog}
+    {reverseOpen && batch && (
+      // A form (the reason is typed): closes by its buttons only, no Escape
+      // (ISS-0348). A failure shows in the page banner, as before.
+      <ShellModal
+        open
+        stacked
+        size="sm"
+        onClose={() => setReverseOpen(false)}
+        closeOnEscape={false}
+        title="Reverse batch"
+        description={batch.batch_number}
+        icon={<AlertTriangle className="text-danger-fg" />}
+        footer={<>
+          <Button type="button" variant="secondary" size="sm" onClick={() => setReverseOpen(false)}>Cancel</Button>
+          <Button type="button" variant="danger" size="sm" disabled={!reverseReason.trim()}
+                  onClick={() => { reverse.mutate(reverseReason.trim()); setReverseOpen(false) }}>
+            Reverse Batch
+          </Button>
+        </>}
+      >
+        <div className="flex flex-col gap-3">
+          <div className="whitespace-pre-line text-sm text-fg-secondary">
+            Use this only when the money was NOT actually sent. Every paid line is cancelled, its
+            invoices go back to unpaid, the draft journal voucher is removed, and the PAs return to
+            the due list to be paid again. If a remittance email already went out, tell the vendor.
+          </div>
+          <label className="flex flex-col gap-1 text-xs font-medium text-fg-secondary">
+            Reason (required)
+            <Textarea rows={3} value={reverseReason} onChange={(e) => setReverseReason(e.target.value)} />
+          </label>
+        </div>
+      </ShellModal>
+    )}
 
     <RemittanceDialog
       open={showRemittance}
@@ -946,12 +978,12 @@ const NC_LABEL: Record<NcStatus, string> = {
 const NC_TONE: Partial<Record<NcStatus, BadgeTone>> = {
   paid: 'dark', closed: 'accent', partial: 'warning',
 }
-const ncTitle = (nc: NcInvoice): string => {
+const ncTitle = (nc: NcInvoice, ccy?: string): string => {
   if (nc.status === 'not_in_nc') return 'No approved NC AP bill carries this invoice number for this vendor'
   const parts = [`NC bill ${nc.bill_no}`]
   if (nc.payment_no) parts.push(`NC payment ${nc.payment_no}${nc.paid_on ? ` on ${formatDate(nc.paid_on)}` : ''}`)
   if (nc.status === 'closed') parts.push('balance cleared without an NC payment (offset or write-off)')
-  if (nc.status === 'partial' || nc.status === 'open') parts.push(`open balance ${fmtMoney(nc.open_balance ?? "0")}`)
+  if (nc.status === 'partial' || nc.status === 'open') parts.push(`open balance ${fmtMoney(nc.open_balance ?? "0", ccy)}`)
   if (nc.status === 'paid' || nc.status === 'closed') parts.push('do not pay again — close the PA')
   return parts.join(' · ')
 }
@@ -964,11 +996,11 @@ function NcPill({ status, label, title }: { status: NcStatus; label?: string; ti
     : <span title={title} className="text-fg-muted">{text}</span>
 }
 
-function NcInvoiceBadge({ nc }: { nc?: NcInvoice }) {
+function NcInvoiceBadge({ nc, ccy }: { nc?: NcInvoice; ccy?: string }) {
   if (!nc) return <span className="text-fg-faint">—</span>
   return (
     <div>
-      <NcPill status={nc.status} title={ncTitle(nc)} />
+      <NcPill status={nc.status} title={ncTitle(nc, ccy)} />
       {nc.payment_no && (nc.status === 'paid' || nc.status === 'partial') && (
         <div className="mt-0.5 font-mono text-2xs text-fg-muted">
           {nc.payment_no}{nc.paid_on && ` · ${formatDate(nc.paid_on)}`}
@@ -982,8 +1014,8 @@ function NcPaidCell({ d }: { d: Due }) {
   const invs = (d.invoices ?? []).filter((i) => i.nc)
   if (!d.nc_paid || invs.length === 0) return <span className="text-fg-faint">—</span>
   // A splittable PA shows each invoice's NC state on its own row below.
-  if (invs.length === 1 && !d.splittable) return <NcInvoiceBadge nc={invs[0].nc} />
-  const title = invs.map((i) => `${i.number || 'Invoice'}: ${NC_LABEL[i.nc!.status]} — ${ncTitle(i.nc!)}`).join('\n')
+  if (invs.length === 1 && !d.splittable) return <NcInvoiceBadge nc={invs[0].nc} ccy={d.currency} />
+  const title = invs.map((i) => `${i.number || 'Invoice'}: ${NC_LABEL[i.nc!.status]} — ${ncTitle(i.nc!, d.currency)}`).join('\n')
   const label = d.nc_paid === 'partial' ? `${d.nc_paid_count} of ${invs.length} paid`
     : `${NC_LABEL[d.nc_paid]}${d.nc_paid === 'paid' || d.nc_paid === 'closed' ? ` (${invs.length})` : ''}`
   const pays = [...new Set(invs.map((i) => i.nc!.payment_no).filter(Boolean))]

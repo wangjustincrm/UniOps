@@ -1,11 +1,11 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useId, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, Plus, Search, UserPlus, X } from 'lucide-react'
-import { Button, Checkbox, Input, Modal, Pagination, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Card } from '@uniops/shell'
+import { Button, Checkbox, Input, Modal, Pagination, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Card, ClampText, TableScroll } from '@uniops/shell'
 import { epmsApi, mdmApi, mdmDownload } from '@/lib/api'
 import { formatDate } from '@/lib/utils'
-import { useConfirmDialog } from '@/components/ConfirmDialog'
+import { useConfirmDialog } from '@uniops/shell'
 import {
   FIELD_LABEL, NC_STATE_LABEL, NcPill, PAY_TYPE_LABEL, fieldValue, SOURCE_LABEL, StaffShell, StatusPill, useStaffPerm, type Department, type StaffRow,
 } from './shared'
@@ -198,8 +198,10 @@ export default function StaffList() {
       )}
 
       <Card className="overflow-hidden">
-        <div className="max-h-[calc(100vh-300px)] overflow-auto">
-          <Table>
+        {/* Own scroll box = the locked header row (EMPLOYEES.md EMP-001). 360 px
+            leaves room for the page title added above (ISS-0306 point 8). */}
+        <TableScroll bare maxHeight="max-h-[calc(100vh-360px)]">
+          <Table fit>
             <THead>
               <Tr>
                 {admin && <Th />}
@@ -229,12 +231,19 @@ export default function StaffList() {
                     </Td>
                   )}
                   <Td className="font-mono text-xs">{r.employee_number}</Td>
-                  <Td><Link className="text-primary-700 hover:underline" to={`/mdm/staff/${r.id}`}>{r.display_name}</Link></Td>
-                  <Td>{r.work_email ?? '—'}</Td>
-                  <Td>{r.job_title ?? '—'}</Td>
-                  <Td>{r.adp_department ?? '—'}</Td>
+                  {/* The column was once squeezed to ~84 px and names took 3–4 lines
+                      (ISS-0306 point 8): min-w keeps it wide enough, and a long name
+                      now wraps to at most two lines, full name on hover (ISS-0322). */}
+                  <Td><ClampText className="min-w-36 max-w-52" title={r.display_name}><Link className="text-primary-700 hover:underline" to={`/mdm/staff/${r.id}`}>{r.display_name}</Link></ClampText></Td>
+                  {/* This list has 14 columns and may scroll sideways inside its card
+                      (Cassie, 03/12), so the email keeps a readable width instead of
+                      being squeezed to a few letters; break-all only for a very long one. */}
+                  <Td><ClampText className="min-w-44 max-w-56 break-all">{r.work_email ?? '—'}</ClampText></Td>
+                  <Td><ClampText className="min-w-28 max-w-44">{r.job_title ?? '—'}</ClampText></Td>
+                  <Td><ClampText className="min-w-28 max-w-44">{r.adp_department ?? '—'}</ClampText></Td>
                   <Td>
-                    {r.department_name ?? (r.needs_department ? <span className="text-warning-fg">Needs department</span> : '—')}
+                    {r.department_name != null ? <ClampText className="min-w-28 max-w-44">{r.department_name}</ClampText>
+                      : r.needs_department ? <span className="text-warning-fg">Needs department</span> : '—'}
                   </Td>
                   <Td><StatusPill status={r.status} /></Td>
                   <Td>{SOURCE_LABEL[r.source]}</Td>
@@ -285,7 +294,7 @@ export default function StaffList() {
               No employees found. Employees appear here after the first ADP import.
             </div>
           )}
-        </div>
+        </TableScroll>
         <Pagination page={page} pageSize={pageSize} total={data?.total ?? 0}
           onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1) }} />
       </Card>
@@ -300,6 +309,7 @@ export default function StaffList() {
 function AddEmployee({ departments, onClose, onSaved }: {
   departments: Department[]; onClose: () => void; onSaved: (id: string) => void
 }) {
+  const formId = useId()
   const [form, setForm] = useState({ employee_number: '', display_name: '', work_email: '', job_title: '', department_id: '', hire_date: '', pay_type: '' })
   const [manager, setManager] = useState(false)
   const [error, setError] = useState('')
@@ -326,8 +336,12 @@ function AddEmployee({ departments, onClose, onSaved }: {
     // Closes only by Cancel / the close button (no Escape, no backdrop), as before.
     <Modal open onClose={onClose} closeOnEscape={false} size="full" className="max-w-md"
       title="Add Non-ADP Employee"
-      description="For people paid outside ADP, such as head-office staff. Everyone else comes from the ADP import.">
-      <form onSubmit={save} className="space-y-3">
+      description="For people paid outside ADP, such as head-office staff. Everyone else comes from the ADP import."
+      footer={<>
+        <Button variant="secondary" size="md" type="button" onClick={onClose}>Cancel</Button>
+        <Button size="md" type="submit" form={formId} disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
+      </>}>
+      <form id={formId} onSubmit={save} className="space-y-3">
         <Input className="w-full" placeholder="Employee number (six digits)" pattern="\d{6}" required
           value={form.employee_number} onChange={set('employee_number')} />
         <Input className="w-full" placeholder="Name" required value={form.display_name} onChange={set('display_name')} />
@@ -354,10 +368,6 @@ function AddEmployee({ departments, onClose, onSaved }: {
           Manager (gets the manager review form)
         </label>
         {error && <p className="text-sm text-danger-fg">{error}</p>}
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" size="md" type="button" onClick={onClose}>Cancel</Button>
-          <Button size="md" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
-        </div>
       </form>
     </Modal>
   )

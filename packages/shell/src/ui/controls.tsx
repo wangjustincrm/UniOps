@@ -136,20 +136,27 @@ export const Switch = React.forwardRef<HTMLButtonElement, SwitchProps>(
 )
 Switch.displayName = 'Switch'
 
-/** File picker: hidden native input behind a styled trigger. */
+/** File picker: hidden native input behind a styled trigger. A page that hides
+ *  the input (className "sr-only" or "hidden") and opens it from its own button
+ *  gets no width: a visually hidden input that is still "w-full" stretches past
+ *  the page and adds a sideways scrollbar (ISS-0323). */
 export const FileInput = React.forwardRef<HTMLInputElement, Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'>>(
-  ({ className, ...props }, ref) => (
-    <input
-      ref={ref}
-      type="file"
-      className={cn(
-        'block w-full text-sm text-fg-secondary file:mr-3 file:h-8 file:cursor-pointer file:rounded-lg file:border file:border-line',
-        'file:bg-surface file:px-3 file:text-xs file:font-medium file:text-fg-secondary hover:file:bg-surface-subtle',
-        className,
-      )}
-      {...props}
-    />
-  )
+  ({ className, ...props }, ref) => {
+    const visuallyHidden = /(^|\s)(sr-only|hidden)(\s|$)/.test(className ?? '')
+    return (
+      <input
+        ref={ref}
+        type="file"
+        className={cn(
+          !visuallyHidden && 'block w-full',
+          'text-sm text-fg-secondary file:mr-3 file:h-8 file:cursor-pointer file:rounded-lg file:border file:border-line',
+          'file:bg-surface file:px-3 file:text-xs file:font-medium file:text-fg-secondary hover:file:bg-surface-subtle',
+          className,
+        )}
+        {...props}
+      />
+    )
+  }
 )
 FileInput.displayName = 'FileInput'
 

@@ -5,9 +5,12 @@
  * its nav sections (already filtered by permission), branding and user; the
  * look lives here. Re-skinning the sidebar for all modules = edit this file.
  */
+import { THEMES, useTheme } from '../theme/theme'
 import React, { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, NavLink, useLocation } from 'react-router-dom'
-import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, LogOut, Menu, User } from 'lucide-react'
+import { useAnchorRect } from './popover'
+import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, LogOut, Menu, User, Check } from 'lucide-react'
 import { cn } from '../lib/cn'
 
 export interface NavItem {
@@ -54,7 +57,7 @@ function BrandMark({ brand, size = 'md' }: { brand: Branding; size?: 'md' | 'lg'
       <img src={brand.logoUrl} alt="" className="h-full w-full object-contain p-0.5" />
     </span>
   ) : (
-    <span className={cn('flex shrink-0 items-center justify-center rounded-md bg-white/15 text-xs font-semibold text-white', box)}>
+    <span className={cn('flex shrink-0 items-center justify-center rounded-md bg-nav-fg-active/15 text-xs font-semibold text-nav-fg-active', box)}>
       {initials(brand.name)}
     </span>
   )
@@ -101,7 +104,7 @@ export function Sidebar({ brand, sections, collapsed, onToggleCollapse, mobileOp
         {!collapsed && <span className="truncate">{item.label}</span>}
         {!collapsed && item.external && !item.sameTab && <ExternalLink aria-hidden className="ml-auto h-3.5 w-3.5 opacity-60" />}
         {!!item.badge && <Count n={item.badge} collapsed={collapsed} />}
-        {active && <span aria-hidden className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-white/80" />}
+        {active && <span aria-hidden className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-nav-indicator" />}
       </>
     )
     const cls = (active: boolean) => cn(
@@ -144,7 +147,7 @@ export function Sidebar({ brand, sections, collapsed, onToggleCollapse, mobileOp
       {mobileOpen && <div className="fixed inset-0 z-20 bg-inverse/40 md:hidden" onClick={onMobileClose} aria-hidden />}
       <aside
         className={cn(
-          'flex h-screen shrink-0 flex-col bg-nav transition-[width,transform] duration-200 print:hidden',
+          'flex h-screen shrink-0 flex-col bg-nav shadow-[inset_-1px_0_0_var(--color-nav-edge)] transition-[width,transform] duration-200 print:hidden',
           collapsed ? 'w-16' : 'w-60',
           'max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-30 max-md:w-60',
           mobileOpen ? 'max-md:translate-x-0' : 'max-md:-translate-x-full',
@@ -250,10 +253,18 @@ export interface UserMenuProps {
 
 export function UserMenu({ name, subtitle, items = [], onSignOut }: UserMenuProps) {
   const [open, setOpen] = useState(false)
+  const { choice, system, setTheme } = useTheme()
   const ref = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const rect = useAnchorRect(open, buttonRef)
   useEffect(() => {
     if (!open) return
-    const onDoc = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    // The panel is portalled to <body>, so a click inside it is outside `ref`.
+    const onDoc = (e: MouseEvent) => {
+      const t = e.target as Node
+      if (!ref.current?.contains(t) && !menuRef.current?.contains(t)) setOpen(false)
+    }
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
     document.addEventListener('mousedown', onDoc)
     document.addEventListener('keydown', onKey)
@@ -265,7 +276,7 @@ export function UserMenu({ name, subtitle, items = [], onSignOut }: UserMenuProp
   ]
   return (
     <div ref={ref} className="relative">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}
+      <button ref={buttonRef} type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}
         className="flex h-9 items-center gap-2 rounded-lg px-2 text-sm transition-colors hover:bg-surface-sunken">
         <span className="flex h-7 w-7 items-center justify-center rounded-full bg-accent-soft text-xs font-medium text-accent-fg">
           {initials(name) || <User className="h-4 w-4" />}
@@ -276,8 +287,27 @@ export function UserMenu({ name, subtitle, items = [], onSignOut }: UserMenuProp
         </span>
         <ChevronDown aria-hidden className="h-4 w-4 text-fg-faint" />
       </button>
-      {open && (
-        <div role="menu" className="absolute right-0 z-40 mt-1 w-56 rounded-lg border border-line-subtle bg-surface p-1 shadow-md animate-[modal-in_120ms_var(--ease-standard)]">
+      {/* Rendered into <body> with position: fixed (the project rule for dropdowns,
+          see popover.tsx). Inside the topbar it was painted under later page
+          content such as sticky table headers and filter bars (z-10 to z-30),
+          ISS-0277. z-40 keeps it above page content and below dialogs (z-50). */}
+      {open && rect && typeof document !== 'undefined' && createPortal(
+        <div ref={menuRef} role="menu"
+          style={{ position: 'fixed', top: rect.bottom + 4, right: Math.max(8, (document.documentElement.clientWidth || window.innerWidth) - rect.right) }}
+          className="z-40 w-56 rounded-lg border border-line-subtle bg-surface p-1 shadow-md animate-[modal-in_120ms_var(--ease-standard)]">
+          {THEMES.length > 1 && (
+            <div role="group" aria-label="Theme" className="mb-1 border-b border-line-subtle pb-1">
+              <p className="px-2.5 pb-1 pt-1.5 text-2xs font-medium text-fg-muted">Theme</p>
+              {[{ id: null, label: `System default (${THEMES.find((t) => t.id === system)?.label ?? system})` }, ...THEMES].map((t) => (
+                <button key={t.id ?? 'system'} role="menuitemradio" aria-checked={t.id === choice} type="button"
+                  className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm text-fg-secondary transition-colors hover:bg-surface-subtle hover:text-fg"
+                  onClick={() => setTheme(t.id)}>
+                  <Check aria-hidden className={cn('h-4 w-4', t.id === choice ? 'text-accent' : 'invisible')} />
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          )}
           {all.map((it) => {
             const cls = cn(
               'flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm transition-colors [&>svg]:h-4 [&>svg]:w-4',
@@ -291,7 +321,8 @@ export function UserMenu({ name, subtitle, items = [], onSignOut }: UserMenuProp
               </button>
             )
           })}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   )

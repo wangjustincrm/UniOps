@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Search, Receipt, Plus, CheckCircle2, XCircle, Trash2, Paperclip, AlertTriangle } from 'lucide-react'
-import { ChipGroup, Input, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, type Sort, useSort, Badge, Card } from '@uniops/shell'
+import { Search, Receipt, Plus, CheckCircle2, XCircle, Trash2, Paperclip, AlertTriangle, ExternalLink } from 'lucide-react'
+import { ChipGroup, Input, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, type Sort, useSort, Badge, Card, buttonVariants, ClampText, errorText } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { StatusBadge, statusLabel } from '@/components/ui/badge'
 import { Pagination } from '@/components/ui/Pagination'
@@ -12,8 +12,7 @@ import { useAllReceipts, useVoidReceiptAny, useApReviewReceiptAny } from '@/hook
 import { useUserDirectory } from '@/hooks/useUsers'
 import { VOIDABLE_STATUSES } from '@/components/agreements/ReceiptTable'
 import { RejectReceiptDialog } from '@/components/agreements/RejectReceiptDialog'
-import { useConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { errorMessage } from '@/lib/submitFailure'
+import { useConfirmDialog } from '@uniops/shell'
 import { receiptTotal, RECEIPT_TYPE_LABELS } from '@/services/agreementReceipts'
 import type { ApiReceiptWithAgreement, ReceiptStatus, ReceiptType } from '@/services/agreementReceipts'
 import type { DocumentStatus } from '@/types'
@@ -159,7 +158,7 @@ export default function ReceiptListPage() {
       {/* A refused Approve / Reject (was a browser alert). */}
       {apReview.isError && (
         <p role="alert" className="rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
-          {errorMessage(apReview.error, 'Failed to record AP review')}
+          {errorText(apReview.error, 'Failed to record AP review', (e) => e instanceof Error)}
         </p>
       )}
 
@@ -189,8 +188,15 @@ export default function ReceiptListPage() {
         </div>
       </Card>
 
-      {/* Table */}
-      <Card className="overflow-hidden">
+      {/* Table (ISS-0322). Ten columns: at the usual desktop width (1920 at
+          125%) they fit the card once the cells are a little tighter, the
+          photo / proof note sits under Status and a long vendor name wraps
+          to two lines instead of being cut. On a narrower window the table scrolls
+          sideways inside the card with Actions pinned on the right, so
+          Approve / Reject / Remove / Open stay in reach (before, the card
+          cut them off). The rules live in the shell (<Table fit>, pin="end",
+          <ClampText>) so every wide list follows the same ones. */}
+      <Card className="overflow-x-auto">
         {isLoading || receipts.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
             <Receipt className="h-10 w-10 text-fg-faint mb-3" />
@@ -200,9 +206,9 @@ export default function ReceiptListPage() {
             {!isLoading && <p className="text-xs text-fg-muted mt-1">Try adjusting your filters</p>}
           </div>
         ) : (
-          <Table>
+          <Table fit>
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 <SortHead label="Date" sortKey="receipt_date" sort={sort} onSort={onSort} />
                 <SortHead label="Type" sortKey="receipt_type" sort={sort} onSort={onSort} />
                 <SortHead label="Reference #" sortKey="receipt_ref" sort={sort} onSort={onSort} />
@@ -218,15 +224,8 @@ export default function ReceiptListPage() {
                 <SortHead label="Amount" sortKey="total_amount" sort={sort} onSort={onSort} align="right" />
                 <SortHead label="Received By" sortKey="received_by_name" sort={sort} onSort={onSort} />
                 <SortHead label="Status" sortKey="status" sort={sort} onSort={onSort} />
-                {/* Whole-branch review (I2): AP approves/rejects from THIS
-                    page and nowhere else, so the two facts that decision
-                    rests on have to be on it — whether a photo was ever
-                    attached (this column) and, for a pending_ap_review row,
-                    the reason it was routed here (the sub-row below). Before
-                    this, the only per-row information was date and amount. */}
-                <SortHead label="Evidence" sortKey="attachment_count" sort={sort} onSort={onSort} />
                 <SortHead label="Linked Invoice" sortKey="invoice_ref" sort={sort} onSort={onSort} />
-                <Th>Actions</Th>
+                <Th pin="end">Actions</Th>
               </Tr>
             </THead>
             <TBody>
@@ -292,7 +291,7 @@ function SortHead({ label, sortKey, sort, onSort, align = 'left' }: {
     <SortTh
       label={label} sortKey={sortKey} sort={sort} onSort={onSort} align={align}
       className={cn(
-        'px-4 py-3 text-xs font-semibold text-fg-muted whitespace-nowrap',
+        'py-3 text-xs font-semibold text-fg-muted',
         align === 'right' ? 'text-right' : 'text-left'
       )}
     />
@@ -328,10 +327,10 @@ function ReceiptRow({
   return (
     <>
     <Tr className={cn(
-      'bg-surface hover:bg-primary-50/60 transition-colors',
+      'group bg-surface hover:bg-primary-50/60 transition-colors',
       showReason ? 'border-b-0' : 'border-b border-line-subtle',
     )}>
-      <Td className="text-fg-secondary">{formatDate(receipt.receipt_date)}</Td>
+      <Td className="text-fg-secondary whitespace-nowrap">{formatDate(receipt.receipt_date)}</Td>
       <Td className="text-fg-secondary">{RECEIPT_TYPE_LABELS[receipt.receipt_type]}</Td>
       <Td>
         {/* The way into the receipt itself (Task 12) — until this existed the
@@ -353,8 +352,8 @@ function ReceiptRow({
       </Td>
       <Td>
         {receipt.vendor_name ? (
-          <span className="inline-flex items-center gap-1.5 text-xs text-fg-secondary">
-            <span className="max-w-[10rem] truncate" title={receipt.vendor_name}>{receipt.vendor_name}</span>
+          <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-fg-secondary">
+            <ClampText className="max-w-[9rem]">{receipt.vendor_name}</ClampText>
             {/* Bound to the vendor master, or just the text off the slip? The
                 verdict beside it means different things in the two cases (an
                 id comparison vs a spelling comparison), so the reader has to
@@ -393,7 +392,7 @@ function ReceiptRow({
       <Td>
         {/* Never a bare agreement_id UUID — the parent agreement's human number,
             linking through to its detail page. */}
-        <Link to={`/agreements/${receipt.agreement_id}`} className="text-primary-600 hover:underline font-mono text-xs">
+        <Link to={`/agreements/${receipt.agreement_id}`} className="text-primary-600 hover:underline font-mono text-xs whitespace-nowrap">
           {receipt.agreement_number}
         </Link>
       </Td>
@@ -409,28 +408,34 @@ function ReceiptRow({
           : formatAmount(receiptTotal(receipt)!, receipt.currency)}
       </Td>
       <Td className="text-fg-secondary">{receivedByName ?? '—'}</Td>
+      {/* Whole-branch review (I2): AP approves/rejects from THIS page and
+          nowhere else, so the two facts that decision rests on have to be on
+          it — whether a photo was ever attached (under the status) and, for a
+          pending_ap_review row, the reason it was routed here (the sub-row
+          below). The photo note was its own Evidence column until ISS-0322:
+          under the status the table fits the card with one-line headers. */}
       <Td>
-        <StatusBadge status={receipt.status as DocumentStatus} />
-      </Td>
-      <Td>
-        {hasPhoto ? (
-          <span className="inline-flex items-center gap-1 text-xs text-fg-secondary" title={`${receipt.attachment_count} file(s) attached`}>
-            <Paperclip className="h-3.5 w-3.5" />
-            {receipt.attachment_count}
-          </span>
-        ) : (
-          // Not a neutral dash: "no photo" is the condition that sends a
-          // receipt to AP review in the first place, and on an already-open
-          // or reconciled row it is what a reviewer needs to notice.
-          <span className="inline-flex items-center gap-1 text-xs font-medium text-warning-fg" title="No photo or proof file attached to this receipt">
-            <AlertTriangle className="h-3.5 w-3.5" />
-            No photo
-          </span>
-        )}
+        <div className="flex flex-col items-start gap-1">
+          <StatusBadge status={receipt.status as DocumentStatus} />
+          {hasPhoto ? (
+            <span className="inline-flex items-center gap-1 text-xs text-fg-secondary" title={`${receipt.attachment_count} file(s) attached`}>
+              <Paperclip className="h-3.5 w-3.5" />
+              {receipt.attachment_count}
+            </span>
+          ) : (
+            // Not a neutral dash: "no photo" is the condition that sends a
+            // receipt to AP review in the first place, and on an already-open
+            // or reconciled row it is what a reviewer needs to notice.
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-warning-fg" title="No photo or proof file attached to this receipt">
+              <AlertTriangle className="h-3.5 w-3.5" />
+              No photo
+            </span>
+          )}
+        </div>
       </Td>
       <Td>
         {receipt.invoice_id ? (
-          <Link to={`/invoices/${receipt.invoice_id}`} className="text-primary-600 hover:underline font-mono text-xs">
+          <Link to={`/invoices/${receipt.invoice_id}`} className="text-primary-600 hover:underline font-mono text-xs whitespace-nowrap">
             {/* Never a bare UUID (fix round 1, Important 2) — fall back to a
                 short id slice only when the server has no invoice_ref yet,
                 same x_number ?? x_id.slice(0, 8) convention as
@@ -441,8 +446,13 @@ function ReceiptRow({
           <span className="text-fg-faint">—</span>
         )}
       </Td>
-      <Td>
-        <div className="flex items-center gap-2">
+      {/* With a reason line under the row, the actions cell runs down beside
+          it too, so the line reads as part of this receipt (ISS-0322). */}
+      <Td pin="end" className="group-hover:bg-primary-50" rowSpan={showReason ? 2 : 1}>
+        {/* One column of equal-width actions, icons and labels lined up on the
+            left; Open is a quiet button of the same size so it lines up with
+            them instead of floating as a bare link (ISS-0322). */}
+        <div className="flex w-[6.5rem] flex-col items-stretch gap-1.5">
           {/* Void and Approve/Reject are two independent mutations sharing no
               lock — Task 10 fix round 2 (Minor): without this, mid-flight
               Void and mid-flight Approve/Reject could both be clicked on the
@@ -453,11 +463,11 @@ function ReceiptRow({
               analysis holding up under future changes. */}
           {canReview && (
             <>
-              <Button size="sm" variant="success-outline" onClick={onApprove} disabled={anyReviewPending || anyVoidPending}>
+              <Button size="sm" variant="success-outline" onClick={onApprove} disabled={anyReviewPending || anyVoidPending} className="justify-start">
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 {approvePending ? 'Working…' : 'Approve'}
               </Button>
-              <Button size="sm" variant="secondary" onClick={onReject} disabled={anyReviewPending || anyVoidPending}>
+              <Button size="sm" variant="secondary" onClick={onReject} disabled={anyReviewPending || anyVoidPending} className="justify-start">
                 <XCircle className="h-3.5 w-3.5" />
                 {rejectPending ? 'Working…' : 'Reject'}
               </Button>
@@ -469,7 +479,7 @@ function ReceiptRow({
               variant="secondary"
               onClick={onVoid}
               disabled={anyVoidPending || anyReviewPending}
-              className={cn('text-danger-fg hover:text-danger-800')}
+              className="justify-start text-danger-fg hover:text-danger-800"
             >
               <Trash2 className="h-3.5 w-3.5" />
               {voidPending ? 'Working…' : 'Remove'}
@@ -477,18 +487,23 @@ function ReceiptRow({
           )}
           {/* Always present: a reader with neither write permission still needs
               a way in, and this cell is where every other row action lives. */}
-          <Link to={`/receipts/${receipt.id}`} className="text-xs text-primary-600 hover:underline">
+          <Link to={`/receipts/${receipt.id}`} className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'justify-start')}>
+            <ExternalLink className="h-3.5 w-3.5" />
             Open
           </Link>
         </div>
       </Td>
     </Tr>
     {showReason && (
-      <Tr className="bg-warning-50/40">
-        {/* colSpan must match the header's column count: Date, Type,
-            Reference #, Vendor on Receipt, Agreement, Amount, Received By,
-            Status, Evidence, Linked Invoice, Actions = 11. */}
-        <Td colSpan={11} className="text-xs text-warning-fg">
+      <Tr className="bg-warning-50/40 border-b border-line-subtle">
+        {/* colSpan = the header's column count less Actions, whose cell
+            spans this line from the row above: Date, Type, Reference #,
+            Vendor on Receipt, Agreement, Amount, Received By, Status,
+            Linked Invoice = 9. */}
+        <Td colSpan={9} className="text-xs text-warning-fg">
+          {/* The sub-row is as wide as the table; the text stays at the
+              visible left edge while the table scrolls sideways (ISS-0322). */}
+          <div className="sticky left-4 w-fit max-w-[min(100%,60rem)]">
           <span className="font-medium">Why this needs AP review: </span>
           {/* The reason is what create()/update() route a receipt to
               pending_ap_review on — a receipt can only get here by carrying
@@ -498,6 +513,7 @@ function ReceiptRow({
           {receipt.missing_receipt_reason?.trim()
             ? receipt.missing_receipt_reason
             : <span className="italic">no reason was recorded on this receipt.</span>}
+          </div>
         </Td>
       </Tr>
     )}

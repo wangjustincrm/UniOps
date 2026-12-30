@@ -7,11 +7,13 @@
 import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, ChevronLeft, ChevronRight, DatabaseZap, Loader2, Search, Send, SlidersHorizontal, X } from 'lucide-react'
-import { SortTh, sortParams, useSort, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge } from '@uniops/shell'
+import { Check, DatabaseZap, Search, Send, SlidersHorizontal, X } from 'lucide-react'
+import { ActionMessage, SortTh, sortParams, useSort, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText, TableScroll, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
-import { cn, currentMonthISO, formatDate } from '@/lib/utils'
+import { cn, currentMonthISO, formatAmount, formatDate } from '@/lib/utils'
+import { sourceDocTypeLabel } from '@/lib/sourceDocType'
+import { NC_VOUCHER_STATES, ncVoucherStateLabel } from '@/lib/ncVoucherState'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { JvDetailModal, JvStatusBadge, type JvHeader } from './JvDetailModal'
 import { NcSyncModal, type NcSyncStatus } from './NcSyncModal'
@@ -21,11 +23,7 @@ const STATUSES = ['', 'draft', 'reviewed', 'posted', 'reversed'] as const
 // NC's 凭证状态: 正常 / 错误 / 作废 / 暂存. Only `normal` ever reaches posted —
 // the other three are visible here precisely because they used to be invisible
 // (a discarded voucher was dropped at sync time and could not be reported at all).
-const VOUCHER_STATES = [
-  ['', 'All voucher states'], ['normal', 'Normal'], ['error', 'Error'],
-  ['discarded', 'Discarded'], ['tempsave', 'Temp-saved'],
-  ['deleted', 'Deleted in NC'],
-] as const
+const VOUCHER_STATES = [['', 'All voucher states'], ...NC_VOUCHER_STATES] as const
 const SUBSYSTEMS = [
   ['GL', 'General Ledger'], ['AP', 'Accounts Payable'], ['AR', 'Accounts Receivable'],
   ['FA', 'Fixed Assets'], ['CM', 'Cash Management'], ['IA', 'Inventory Accounting'],
@@ -38,9 +36,9 @@ type JvSortKey = 'voucher_date' | 'jv_number' | 'summary' | 'source_doc_number'
 
 interface JvList { total: number; items: JvHeader[] }
 
+// Book (local) currency, CAD; shown as "CA$1,234.00" (ISS-0307).
 function money(v: string) {
-  const n = Number(v)
-  return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return formatAmount(Number(v), 'CAD')
 }
 function thisMonth() { return currentMonthISO() }   // the plant's month, not UTC
 
@@ -154,10 +152,9 @@ export default function JournalVouchersPage() {
   })
   const items = list.data?.items ?? []
   const total = list.data?.total ?? 0
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   const flash = (kind: 'ok' | 'err', text: string) => {
-    setBanner({ kind, text }); setTimeout(() => setBanner(null), 6000)
+    setBanner({ kind, text })
   }
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['jv-list'] })
@@ -227,7 +224,7 @@ export default function JournalVouchersPage() {
             <option value="">All systems</option>
             {SUBSYSTEMS.map(([c, n]) => <option key={c} value={c}>{n}</option>)}
           </Select>
-          <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); setQ(qInput.trim()); resetPage() }}>
+          <form role="search" className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); setQ(qInput.trim()); resetPage() }}>
             <Input value={qInput} onChange={(e) => setQInput(e.target.value)}
                    placeholder="Voucher no. / summary…" className="w-56" />
             <Button variant="secondary" size="md" type="submit"><Search className="h-4 w-4" /></Button>
@@ -245,12 +242,10 @@ export default function JournalVouchersPage() {
           )}
           {canAct && (
             <div className="ml-auto flex items-center gap-2">
-              <Button variant="secondary" size="md" onClick={() => runBatch('review')} disabled={!!busy || selected.size === 0}>
-                {busy === 'review' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+              <Button variant="secondary" size="md" onClick={() => runBatch('review')} disabled={!!busy || selected.size === 0} loading={busy === 'review'} icon={<Check className="h-4 w-4" />}>
                 Review Selected
               </Button>
-              <Button size="md" onClick={() => runBatch('post')} disabled={!!busy || selected.size === 0}>
-                {busy === 'post' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              <Button size="md" onClick={() => runBatch('post')} disabled={!!busy || selected.size === 0} loading={busy === 'post'} icon={<Send className="h-4 w-4" />}>
                 Post Selected
               </Button>
             </div>
@@ -347,14 +342,13 @@ export default function JournalVouchersPage() {
         )}
 
         {banner && (
-          <div className={cn('mb-3 rounded-md px-3 py-2 text-sm',
-            banner.kind === 'err' ? 'bg-danger-soft text-danger-fg' : 'bg-success-soft text-success-fg')}>
+          <ActionMessage tone={banner.kind === 'err' ? 'error' : 'success'} onDismiss={() => setBanner(null)} className="mb-3">
             {banner.text}
-          </div>
+          </ActionMessage>
         )}
 
         {list.isFetching && !list.data ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+          <LoadingState className="py-10" />
         ) : (
           <>
             {/* table-fixed, and every column but Summary carries a width.
@@ -364,8 +358,8 @@ export default function JournalVouchersPage() {
                 09-0276" wrapped onto three lines while Summary had space to
                 spare. Fixed layout makes the w-* classes authoritative and
                 leaves Summary exactly the remainder. */}
-            <div className="overflow-x-auto rounded-lg border border-line">
-              <Table density="compact" className="min-w-[80rem] table-fixed">
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit className="min-w-[80rem] table-fixed">
                 <THead>
                   <Tr>
                     {canAct && (
@@ -404,8 +398,9 @@ export default function JournalVouchersPage() {
                       <Td className="font-mono text-xs whitespace-nowrap">{v.voucher_word} · {v.jv_number}</Td>
                       <Td className="font-mono text-xs text-fg-secondary whitespace-nowrap">{formatDate(v.voucher_date)}</Td>
                       {/* The only column allowed to wrap; break-words so a long
-                          unbroken token cannot push the row wider than its share. */}
-                      <Td className="text-fg-secondary break-words">{v.summary || '—'}</Td>
+                          unbroken token cannot push the row wider than its share.
+                          At most two lines, full text on hover (ISS-0322). */}
+                      <Td className="text-fg-secondary break-words"><ClampText>{v.summary || '—'}</ClampText></Td>
                       {/* Doc number on its own line: "ap_invoice · AP-20260916-0010"
                           on one line needs ~28 mono chars, and the number is the
                           half people scan for. */}
@@ -416,8 +411,8 @@ export default function JournalVouchersPage() {
                                   title={v.source_doc_number ?? undefined}>
                               {v.source_doc_number || '—'}
                             </span>
-                            <span className="block truncate" title={v.source_doc_type}>
-                              {v.source_doc_type}
+                            <span className="block truncate" title={sourceDocTypeLabel(v.source_doc_type)}>
+                              {sourceDocTypeLabel(v.source_doc_type)}
                             </span>
                           </>
                         ) : '—'}
@@ -427,19 +422,21 @@ export default function JournalVouchersPage() {
                           row whose useful content is Summary, and AP / AR / GL
                           is what finance reads anyway. */}
                       <Td className="text-xs text-fg-muted">
+                        {/* Each name wraps to two lines, full text on hover,
+                            instead of being cut to one (ISS-0420). */}
                         {v.nc_prepared_name || v.nc_checked_name ? (
                           <>
-                            <span className="block truncate text-fg-secondary"
-                                  title={v.nc_prepared_name ?? undefined}>
+                            <ClampText className="text-fg-secondary"
+                                       title={v.nc_prepared_name ?? undefined}>
                               {v.nc_prepared_name || '—'}
-                            </span>
-                            <span className="block truncate"
-                                  title={[v.nc_checked_name, v.nc_manager_name]
-                                    .filter(Boolean).join(' · ') || undefined}>
+                            </ClampText>
+                            <ClampText
+                                       title={[v.nc_checked_name, v.nc_manager_name]
+                                         .filter(Boolean).join(' · ') || undefined}>
                               {v.nc_checked_name === v.nc_manager_name
                                 ? (v.nc_checked_name || '—')
                                 : [v.nc_checked_name, v.nc_manager_name].filter(Boolean).join(' · ') || '—'}
-                            </span>
+                            </ClampText>
                           </>
                         ) : '—'}
                       </Td>
@@ -447,7 +444,7 @@ export default function JournalVouchersPage() {
                           title={v.source_subsystem_label ?? undefined}>
                         {v.source_subsystem ?? '—'}
                       </Td>
-                      <Td align="right" className="font-mono">{money(v.total_local_debit)}</Td>
+                      <Td align="right" className="font-mono whitespace-nowrap">{money(v.total_local_debit)}</Td>
                       <Td>
                         <JvStatusBadge status={v.status} />
                         {/* Only ever rendered for a non-normal voucher: 41,334 of
@@ -456,9 +453,7 @@ export default function JournalVouchersPage() {
                             impossible to miss, since it used to be invisible. */}
                         {v.nc_voucher_state && v.nc_voucher_state !== 'normal' && (
                           <Badge variant="warning" size="sm" className="mt-1 block w-fit">
-                            {v.nc_voucher_state === 'discarded' ? 'Discarded'
-                              : v.nc_voucher_state === 'tempsave' ? 'Temp-saved'
-                              : v.nc_voucher_state === 'deleted' ? 'Deleted in NC' : 'Error'}
+                            {ncVoucherStateLabel(v.nc_voucher_state)}
                           </Badge>
                         )}
                       </Td>
@@ -466,20 +461,10 @@ export default function JournalVouchersPage() {
                   ))}
                 </TBody>
               </Table>
-            </div>
+            </TableScroll>
 
-            <div className="mt-3 flex items-center justify-between text-sm text-fg-muted">
-              <span>{total.toLocaleString()} voucher{total === 1 ? '' : 's'}</span>
-              <div className="flex items-center gap-2">
-                <Button variant="secondary" size="md" onClick={() => gotoPage(Math.max(0, page - 1))} disabled={page === 0}>
-                  <ChevronLeft className="h-4 w-4" /> Prev
-                </Button>
-                <span>Page {page + 1} / {pageCount}</span>
-                <Button variant="secondary" size="md" onClick={() => gotoPage(Math.min(pageCount - 1, page + 1))} disabled={page >= pageCount - 1}>
-                  Next <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
+            <Pagination page={page + 1} pageSize={PAGE_SIZE} total={total} noun={total === 1 ? 'voucher' : 'vouchers'}
+                        onPageChange={(p) => gotoPage(p - 1)} className="mt-3" />
           </>
         )}
       </div>

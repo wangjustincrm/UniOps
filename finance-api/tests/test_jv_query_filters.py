@@ -28,7 +28,7 @@ BASE = "/finance/v1/journal-vouchers"
 
 
 def _h():
-    tok = jwt.encode({"sub": str(uuid.uuid4()), "role": "finance_manager",
+    tok = jwt.encode({"type": "access", "sub": str(uuid.uuid4()), "role": "finance_manager",
                       "exp": datetime.now(timezone.utc).timestamp() + 3600},
                      settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     return {"Authorization": f"Bearer {tok}"}

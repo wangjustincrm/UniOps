@@ -18,6 +18,7 @@ export const MenuItem = React.forwardRef<HTMLButtonElement, MenuItemProps>(funct
     <button
       ref={ref}
       type={type}
+      data-active={active || undefined}
       className={cn(
         'flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors duration-100',
         'focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50',

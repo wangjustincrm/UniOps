@@ -18,7 +18,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Link2, Loader2, Pencil, Search, Trash2, X } from 'lucide-react'
+import { Link2, Pencil, Search, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { formatAmount, formatDate } from '@/lib/utils'
@@ -26,7 +26,7 @@ import { useFeeLinkCandidates, useInvoiceFeeLinks, useSaveInvoiceFeeLinks } from
 import { FEE_TYPE_LABEL, type FeeType } from '@/services/poFee'
 import type { InvoiceLineItem } from '@/services/invoices'
 
-import { Checkbox, Select, Badge, Card } from '@uniops/shell'
+import { Checkbox, Select, Badge, Card, LoadingState } from '@uniops/shell'
 interface DraftLink {
   fee_type: FeeType
   /** What an Other fee is; required for that type. */
@@ -283,7 +283,7 @@ export function InvoiceFeeLinksPanel({
 
               <div className="max-h-72 overflow-y-auto rounded-lg border border-line">
                 {isFetching && !candidates ? (
-                  <div className="flex justify-center py-6 text-fg-muted"><Loader2 className="h-4 w-4 animate-spin" /></div>
+                  <LoadingState className="py-6" />
                 ) : !candidates?.length ? (
                   <p className="px-3 py-4 text-sm text-fg-muted">No POs match.</p>
                 ) : (

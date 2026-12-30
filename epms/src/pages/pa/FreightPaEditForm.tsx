@@ -9,6 +9,8 @@ import { Input } from '@/components/ui/input'
 import { formatAmount } from '@/lib/utils'
 import { useUpdatePa } from '@/hooks/usePas'
 import { paService, type ApiPa } from '@/services/pa'
+import { useAuthStore } from '@/stores/auth.store'
+import { canSubmitDocument } from '@/lib/documentActions'
 
 /** Title / notes only — everything else on a Freight PA comes from its invoices. */
 export function FreightPaEditForm({ pa }: { pa: ApiPa }) {
@@ -16,6 +18,9 @@ export function FreightPaEditForm({ pa }: { pa: ApiPa }) {
   const queryClient = useQueryClient()
   useDocTabTitle(`Edit ${pa.pa_number}`)
   const updatePa = useUpdatePa()
+  // Save & Submit only for the creator or a System Admin (ISS-0245).
+  const { user } = useAuthStore()
+  const maySubmit = canSubmitDocument(pa, user ?? {})
   const [title, setTitle] = useState(pa.title)
   const [notes, setNotes] = useState(pa.notes ?? '')
   const [submitting, setSubmitting] = useState(false)
@@ -59,7 +64,7 @@ export function FreightPaEditForm({ pa }: { pa: ApiPa }) {
   }
 
   return (
-    <div className="flex flex-col gap-6 p-6 max-w-3xl mx-auto">
+    <div className="flex flex-col gap-6 max-w-3xl">
       <div className="flex items-center gap-3">
         <Button aria-label="Back" variant="subtle" size="icon-sm" onClick={() => replaceTab(`/pa/${pa.id}`)}>
           <ArrowLeft className="h-5 w-5" />
@@ -92,15 +97,22 @@ export function FreightPaEditForm({ pa }: { pa: ApiPa }) {
         </div>
       </Card>
 
-      <div className="flex justify-end gap-2">
+      <div data-assistant-clear className="flex justify-end gap-2">
         <Button variant="secondary" onClick={() => replaceTab(`/pa/${pa.id}`)} disabled={busy}>Cancel</Button>
         <Button variant="secondary" onClick={() => save(false)} disabled={busy || !title.trim()}>
           {updatePa.isPending && !submitting ? 'Saving…' : 'Save Draft'}
         </Button>
-        <Button onClick={() => save(true)} disabled={busy || !title.trim()}>
-          {submitting ? 'Submitting…' : 'Save & Submit'}
-        </Button>
+        {maySubmit && (
+          <Button onClick={() => save(true)} disabled={busy || !title.trim()}>
+            {submitting ? 'Submitting…' : 'Save & Submit'}
+          </Button>
+        )}
       </div>
+      {!maySubmit && (
+        <p className="text-right text-xs text-fg-muted">
+          Only {pa.created_by_name ?? 'the creator'} or a System Admin can submit this PA.
+        </p>
+      )}
       {updatePa.isError && (
         <p role="alert" className="text-right text-sm text-danger-fg">
           {updatePa.error instanceof Error && updatePa.error.message

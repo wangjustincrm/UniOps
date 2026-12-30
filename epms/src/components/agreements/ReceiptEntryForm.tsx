@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Upload, Loader2, Info, X, Paperclip } from 'lucide-react'
+import { Upload, Info, X, Paperclip } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { FormField } from '@/components/ui/form-field'
-import { cn, formatDate, todayISODate } from '@/lib/utils'
+import { cn, formatAmount, formatDate, todayISODate } from '@/lib/utils'
 import { useUserDirectory } from '@/hooks/useUsers'
 import { useCreateReceipt, invalidateReceiptViews } from '@/hooks/useAgreementReceipts'
 import { agreementReceiptAttachmentService, receiptAttachmentsQueryKey } from '@/services/agreementReceiptAttachments'
@@ -15,7 +15,7 @@ import {
   type ReceiptVendorValue,
 } from '@/components/agreements/ReceiptVendorPicker'
 import { UserCombobox } from '@/components/agreements/UserCombobox'
-import { useNoticeDialog } from '@/components/ui/ConfirmDialog'
+import { useNoticeDialog, Spinner } from '@uniops/shell'
 
 import { FileInput, Textarea } from '@uniops/shell'
 interface ReceiptEntryFormProps {
@@ -36,6 +36,9 @@ interface ReceiptEntryFormProps {
   // grey "at 13% ≈ …" hint under Tax (ISS-0130) — never a value filled in:
   // a slip may mix taxable and exempt items or round differently.
   taxRate?: number | null
+  // The agreement's currency, written before the amounts in those grey hints
+  // ("Amount + Tax = CA$12.34", ISS-0307 money rule). None given: CAD.
+  currency?: string | null
 }
 
 // Entry flow: pick a photo → auto OCR → prefill (still fully editable) →
@@ -76,7 +79,7 @@ const TYPE_COPY = {
   },
 } as const
 
-export function ReceiptEntryForm({ agreementId, receiptType = 'counter_slip', onSuccess, taxRate }: ReceiptEntryFormProps) {
+export function ReceiptEntryForm({ agreementId, receiptType = 'counter_slip', onSuccess, taxRate, currency }: ReceiptEntryFormProps) {
   // Only a counter slip runs OCR, demands a photo-or-reason, and routes to AP
   // review when neither is there.
   const isSlip = receiptType === 'counter_slip'
@@ -198,9 +201,9 @@ export function ReceiptEntryForm({ agreementId, receiptType = 'counter_slip', on
   const totVal = totalAmount === '' ? NaN : Number(totalAmount)
   const haveAmt = Number.isFinite(amtVal)
   const haveSum = haveAmt && Number.isFinite(taxVal)
-  const sumHint = haveSum ? `Amount + Tax = ${((Math.round(amtVal * 100) + Math.round(taxVal * 100)) / 100).toFixed(2)}` : undefined
+  const sumHint = haveSum ? `Amount + Tax = ${formatAmount((Math.round(amtVal * 100) + Math.round(taxVal * 100)) / 100, currency ?? 'CAD')}` : undefined
   const taxHint = haveAmt && taxRate != null && taxRate > 0
-    ? `At ${Number((taxRate * 100).toFixed(3))}% ≈ ${(Math.round(amtVal * taxRate * 100) / 100).toFixed(2)}`
+    ? `At ${Number((taxRate * 100).toFixed(3))}% ≈ ${formatAmount(Math.round(amtVal * taxRate * 100) / 100, currency ?? 'CAD')}`
     : undefined
   const totalMismatch = haveSum && Number.isFinite(totVal) && !receiptTotalsMatch(totVal, amtVal, taxVal)
 
@@ -453,7 +456,7 @@ export function ReceiptEntryForm({ agreementId, receiptType = 'counter_slip', on
           <div className="flex items-center gap-2 rounded-md border border-line bg-surface-subtle px-3 py-2 text-sm">
             <Paperclip className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
             <span className="flex-1 truncate text-fg-secondary">{file.name}</span>
-            <Button size="icon-xs" variant="danger-ghost" onClick={clearFile} aria-label="Remove attachment">
+            <Button size="icon-xs" variant="danger-ghost" type="button" onClick={clearFile} aria-label="Remove attachment">
               <X className="h-3.5 w-3.5" />
             </Button>
           </div>
@@ -463,7 +466,7 @@ export function ReceiptEntryForm({ agreementId, receiptType = 'counter_slip', on
             unreachable on the other types — no need to guard them separately. */}
         {ocrState === 'loading' && (
           <p className="flex items-center gap-1.5 text-xs text-fg-muted">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Reading receipt…
+            <Spinner className="h-3.5 w-3.5" /> Reading receipt…
           </p>
         )}
         {ocrState === 'success' && (
@@ -576,7 +579,7 @@ export function ReceiptEntryForm({ agreementId, receiptType = 'counter_slip', on
         />
       </FormField>
 
-      <div className="flex items-center justify-end gap-3">
+      <div data-assistant-clear className="flex items-center justify-end gap-3">
         {submitError && <p className="text-sm text-danger-fg" role="alert">{submitError}</p>}
         {!submitError && refError && <p className="text-sm text-danger-fg">{refError}</p>}
         <Button type="submit" size="sm" disabled={isPending} className={cn(isPending && 'cursor-not-allowed')}>

@@ -3,7 +3,7 @@ import { useParams, Link } from 'react-router-dom'
 import { useDocTabTitle } from '@/components/BackLink'
 import { NotFoundState } from '@/components/shared/NotFoundState'
 import {
-  ArrowLeft, Trash2, CheckCircle2, XCircle, Paperclip, Upload, X,
+  Paperclip, Upload, X,
   AlertTriangle, Lock, ExternalLink,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -25,8 +25,7 @@ import {
 } from '@/hooks/useAgreementReceipts'
 import { VOIDABLE_STATUSES } from '@/components/agreements/ReceiptTable'
 import { RejectReceiptDialog } from '@/components/agreements/RejectReceiptDialog'
-import { useConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { errorMessage } from '@/lib/submitFailure'
+import { useConfirmDialog, errorText } from '@uniops/shell'
 import {
   ReceiptVendorPicker,
   type ReceiptVendorValue,
@@ -43,7 +42,7 @@ import {
 } from '@/services/agreementReceipts'
 import type { DocumentStatus } from '@/types'
 
-import { ChoiceCard, FileInput, Textarea, Badge, Card } from '@uniops/shell'
+import { ChoiceCard, FileInput, Textarea, Badge, Card, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 const TYPE_OPTIONS: ReceiptType[] = ['counter_slip', 'delivery', 'service']
 
 // Why the edit form is locked, in the receipt's own terms. Never just a
@@ -310,65 +309,46 @@ function ReceiptDetail({
   return (
     <div className="flex flex-col gap-6">
       {/* Header */}
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex items-start gap-4">
-          <Link to="/receipts" className="mt-1 text-fg-muted hover:text-fg-secondary transition-colors">
-            <ArrowLeft className="h-5 w-5" />
-          </Link>
-          <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-2xl font-semibold text-fg font-mono">{heading}</h1>
-              <StatusBadge status={receipt.status as DocumentStatus} />
-            </div>
-            <p className="mt-1 text-sm text-fg-muted">
+      <DetailHeader
+        back={<Link to="/receipts"><DetailBackButton>Back to Receipts</DetailBackButton></Link>}
+        title={heading}
+        status={<StatusBadge status={receipt.status as DocumentStatus} />}
+        subtitle={<>
               {RECEIPT_TYPE_LABELS[receipt.receipt_type]} · {receipt.agreement_number}
               {receiptTotal(receipt) !== null && <> · {formatAmount(receiptTotal(receipt)!, receipt.currency)}</>}
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 flex-shrink-0">
+        </>}
+        actions={<>
           {canReview && (
             <>
-              <Button
-                variant="success-outline"
-                className="gap-2"
+              <DocAction
+                action="approve"
                 onClick={() => handleReview('approve')}
                 disabled={anyPending}
               >
-                <CheckCircle2 className="h-4 w-4" />
                 {pendingReview === 'approve' ? 'Working…' : 'Approve'}
-              </Button>
-              <Button
-                variant="secondary"
-                className="gap-2"
+              </DocAction>
+              <DocAction
+                action="reject"
                 onClick={() => setConfirmReject(true)}
                 disabled={anyPending}
               >
-                <XCircle className="h-4 w-4" />
                 {pendingReview === 'reject' ? 'Working…' : 'Reject'}
-              </Button>
+              </DocAction>
             </>
           )}
           {canVoid && (
-            <Button
-              variant="secondary"
-              className="gap-2 text-danger-fg hover:text-danger-800"
+            <DocAction
+              action="delete"
               onClick={handleVoid}
               disabled={anyPending}
             >
-              <Trash2 className="h-4 w-4" />
               {voidReceipt.isPending ? 'Working…' : 'Remove'}
-            </Button>
+            </DocAction>
           )}
-        </div>
-      </div>
-
-      {/* A refused Approve / Reject (was a browser alert). */}
-      {apReview.isError && (
-        <p role="alert" className="rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
-          {errorMessage(apReview.error, 'Failed to record AP review')}
-        </p>
-      )}
+        </>}
+        /* A refused Approve / Reject (was a browser alert). */
+        error={apReview.isError ? errorText(apReview.error, 'Failed to record AP review', (e) => e instanceof Error) : undefined}
+      />
 
       {/* Why this receipt is in AP review — the same fact ReceiptListPage shows
           on its sub-row, repeated here because this page is now a place AP can
@@ -563,7 +543,7 @@ function ReceiptDetail({
 
                 {formError && <p className="text-sm text-danger-fg">{formError}</p>}
                 {!formError && updateReceipt.isError && (
-                  <p role="alert" className="text-sm text-danger-fg">{errorMessage(updateReceipt.error, 'Failed to save receipt')}</p>
+                  <p role="alert" className="text-sm text-danger-fg">{errorText(updateReceipt.error, 'Failed to save receipt', (e) => e instanceof Error)}</p>
                 )}
 
                 <div className="flex justify-end">
@@ -785,7 +765,7 @@ function ReceiptAttachmentsCard({
 
       {(upload.isError || downloadError) && (
         <p role="alert" className="mb-3 text-sm text-danger-fg">
-          {downloadError ?? errorMessage(upload.error, 'Failed to upload photo')}
+          {downloadError ?? errorText(upload.error, 'Failed to upload photo', (e) => e instanceof Error)}
         </p>
       )}
       {confirmDlg.dialog}
@@ -809,7 +789,9 @@ function ReceiptAttachmentsCard({
               <Paperclip className="h-4 w-4 shrink-0 text-fg-muted" />
               <span className="flex-1 truncate text-sm text-fg-secondary" title={att.filename}>{att.filename}</span>
               <span className="text-xs text-fg-muted">{(att.file_size / 1024).toFixed(0)} KB</span>
-              <Button variant="subtle" size="icon-xs"
+              {/* A text link, as in the other attachment lists: the icon-only
+                  size was too narrow for the word ("0 KBDownload", ISS-0400). */}
+              <Button variant="link"
                 type="button"
                 // Token-bearing blob fetch, never a bare <a href>: an
                 // unauthenticated request to the download route is 401'd and
@@ -818,8 +800,8 @@ function ReceiptAttachmentsCard({
                 // — download() rejects rather than failing silently.
                 onClick={() => { setDownloadError(null); agreementReceiptAttachmentService
                   .download(agreementId, receipt.id, att.id, att.filename)
-                  .catch((err: unknown) => setDownloadError(errorMessage(err, 'Download failed'))) }}
-                className="text-xs text-primary-600 hover:underline"
+                  .catch((err: unknown) => setDownloadError(errorText(err, 'Download failed', (e) => e instanceof Error))) }}
+                className="text-xs"
               >
                 Download
               </Button>

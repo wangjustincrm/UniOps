@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Loader2, CreditCard, AlertTriangle, ArrowLeft, Upload } from 'lucide-react'
+import { CreditCard, AlertTriangle, ArrowLeft, Upload } from 'lucide-react'
 import { BackLink } from '@/components/BackLink'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -14,9 +14,9 @@ import { useDepartments } from '@/hooks/useDepartments'
 import { useCreateDirectPa, useDirectPaCandidates } from '@/hooks/usePas'
 import { useStaticTabNav } from '@/hooks/useStaticTabNav'
 import type { LinkedPoDefaults } from '@/services/pa'
-import { TH_CLS, cents, errorMessage, num } from '@/pages/freight/freightUi'
+import { cents, num } from '@/pages/freight/freightUi'
 
-import { Checkbox, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
+import { Checkbox, Select, TBody, THead, Table, TableScroll, Td, Textarea, Th, Tr, Card, LoadingState, errorText } from '@uniops/shell'
 /** Payment Applications → Create Direct PA (/pa/new?source=direct[&invoice=<id>]).
  *  Pays invoices matched to no PO and no agreement (Match → Direct PA on the
  *  invoice): one or more of one vendor and currency, charged to a department
@@ -39,7 +39,7 @@ export function DirectPaCreate({ preselectInvoiceId }: { preselectInvoiceId: str
         </div>
       </div>
       {perms.isLoading ? (
-        <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-fg-faint" /></div>
+        <LoadingState />
       ) : canCreate ? (
         <DirectPaForm preselectInvoiceId={preselectInvoiceId} />
       ) : (
@@ -153,7 +153,7 @@ function DirectPaForm({ preselectInvoiceId }: { preselectInvoiceId: string | nul
       },
       {
         onSuccess: (pa) => navigate(`/pa/${pa.id}`),
-        onError: (e) => setError(errorMessage(e, 'Could not create the PA')),
+        onError: (e) => setError(errorText(e, 'Could not create the PA', (e) => e instanceof Error)),
       },
     )
   }
@@ -174,7 +174,7 @@ function DirectPaForm({ preselectInvoiceId }: { preselectInvoiceId: string | nul
           )}
         </div>
         {isPending ? (
-          <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-fg-faint" /></div>
+          <LoadingState />
         ) : ready.length === 0 ? (
           <div className="py-16 text-center">
             <p className="text-sm font-medium text-fg-muted">Nothing ready to pay</p>
@@ -191,12 +191,14 @@ function DirectPaForm({ preselectInvoiceId }: { preselectInvoiceId: string | nul
             )}
           </div>
         ) : (
+          // ISS-0322: on a narrow window the invoice table scrolls sideways (Tax and Total stay reachable) instead of being cut off
+          <TableScroll scroll="x" bare>
           <Table density="compact">
             <THead>
-              <Tr className="bg-surface-subtle">
-                <Th className={cn(TH_CLS, 'w-10')} />
+              <Tr>
+                <Th className="w-10" />
                 {['Invoice #', 'Vendor', 'Invoice Date', 'Due Date', 'Amount', 'Tax', 'Total'].map((h) => (
-                  <Th key={h} className={cn(TH_CLS, ['Amount', 'Tax', 'Total'].includes(h) && 'text-right')}>{h}</Th>
+                  <Th key={h} align={['Amount', 'Tax', 'Total'].includes(h) ? 'right' : undefined}>{h}</Th>
                 ))}
               </Tr>
             </THead>
@@ -236,6 +238,7 @@ function DirectPaForm({ preselectInvoiceId }: { preselectInvoiceId: string | nul
               })}
             </TBody>
           </Table>
+          </TableScroll>
         )}
       </Card>
 
@@ -295,7 +298,7 @@ function DirectPaForm({ preselectInvoiceId }: { preselectInvoiceId: string | nul
             <p className="flex items-center gap-1 text-xs text-danger-fg"><AlertTriangle className="h-3.5 w-3.5" /> The ticked invoices are from different vendors or currencies.</p>
           )}
           {error && <p className="rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg">{error}</p>}
-          <Button onClick={submit} disabled={createPa.isPending || missing.length > 0 || mixed} className="gap-2">
+          <Button data-assistant-clear onClick={submit} disabled={createPa.isPending || missing.length > 0 || mixed} className="gap-2">
             <CreditCard className="h-4 w-4" />
             {createPa.isPending ? 'Creating…' : 'Create Direct PA'}
           </Button>

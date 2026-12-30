@@ -24,3 +24,40 @@ export function paEditAutoAmounts(i: {
   }
   return { subtotal, tax: '' }
 }
+
+/** What stays selected on Edit PA after one PO is taken off, and what the
+ *  amounts follow from then on (ISS-0374: they were left at the old total).
+ *
+ *  Lines and receipts go with their PO. An invoice belongs to a PO by header
+ *  link OR by line allocation (one invoice can be split across POs), so one
+ *  header-linked to the removed PO but allocated to one that stays survives.
+ *  The backend rejects the stragglers this cannot see
+ *  (epms-api pa.py::_assert_invoices_belong_to_pos). */
+export function afterPoRemoved(i: {
+  remainingPoIds: string[]
+  removedLineIds: string[]
+  removedGrIds: string[]
+  invoices: { id: string; po_id?: string | null; allocations?: { po_id: string }[] | null }[]
+  selectedInvoiceIds: Set<string>
+  selectedLineIds: Set<string>
+  selectedGrIds: Set<string>
+}): {
+  invoiceIds: Set<string>
+  lineIds: Set<string>
+  grIds: Set<string>
+  /** 'invoices' when the PA had invoices ticked, else the PO lines decide. */
+  amountsFollow: 'invoices' | 'lines'
+} {
+  const without = (set: Set<string>, gone: string[]) => new Set([...set].filter((id) => !gone.includes(id)))
+  const uncovered = i.invoices
+    .filter((inv) => !(
+      (inv.po_id != null && i.remainingPoIds.includes(inv.po_id))
+      || (inv.allocations ?? []).some((a) => i.remainingPoIds.includes(a.po_id))))
+    .map((inv) => inv.id)
+  return {
+    invoiceIds: without(i.selectedInvoiceIds, uncovered),
+    lineIds: without(i.selectedLineIds, i.removedLineIds),
+    grIds: without(i.selectedGrIds, i.removedGrIds),
+    amountsFollow: i.selectedInvoiceIds.size > 0 ? 'invoices' : 'lines',
+  }
+}

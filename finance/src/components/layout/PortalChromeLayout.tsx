@@ -34,7 +34,7 @@ export function PortalChromeLayout({
   }
 
   return (
-    <div className="mx-auto max-w-[1440px] p-4 md:p-6">
+    <div className="mx-auto max-w-[1440px] p-4 pb-[max(1rem,var(--assistant-clearance,0px))] md:p-6 md:pb-[max(1.5rem,var(--assistant-clearance,0px))]">
       {(title || headerActions) && (
         <div className="mb-4 flex items-start justify-between gap-4">
           <div className="min-w-0">

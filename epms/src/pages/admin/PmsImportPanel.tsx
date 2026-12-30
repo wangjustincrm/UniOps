@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Database, Download, RefreshCw, Paperclip, AlertTriangle, CheckCircle2, Loader2, ChevronDown } from 'lucide-react'
+import { Database, Download, RefreshCw, Paperclip, AlertTriangle, CheckCircle2, ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn, formatDateTime } from '@/lib/utils'
-import { Checkbox, MenuItem, Badge, Card } from '@uniops/shell'
+import { Checkbox, MenuItem, Badge, Card, Spinner } from '@uniops/shell'
 import {
   pmsImportService as svc,
   type PmsConfig, type PmsRun, type PmsReport,
@@ -86,14 +86,14 @@ function ReportView({ r }: { r: PmsReport }) {
 
 function StatusBadge({ s }: { s: PmsRun['status'] }) {
   const map = {
-    running: ['blue', Loader2, 'Running'],
+    running: ['blue', null, 'Running'],
     success: ['success', CheckCircle2, 'Success'],
     error: ['danger', AlertTriangle, 'Error'],
   } as const
   const [tone, Icon, label] = map[s]
   return (
     <Badge variant={tone}>
-      <Icon className={cn('h-3 w-3', s === 'running' && 'animate-spin')} /> {label}
+      {Icon ? <Icon className="h-3 w-3" /> : <Spinner className="h-3 w-3 text-current" />} {label}
     </Badge>
   )
 }

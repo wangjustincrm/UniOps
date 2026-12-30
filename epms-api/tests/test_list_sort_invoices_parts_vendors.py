@@ -213,6 +213,18 @@ async def test_parts_blank_last_both_directions_and_status_label(admin_client, t
 
 
 @pytest.mark.asyncio
+async def test_parts_active_status_filter(admin_client, test_engine):
+    """§3.5 "Filter by search text, category, active status" (ISS-0420)."""
+    tok = _tok()
+    await _seed_parts(test_engine, tok)
+    assert _codes(await _get(admin_client, "/api/v1/parts", search=tok), tok) == ["1", "2", "3"]
+    assert _codes(await _get(admin_client, "/api/v1/parts", search=tok, active_only="true"), tok) == ["2", "3"]
+    r = await admin_client.get("/api/v1/parts", params={"search": tok, "inactive_only": "true"})
+    assert r.status_code == 200
+    assert r.json()["total"] == 1 and _codes(r.json()["items"], tok) == ["1"]
+
+
+@pytest.mark.asyncio
 async def test_parts_default_order_unknown_key_and_paging(admin_client, test_engine):
     tok = _tok()
     await _seed_parts(test_engine, tok)

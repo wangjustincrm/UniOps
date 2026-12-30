@@ -15,7 +15,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.plant_time import plant_today
-from app.crud._numbering import next_number
+from uniops_numbering import next_number
+from app.models.number_counter import FinanceNumberCounter
 from app.models.mirrors import User
 from app.models.vendor_credit import (
     AVAILABLE, EXHAUSTED, PENDING_REVIEW, SOURCE_UPLOAD, VOID, VendorCredit,
@@ -98,7 +99,7 @@ async def create(db: AsyncSession, *, payload: VendorCreditCreate,
     # containers run UTC, so date.today() would stamp tomorrow's date on
     # anything created after ~19:00/20:00 in Toronto. uploaded_at stays UTC.
     number = await next_number(
-        db, VendorCredit.credit_number, f"VC-{plant_today():%Y%m%d}-", 4)
+        db, VendorCredit.credit_number, f"VC-{plant_today():%Y%m%d}-", 4, counter=FinanceNumberCounter)
 
     vc = VendorCredit(
         credit_number=number,
@@ -180,8 +181,9 @@ def _stamp_review(credit: VendorCredit, reviewed_by: uuid.UUID,
 async def approve(db: AsyncSession, credit: VendorCredit, *,
                   reviewed_by: uuid.UUID, reviewed_by_name: str | None,
                   note: str | None) -> VendorCredit:
-    # Self-review is deliberately permitted: the AP team is small enough that a
-    # segregation-of-duties gate would deadlock the queue. See spec §8.
+    # Who may approve is checked by the API route: since ISS-0239 the person
+    # who recorded the credit may not (System Admin excepted). This function
+    # only enforces the status transition.
     if credit.status != PENDING_REVIEW:
         raise InvalidTransition(
             f"Only a pending_review credit can be approved (is {credit.status})")
@@ -309,6 +311,22 @@ class CreditUnavailable(ValueError):
     """
 
 
+def _applicable(vendor_id: uuid.UUID, currency: str):
+    """The credits a payment to this vendor may use, oldest first."""
+    return select(VendorCredit).where(
+        VendorCredit.vendor_id == vendor_id,
+        VendorCredit.currency == currency,
+        VendorCredit.status == AVAILABLE,
+        VendorCredit.remaining_amount > _ZERO,
+    ).order_by(VendorCredit.credit_date, VendorCredit.created_at)
+
+
+async def applicable_credits(db: AsyncSession, *, vendor_id: uuid.UUID,
+                             currency: str) -> list[VendorCredit]:
+    """Read-only list for a preview: no locks."""
+    return list((await db.execute(_applicable(vendor_id, currency))).scalars().all())
+
+
 async def select_credits_for_payment(
     db: AsyncSession, *, vendor_id: uuid.UUID, currency: str, base: Decimal,
     credit_ids: list[uuid.UUID] | None = None, lock: bool = True,
@@ -332,12 +350,7 @@ async def select_credits_for_payment(
     if base <= _ZERO:
         return []
 
-    q = select(VendorCredit).where(
-        VendorCredit.vendor_id == vendor_id,
-        VendorCredit.currency == currency,
-        VendorCredit.status == AVAILABLE,
-        VendorCredit.remaining_amount > _ZERO,
-    ).order_by(VendorCredit.credit_date, VendorCredit.created_at)
+    q = _applicable(vendor_id, currency)
 
     if credit_ids is not None:
         q = q.where(VendorCredit.id.in_(credit_ids))

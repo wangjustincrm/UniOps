@@ -1,4 +1,6 @@
 import { financeHandoffHref, vmsHandoffHref } from './api'
+// Sales tasks open the Sales frontend (P8).
+import { salesHandoffHref } from './api'
 
 // ─── Task types ────────────────────────────────────────────────────────────────
 //
@@ -82,20 +84,63 @@ export const TASK_TYPE_LABELS: Record<string, string> = {
   // services/ap_duplicate_invoice_tasks.py). ap_clerk, one standing task that
   // closes itself when nothing unreviewed is left.
   resolve_ap_duplicate_invoice: 'Resolve Duplicate NC Invoices',
+  // Sales (sales-api, document_type 'sales'): one task per problem, closed by
+  // sales-api when the problem clears. The list is sales-api's
+  // app/domain/notifications.py EVENT_TYPES, plus its rules' test notification.
+  sales_unreadable_file: 'Sales: Unreadable inbound file',
+  sales_sftp_fetch_failed: 'Sales: SFTP fetch failed',
+  sales_sftp_auth_failed: 'Sales: SFTP authentication failed',
+  sales_file_not_stored: 'Sales: Inbound file not stored',
+  sales_shopify_fetch_failed: 'Sales: Shopify fetch failed',
+  sales_shopify_auth_failed: 'Sales: Shopify authentication failed',
+  sales_amazon_fetch_failed: 'Sales: Amazon fetch failed',
+  sales_amazon_auth_failed: 'Sales: Amazon authentication failed',
+  sales_order_file_bad: 'Sales: Order file could not be read',
+  sales_order_review: 'Sales: Order needs review (unmapped item, unit, partner, DC, address)',
+  sales_order_archived: 'Sales: Paid order archived in Shopify before its 940',
+  sales_changed_after_940: 'Sales: Order changed after its 940',
+  sales_940_failed: 'Sales: 940 failed',
+  sales_940_rejected: 'Sales: 940 rejected by the warehouse (997)',
+  sales_940_timeout: 'Sales: No 997 for a 940 (ACK timeout)',
+  sales_997_unmatched: 'Sales: 997 matches no file',
+  sales_send_refused: 'Sales: A send was refused by the write guard',
+  sales_945_validation: 'Sales: 945 validation check',
+  sales_short_shipment: 'Sales: Short shipment',
+  sales_second_945: 'Sales: A second, different 945',
+  sales_945_no_order: 'Sales: 945 with no order',
+  sales_945_line: 'Sales: 945 line matches no order line',
+  sales_shopify_write: 'Sales: Shopify write-back failed',
+  sales_invoice_hold: 'Sales: Invoice on hold',
+  sales_invoice_failed: 'Sales: Invoice not sent',
+  sales_order_return: 'Sales: Return or cancellation after shipment',
+  sales_cancel_after_940: 'Sales: Cancelled at source after the 940',
+  sales_transfer_failed: 'Sales: Transfer 943 failed',
+  sales_943_rejected: 'Sales: 943 rejected by the warehouse (997)',
+  sales_943_timeout: 'Sales: No 997 for a 943 (ACK timeout)',
+  sales_transfer_discrepancy: 'Sales: Transfer discrepancy',
+  sales_partial_receipt: 'Sales: Transfer partially received',
+  sales_second_944: 'Sales: A second, different 944',
+  sales_944_no_transfer: 'Sales: 944 with no transfer',
+  sales_partner_no_abbrev: 'Sales: Partner without an abbreviation',
+  sales_test: 'Sales: Test notification',
 }
 
 // ─── Retitled tasks ────────────────────────────────────────────────────────────
 //
 // A few tasks change meaning after they are raised, and epms-api says so in the
 // task's title, not its type (api/v1/invoices.py): a resolve_exception task
-// whose credit note was requested becomes "Awaiting credit note — INV-…"
+// whose credit note was requested becomes "Awaiting Credit Note — INV-…"
 // (INV-3WM-005, ISS-0230), and the match_invoice task a matcher gets back when
-// AP rejects a delegated match is "Re-match invoice INV-…" (INV-MATCH-009,
+// AP rejects a delegated match is "Re-match Invoice — INV-…" (INV-MATCH-009,
 // ISS-0259). The inbox cards label by type, so both read like a fresh task;
 // for these the card shows the title, and the description (the credit-note
 // instructions / AP's rejection note) under it.
+//
+// The prefix is compared without regard to case: tasks raised before titles
+// took one pattern (ISS-0272: "Label — number") keep their old sentence-case
+// titles ("Awaiting credit note — INV-…", "Re-match invoice INV-…").
 const RETITLED_PREFIX: Record<string, string> = {
-  resolve_exception: 'Awaiting credit note',
+  resolve_exception: 'Awaiting Credit Note',
   match_invoice: 'Re-match',
   // A service GR's first task is raised as acknowledge_gr but is done with
   // Confirm Service Completion, and crud/gr.py _create_ack_task titles it so
@@ -112,9 +157,19 @@ export function taskGroupType(task: { type: string; title?: string | null }): st
   return task.type === 'acknowledge_gr' && isRetitledTask(task) ? 'confirm_service_gr' : task.type
 }
 
+// Task types whose stored description is what the person needs to act and is
+// shown on the card: where to collect the goods (PRD 3.13.4, ISS-0400).
+// Portal Home keeps the same list (portal PortalHome.tsx EPMS_DESCRIPTION_IN_ROW).
+const DESCRIPTION_IN_CARD = new Set(['collect_goods'])
+
+/** The card shows the task's description under its title. */
+export function showsTaskDescription(task: { type: string; title?: string | null }): boolean {
+  return DESCRIPTION_IN_CARD.has(task.type) || isRetitledTask(task)
+}
+
 export function isRetitledTask(task: { type: string; title?: string | null }): boolean {
   const prefix = RETITLED_PREFIX[task.type]
-  return !!prefix && !!task.title && task.title.startsWith(prefix)
+  return !!prefix && !!task.title && task.title.toLowerCase().startsWith(prefix.toLowerCase())
 }
 
 /** Card heading: the type label, or the title of a retitled task. */
@@ -202,6 +257,8 @@ export interface TaskHrefInput {
   type: string
   document_type: string
   document_id: string
+  /** Sales tasks: the problem key (SALES:<event>:<entity>) the Sales page resolves. */
+  document_number?: string
 }
 
 /**
@@ -252,6 +309,13 @@ export function taskHref(task: TaskHrefInput): string {
   // sync run.
   if (docType === 'ap_duplicate_invoice') {
     return financeHandoffHref('/finance/ap-duplicate-invoices')
+  }
+
+  // Sales tasks (sales-api). document_id is a key-derived UUID, not a record:
+  // the problem key in document_number goes to the Sales page /inbox/<key>,
+  // which opens the order, transfer, file or connection the task is about.
+  if (docType === 'sales') {
+    return salesHandoffHref(`/inbox/${encodeURIComponent(task.document_number ?? '')}`)
   }
 
   // Both create_pa and create_prepayment_pa anchor on the PO and open the PA

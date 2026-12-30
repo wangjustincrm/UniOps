@@ -33,7 +33,7 @@ rules:
       You choose it yourself in EPMS → My Profile → Notification Channel:
       Teams only, Email only, Both, or None (in-app only). It starts as
       Email only. An admin does not set it for you; what an admin sets is
-      which kinds of task send anything at all (Notification Settings).
+      which kinds of task send anything at all (Portal → Admin → Notification Settings).
     enforced_in: "epms/src/pages/profile/ProfilePage.tsx NOTIFICATION_CHANNEL_LABELS; identity-api users.notification_channel (default email_only); epms-api app/services/notification.py"
     provenance: pinned
     test:

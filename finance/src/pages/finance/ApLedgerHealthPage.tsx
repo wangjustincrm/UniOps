@@ -25,16 +25,16 @@
 import { useEffect, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, Download, EyeOff, Loader2, Search, Undo2 } from 'lucide-react'
-import { Button, Checkbox, ChoiceCard, Input, Modal as ShellModal, Segmented, Select, SortTh, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, sortParams, type Sort, useSort, Badge } from '@uniops/shell'
+import { AlertTriangle, CheckCircle2, Download, EyeOff, Search, Undo2 } from 'lucide-react'
+import { Button, Checkbox, ChoiceCard, Input, Modal as ShellModal, Segmented, Select, SortTh, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, sortParams, type Sort, useSort, Badge, ClampText, TableScroll, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { invalidateApJudgement } from '@/lib/apJudgement'
-import { cn, formatDate } from '@/lib/utils'
+import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
-import { ListPager } from '@/components/ListPager'
 import { BillInvoices, billPurchaseOrders, invoicesCsv, type BillInvoice } from '@/components/ap/BillInvoices'
 import { BillEvidence, type JvMatch, type OtherCurrencyBill } from '@/components/ap/BillEvidence'
+import { MirrorBanner, type MirrorState } from '@/components/ap/MirrorBanner'
 
 const PAGE_SIZE = 100
 /** Bulk "Ignore all matching" refuses more than this many (ap_ledger_health.dismiss_matching). */
@@ -54,6 +54,8 @@ const footCell = 'px-2.5 py-2 text-right font-mono tabular-nums font-semibold te
 
 interface Side {
   suppliers: number; subledger_open: string; billed_minus_paid?: string; gap: string
+  /** Sum of |gap| per supplier: -10 and +10 show 20, not 0 (ISS-0402). */
+  abs_gap?: string
   ignored_bal: string; ignored_bills: number; open_after_ignored: string
 }
 interface Abandoned { bills: number; money_bal: string; superseded_bills: number; superseded_bal: string }
@@ -63,7 +65,7 @@ interface CcyRow {
   currency: string; consistent: Side; inconsistent: Side
   ignored: Ignored; abandoned: Abandoned
 }
-interface SummaryResp { currencies: CcyRow[] }
+interface SummaryResp { currencies: CcyRow[]; mirror?: MirrorState }
 
 /** A bill whose invoice number matched the search box. */
 interface InvoiceHit {
@@ -184,11 +186,12 @@ interface GlResp {
   totals: GlTotal[]; items: GlLine[]
 }
 
-function money(v: string | null | undefined) {
+// "CA$1,234.00": the currency before the number (ISS-0307).
+function money(v: string | null | undefined, ccy?: string | null) {
   if (v === null || v === undefined) return '—'
   const n = Number(v)
   if (!Number.isFinite(n)) return '—'
-  return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return formatAmount(n, ccy || 'CAD')
 }
 function csvEscape(v: unknown) {
   const s = v === null || v === undefined ? '' : String(v)
@@ -220,7 +223,7 @@ function DismissDialog({ billNos, count, total, currency, onCancel, onDone }: {
   const needsNote = reason === 'other' && !note.trim()
 
   return (
-    <ShellModal open onClose={onCancel} title={<>Ignore {count} {count === 1 ? 'bill' : 'bills'}</>} description={<>{money(String(total))} {currency} comes off the working list. NC is not changed — the page keeps showing what NC says and what was set aside, separately, and this can be undone.</>} closeOnEscape={false} stacked size="full" className="max-w-lg"
+    <ShellModal open onClose={onCancel} title={<>Ignore {count} {count === 1 ? 'bill' : 'bills'}</>} description={<>{money(String(total), currency)} comes off the working list. NC is not changed — the page keeps showing what NC says and what was set aside, separately, and this can be undone.</>} closeOnEscape={false} stacked size="full" className="max-w-lg"
       footer={<>
         <Button variant="secondary" size="sm" onClick={onCancel}>
           Cancel
@@ -330,8 +333,9 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
     (b) => Number(b.paid_against ?? 0) >= Number(b.money_cr ?? 0) && Number(b.money_cr ?? 0) > 0).length
 
   return (
-    // No backdrop / Escape close (as before): only the close button.
-    <ShellModal open onClose={onClose} closeOnEscape={false} title={name ?? code} size="full" className="max-w-6xl"
+    // Bills can be ticked for Dismiss: the close button only, no backdrop
+    // close and no Escape (ISS-0348).
+    <ShellModal open onClose={onClose} title={name ?? code} closeOnEscape={false} size="full" className="max-w-6xl"
       description={<>
       {code} · {currency} · {bills.length} bills still flagged open
       {ignoredBills.length > 0 && hideIgnored && (
@@ -357,7 +361,7 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
       )}
       </>}>
       {isFetching && !data ? (
-        <div className="py-16 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+        <LoadingState />
       ) : (
         <>
         {/* A voucher that cleared the payable without naming an invoice —
@@ -372,24 +376,26 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
             <p className="mt-0.5 text-info-fg">
               {data!.unattributed_clearings.unpaid_bills} open bills since{' '}
               {day(data!.unattributed_clearings.since)} have no payment document,{' '}
-              {money(data!.unattributed_clearings.unpaid_open)} {currency} (not counting ignored ones).
+              {money(data!.unattributed_clearings.unpaid_open, currency)} (not counting ignored ones).
               These journal lines reduced this supplier&rsquo;s payable in that time and name none
-              of its invoices — {money(data!.unattributed_clearings.total)} {currency} in all.
+              of its invoices — {money(data!.unattributed_clearings.total, currency)} in all.
               Check which bills they settled; nothing here is applied automatically.
             </p>
-            <Table density="compact" className="mt-2 text-2xs">
+            <TableScroll scroll="x" bare className="mt-2">
+            <Table density="compact" fit className="text-2xs">
               <TBody>
                 {data!.unattributed_clearings.lines.map((l) => (
                   <Tr key={l.jv_number + l.amount} className="border-info-line">
-                    <Td className="pr-3 font-mono">{l.jv_number}</Td>
+                    <Td className="pr-3 whitespace-nowrap font-mono">{l.jv_number}</Td>
                     <Td className="pr-3 whitespace-nowrap">{day(l.voucher_date)}</Td>
-                    <Td className="pr-3 text-info-fg">{l.subsystem ?? '—'}</Td>
-                    <Td align="right" className="pr-3 font-mono tabular-nums">{money(l.amount)}</Td>
-                    <Td className="text-fg-secondary">{l.summary ?? '—'}</Td>
+                    <Td className="pr-3 whitespace-nowrap text-info-fg">{l.subsystem ?? '—'}</Td>
+                    <Td align="right" className="pr-3 font-mono tabular-nums">{money(l.amount, currency)}</Td>
+                    <Td className="text-fg-secondary"><ClampText className="min-w-40">{l.summary ?? '—'}</ClampText></Td>
                   </Tr>
                 ))}
               </TBody>
             </Table>
+            </TableScroll>
           </div>
         )}
         <div className="grid gap-5 p-5 lg:grid-cols-2">
@@ -406,7 +412,7 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                          onChange={(e) => { setHideIgnored(e.target.checked); setPicked([]) }} />
                   Hide {ignoredBills.length} ignored
                   <span className="text-fg-muted">
-                    ({money(data?.open_bills_total.ignored_bal)} {currency})
+                    ({money(data?.open_bills_total.ignored_bal, currency)})
                   </span>
                 </label>
               ) : (
@@ -415,7 +421,7 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
               {picked.length > 0 && (
                 <>
                   <span className="font-medium text-fg-secondary">
-                    {picked.length} selected · {money(String(pickedTotal))} {currency}
+                    {picked.length} selected · {money(String(pickedTotal), currency)}
                   </span>
                   <Button variant="outline" size="xs" onClick={() => setConfirming(true)}
                          >
@@ -432,10 +438,10 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                 </span>
               )}
             </div>
-            <div className="max-h-[52vh] overflow-auto rounded-lg border border-line">
-              <Table density="compact" className="min-w-[520px]">
-                <THead className="sticky top-0">
-                  <Tr className="text-2xs text-fg-muted">
+            <TableScroll bare maxHeight="max-h-[52vh]" className="rounded-lg border border-line">
+              <Table density="compact" fit className="min-w-[520px]">
+                <THead>
+                  <Tr>
                     <Th className="w-7">
                       <Checkbox aria-label="Select all"
                              checked={selectable.length > 0 && picked.length === selectable.length}
@@ -502,15 +508,15 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                           <BillEvidence jv={b.jv_matches} other={b.other_currency} />
                         </Td>
                         <Td className="whitespace-nowrap text-fg-secondary">{day(b.bill_date)}</Td>
-                        <Td className="font-mono text-fg-secondary"><BillInvoices invoices={b.invoices} /></Td>
-                        <Td align="right" className="font-mono tabular-nums">{money(b.money_cr)}</Td>
+                        <Td className="font-mono text-fg-secondary"><BillInvoices invoices={b.invoices} currency={currency} /></Td>
+                        <Td align="right" className="font-mono tabular-nums">{money(b.money_cr, currency)}</Td>
                         <Td className={cn('px-2.5 py-1.5 text-right font-mono tabular-nums',
                                           covered ? 'font-semibold text-warning-fg' : 'text-fg-muted')}>
-                          {money(b.paid_against)}
+                          {money(b.paid_against, currency)}
                         </Td>
                         <Td className={cn('px-2.5 py-1.5 text-right font-mono tabular-nums font-semibold',
                                           gone && 'font-normal line-through')}>
-                          {money(b.money_bal)}
+                          {money(b.money_bal, currency)}
                         </Td>
                       </Tr>
                     )
@@ -526,9 +532,9 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                       <Td className="text-2xs font-semibold text-fg-secondary" colSpan={4}>
                         {data.open_bills_total.bills} bills · {currency}
                       </Td>
-                      <Td className={footCell}>{money(data.open_bills_total.money_cr)}</Td>
-                      <Td className={footCell}>{money(data.open_bills_total.paid_against)}</Td>
-                      <Td className={footCell}>{money(data.open_bills_total.money_bal)}</Td>
+                      <Td className={footCell}>{money(data.open_bills_total.money_cr, currency)}</Td>
+                      <Td className={footCell}>{money(data.open_bills_total.paid_against, currency)}</Td>
+                      <Td className={footCell}>{money(data.open_bills_total.money_bal, currency)}</Td>
                     </Tr>
                     {data.open_bills_total.ignored_bills > 0 && (
                       <>
@@ -537,7 +543,7 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                             less {data.open_bills_total.ignored_bills} ignored
                           </Td>
                           <Td align="right" className="font-mono text-xs tabular-nums">
-                            &minus;{money(data.open_bills_total.ignored_bal)}
+                            &minus;{money(data.open_bills_total.ignored_bal, currency)}
                           </Td>
                         </Tr>
                         <Tr className="bg-surface">
@@ -545,7 +551,7 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                             Still to work
                           </Td>
                           <Td align="right" className="font-mono tabular-nums font-semibold text-primary-700">
-                            {money(data.open_bills_total.money_bal_after_ignored)}
+                            {money(data.open_bills_total.money_bal_after_ignored, currency)}
                           </Td>
                         </Tr>
                       </>
@@ -553,7 +559,7 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                   </TFoot>
                 )}
               </Table>
-            </div>
+            </TableScroll>
           </div>
 
           <div className="min-w-0">
@@ -567,10 +573,10 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                 : <span className="font-medium text-warning-fg">{paysToOpen} of them cleared a bill
                     that is STILL flagged open — paid, but never applied.</span>}
             </p>
-            <div className="max-h-[52vh] overflow-auto rounded-lg border border-line">
-              <Table density="compact" className="min-w-[440px]">
-                <THead className="sticky top-0">
-                  <Tr className="text-2xs text-fg-muted">
+            <TableScroll bare maxHeight="max-h-[52vh]" className="rounded-lg border border-line">
+              <Table density="compact" fit className="min-w-[440px]">
+                <THead>
+                  <Tr>
                     <Th>Payment</Th>
                     <Th>Document date</Th>
                     <Th align="right">Amount</Th>
@@ -588,12 +594,12 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                                       p.applied_to_bill_no && 'cursor-pointer',
                                       linkedBill && p.applied_to_bill_no === linkedBill
                                         && 'bg-primary-50 ring-2 ring-inset ring-primary-700')}>
-                      <Td className="font-mono">{p.bill_no}</Td>
+                      <Td className="whitespace-nowrap font-mono">{p.bill_no}</Td>
                       {/* NC leaves PAYDATE empty on every payment line in this
                           database, so the document date is the only date there
                           is — say which one it is rather than showing a dash. */}
-                      <Td className="text-fg-secondary">{day(p.pay_date ?? p.doc_date)}</Td>
-                      <Td align="right" className="font-mono tabular-nums">{money(p.money_de)}</Td>
+                      <Td className="whitespace-nowrap text-fg-secondary">{day(p.pay_date ?? p.doc_date)}</Td>
+                      <Td align="right" className="font-mono tabular-nums">{money(p.money_de, currency)}</Td>
                       <Td className="font-mono">
                         {p.applied_to_bill_no ? (
                           <>
@@ -618,13 +624,13 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                       <Td className="text-2xs font-semibold text-fg-secondary" colSpan={2}>
                         {data.payments_total.lines} payment lines · {currency}
                       </Td>
-                      <Td className={footCell}>{money(data.payments_total.money_de)}</Td>
+                      <Td className={footCell}>{money(data.payments_total.money_de, currency)}</Td>
                       <Td></Td>
                     </Tr>
                   </TFoot>
                 )}
               </Table>
-            </div>
+            </TableScroll>
           </div>
         </div>
         </>
@@ -660,10 +666,10 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
               </span>
             </label>
           )}
-          <div className="max-h-[38vh] overflow-auto rounded-lg border border-line">
-            <Table density="compact" className="min-w-[640px]">
-              <THead className="sticky top-0">
-                <Tr className="text-2xs text-fg-muted">
+          <TableScroll bare maxHeight="max-h-[38vh]" className="rounded-lg border border-line">
+            <Table density="compact" fit className="min-w-[640px]">
+              <THead>
+                <Tr>
                   <Th>Voucher</Th>
                   <Th>Date</Th>
                   <Th>Source</Th>
@@ -684,7 +690,7 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                       className={cn('border-t border-line-subtle',
                                     r.matches_gap && 'bg-primary-50/70',
                                     r.offset_group && 'text-fg-muted')}>
-                    <Td className="font-mono">
+                    <Td className="whitespace-nowrap font-mono">
                       {r.jv_number}
                       {r.offset_group && (
                         <Badge size="sm" className="ml-1.5">
@@ -697,9 +703,9 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                         </Badge>
                       )}
                     </Td>
-                    <Td className="text-fg-secondary">{day(r.voucher_date)}</Td>
-                    <Td className="font-mono text-fg-muted">{r.subsystem ?? '—'}</Td>
-                    <Td className="font-mono text-fg-secondary">
+                    <Td className="whitespace-nowrap text-fg-secondary">{day(r.voucher_date)}</Td>
+                    <Td className="whitespace-nowrap font-mono text-fg-muted">{r.subsystem ?? '—'}</Td>
+                    <Td className="whitespace-nowrap font-mono text-fg-secondary">
                       {r.account_code}
                       {/* A voucher in another currency against this gap is
                           worth seeing, not hiding — sometimes it IS the answer. */}
@@ -707,9 +713,9 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                         <span className="ml-1 text-2xs text-warning-fg">{r.currency}</span>
                       )}
                     </Td>
-                    <Td align="right" className="font-mono tabular-nums">{money(r.debit)}</Td>
-                    <Td align="right" className="font-mono tabular-nums">{money(r.credit)}</Td>
-                    <Td className="text-fg-secondary">{r.summary ?? '—'}</Td>
+                    <Td align="right" className="font-mono tabular-nums">{money(r.debit, r.currency ?? currency)}</Td>
+                    <Td align="right" className="font-mono tabular-nums">{money(r.credit, r.currency ?? currency)}</Td>
+                    <Td className="text-fg-secondary"><ClampText className="min-w-40">{r.summary ?? '—'}</ClampText></Td>
                   </Tr>
                 ))}
               </TBody>
@@ -728,11 +734,11 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                           : <span className="ml-1.5 text-2xs font-normal text-warning-fg">other currency</span>}
                       </Td>
                       <Td className="text-2xs text-fg-muted">net</Td>
-                      <Td className={footCell}>{money(t.debit)}</Td>
-                      <Td className={footCell}>{money(t.credit)}</Td>
+                      <Td className={footCell}>{money(t.debit, t.currency ?? currency)}</Td>
+                      <Td className={footCell}>{money(t.credit, t.currency ?? currency)}</Td>
                       <Td className={cn('px-2.5 py-2 font-mono tabular-nums font-semibold',
                                         t.net_matches_gap ? 'text-primary-700' : 'text-fg')}>
-                        {money(hideOffsets ? t.net_after_offsets : t.net)}
+                        {money(hideOffsets ? t.net_after_offsets : t.net, t.currency ?? currency)}
                         {(hideOffsets ? t.net_after_offsets_matches_gap : t.net_matches_gap) && (
                           <Badge variant="solid" size="sm" className="ml-1.5">
                             = difference
@@ -744,7 +750,7 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                 </TFoot>
               )}
             </Table>
-          </div>
+          </TableScroll>
         </div>
       )}
     
@@ -861,7 +867,7 @@ function BillsByDate({ currency }: { currency: string }) {
             <ChoiceCard key={c.bill_date} selected={from === c.bill_date && to === c.bill_date} onClick={() => pick(c)}
                     className="block rounded-lg px-2.5 py-1.5 text-xs">
               <span className="font-mono">{day(c.bill_date)}</span>
-              <span className="ml-2 font-mono tabular-nums font-semibold">{money(c.amount)}</span>
+              <span className="ml-2 font-mono tabular-nums font-semibold">{money(c.amount, currency)}</span>
               <span className="ml-2 text-fg-muted">
                 {c.bills} bills · {c.suppliers} suppliers
                 {c.dismissed_bills > 0 && <>, {c.dismissed_bills} ignored</>}
@@ -893,7 +899,7 @@ function BillsByDate({ currency }: { currency: string }) {
         </label>
         <div className="ml-auto pb-0.5 text-right text-xs">
           <div className="font-mono tabular-nums text-base font-semibold text-fg">
-            {money(String(liveTotal))} {currency}
+            {money(String(liveTotal), currency)}
           </div>
           <div className="text-fg-muted">
             {(data?.total ?? 0) - (data?.dismissed_bills ?? 0)} bills match
@@ -908,7 +914,7 @@ function BillsByDate({ currency }: { currency: string }) {
         {pickedNos.length > 0 ? (
           <>
             <span className="font-medium text-fg-secondary">
-              {pickedNos.length} selected · {money(String(pickedTotal))} {currency}
+              {pickedNos.length} selected · {money(String(pickedTotal), currency)}
             </span>
             <Button variant="outline" size="xs" onClick={() => setConfirming('picked')} disabled={tooManyPicked}
                    >
@@ -956,10 +962,10 @@ function BillsByDate({ currency }: { currency: string }) {
         )}
       </div>
 
-      <div className="overflow-x-auto rounded-lg border border-line">
-        <Table density="compact" className="min-w-[980px]">
+      <TableScroll scroll="x" bare className="rounded-lg border border-line">
+        <Table density="compact" fit className="min-w-[980px]">
           <THead>
-            <Tr className="bg-surface-subtle text-xs text-fg-muted">
+            <Tr>
               <Th className="w-8">
                 <Checkbox aria-label="Select all shown"
                        checked={pageAllPicked}
@@ -977,7 +983,7 @@ function BillsByDate({ currency }: { currency: string }) {
           <TBody>
             {isFetching && !data ? (
               <Tr><Td align="center" colSpan={8}>
-                <Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></Td></Tr>
+                <LoadingState className="py-0" /></Td></Tr>
             ) : error ? (
               <Tr><Td align="center" colSpan={8} className="text-danger-fg">
                 Could not load these bills: {String((error as Error).message ?? error)}
@@ -988,7 +994,7 @@ function BillsByDate({ currency }: { currency: string }) {
                     happened to the money, not just go blank. */}
                 {(data?.dismissed_bills ?? 0) > 0
                   ? <>All {data!.dismissed_bills} bills matching this filter have been
-                      ignored — {money(data!.dismissed_bal)} {currency}. Tick
+                      ignored — {money(data!.dismissed_bal, currency)}. Tick
                       &lsquo;Show bills already ignored&rsquo; to see or undo them.</>
                   : <>No open bills match.</>}
               </Td></Tr>
@@ -1023,17 +1029,17 @@ function BillsByDate({ currency }: { currency: string }) {
                   </Td>
                   <Td className="whitespace-nowrap text-xs text-fg-secondary">{day(b.bill_date)}</Td>
                   <Td>
-                    <div className={cn(gone ? 'text-fg-muted' : 'text-fg')}>
+                    <ClampText className={cn('min-w-40', gone ? 'text-fg-muted' : 'text-fg')}>
                       {b.supplier_name ?? '—'}
-                    </div>
+                    </ClampText>
                     <div className="font-mono text-2xs text-fg-muted">{b.supplier_code ?? '—'}</div>
                   </Td>
-                  <Td className="font-mono text-xs text-fg-secondary"><BillInvoices invoices={b.invoices} /></Td>
+                  <Td className="font-mono text-xs text-fg-secondary"><BillInvoices invoices={b.invoices} currency={b.currency} /></Td>
                   <Td className="font-mono text-xs text-fg-muted">{billPurchaseOrders(b.invoices).join(', ') || '—'}</Td>
-                  <Td align="right" className="font-mono tabular-nums text-fg-secondary">{money(b.money_cr)}</Td>
+                  <Td align="right" className="font-mono tabular-nums text-fg-secondary">{money(b.money_cr, b.currency)}</Td>
                   <Td className={cn('px-3 py-2 text-right font-mono tabular-nums font-semibold',
                                     gone && 'font-normal line-through')}>
-                    {money(b.money_bal)}
+                    {money(b.money_bal, b.currency)}
                   </Td>
                 </Tr>
               )
@@ -1041,10 +1047,10 @@ function BillsByDate({ currency }: { currency: string }) {
           </TBody>
         </Table>
         {/* `total` counts ignored bills too; the rows leave them out unless shown. */}
-        <ListPager page={page} pageSize={PAGE_SIZE} total={showIgnored ? (data?.total ?? 0) : live} noun="bills"
-                   onPage={setPage}
-                   className="flex items-center justify-between border-t border-line-subtle px-3 py-2 text-sm text-fg-muted" />
-      </div>
+        <Pagination page={page} pageSize={PAGE_SIZE} total={showIgnored ? (data?.total ?? 0) : live} noun="bills"
+                    onPageChange={setPage}
+                    className="border-t border-line-subtle px-3 py-2" />
+      </TableScroll>
 
       {confirming && (
         <DismissDialog
@@ -1167,13 +1173,18 @@ export default function ApLedgerHealthPage() {
       subtitle="Where NC's open balance and its own billed-minus-paid disagree"
     >
       <div className="mx-auto max-w-7xl">
+        <MirrorBanner mirror={summary?.mirror} />
         <div className="mb-5 rounded-lg border border-line bg-surface-subtle px-4 py-3 text-sm leading-relaxed text-fg-secondary">
+          {/* "Healthy" is a statement about the mirror's figures: never made
+              before the mirror has synced at all (FIN-SYNC-34, ISS-0420). */}
+          {summary?.mirror?.synced_at && (
           <p className="mb-1.5">
             Counting only the documents NC <strong>approved</strong>, the subledger is healthy — the open
             balance and billed-minus-paid agree to the cent for almost every supplier. That is the
             figure the cash-flow forecast is built on, and this page exists to keep it honest: any
             supplier where the two start to disagree shows up here.
           </p>
+          )}
           <p className="text-fg-muted">
             Documents NC never approved are <strong>excluded</strong> and are not work: none of them has
             an approved payment against it, so no money ever moved. They are listed only so the
@@ -1184,11 +1195,12 @@ export default function ApLedgerHealthPage() {
         </div>
 
         {loadingSummary && !summary ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+          <LoadingState className="py-10" />
         ) : (
           <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {ccyRows.map((c) => {
-              const bad = Number(c.inconsistent.gap) !== 0
+              // Unsigned: gaps of -10 and +10 still warn (ISS-0402).
+              const bad = Number(c.inconsistent.abs_gap ?? c.inconsistent.gap) !== 0
               return (
                 <ChoiceCard key={c.currency} selected={currency === c.currency} onClick={() => setCurrency(c.currency)}
                         className="items-stretch gap-0 rounded-lg p-3">
@@ -1202,11 +1214,11 @@ export default function ApLedgerHealthPage() {
                   <dl className="mt-2 space-y-1 text-xs">
                     <div className="flex justify-between gap-2">
                       <dt className="text-fg-muted">Real payable</dt>
-                      <dd className="font-mono tabular-nums">{money(c.consistent.subledger_open)}</dd>
+                      <dd className="font-mono tabular-nums">{money(c.consistent.subledger_open, c.currency)}</dd>
                     </div>
                     <div className="flex justify-between gap-2">
                       <dt className="text-fg-muted">Approved, disagrees</dt>
-                      <dd className="font-mono tabular-nums">{money(c.inconsistent.gap)}</dd>
+                      <dd className="font-mono tabular-nums">{money(c.inconsistent.abs_gap ?? c.inconsistent.gap, c.currency)}</dd>
                     </div>
                     {/* Reads from the CONSISTENT bucket, because that bucket is
                         what "Real payable" above is — the currency-wide ignored
@@ -1221,20 +1233,20 @@ export default function ApLedgerHealthPage() {
                         <div className="flex justify-between gap-2">
                           <dt className="text-fg-muted">Ignored by finance</dt>
                           <dd className="font-mono tabular-nums text-fg-muted">
-                            &minus;{money(c.consistent.ignored_bal)}
+                            &minus;{money(c.consistent.ignored_bal, c.currency)}
                           </dd>
                         </div>
                         <div className="flex justify-between gap-2 border-t border-line pt-1">
                           <dt className="font-medium text-fg-secondary">Net payable</dt>
                           <dd className="font-mono tabular-nums font-semibold text-primary-700">
-                            {money(c.consistent.open_after_ignored)}
+                            {money(c.consistent.open_after_ignored, c.currency)}
                           </dd>
                         </div>
                       </>
                     )}
                     <div className="flex justify-between gap-2 border-t border-line pt-1">
                       <dt className="text-fg-muted">Excluded (unapproved)</dt>
-                      <dd className="font-mono tabular-nums text-fg-muted">{money(c.abandoned.money_bal)}</dd>
+                      <dd className="font-mono tabular-nums text-fg-muted">{money(c.abandoned.money_bal, c.currency)}</dd>
                     </div>
                   </dl>
                   <p className="mt-1.5 text-2xs text-fg-muted">
@@ -1287,10 +1299,10 @@ export default function ApLedgerHealthPage() {
         {view === 'bills' ? (
           <BillsByDate currency={currency} />
         ) : view === 'abandoned' ? (
-          <div className="overflow-x-auto rounded-lg border border-line">
-            <Table density="compact" className="min-w-[880px]">
+          <TableScroll scroll="x" bare className="rounded-lg border border-line">
+            <Table density="compact" fit className="min-w-[880px]">
               <THead>
-                <Tr className="bg-surface-subtle text-xs text-fg-muted">
+                <Tr>
                   <SortTh label="Bill" sortKey="bill_no" sort={abSort} onSort={onAbSort} className="px-3 py-2 font-medium text-left" />
                   <SortTh label="Date" sortKey="bill_date" sort={abSort} onSort={onAbSort} className="px-3 py-2 font-medium text-left" />
                   <SortTh label="Supplier" sortKey="supplier" sort={abSort} onSort={onAbSort} className="px-3 py-2 font-medium text-left" />
@@ -1303,7 +1315,7 @@ export default function ApLedgerHealthPage() {
               <TBody>
                 {loadingAbandoned && !abandoned ? (
                   <Tr><Td align="center" colSpan={7}>
-                    <Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></Td></Tr>
+                    <LoadingState className="py-0" /></Td></Tr>
                 ) : abandonedRows.length === 0 ? (
                   <Tr><Td align="center" colSpan={7} className="text-fg-muted">
                     {searching
@@ -1311,15 +1323,15 @@ export default function ApLedgerHealthPage() {
                       : <>No abandoned documents carrying a balance in {currency}.</>}</Td></Tr>
                 ) : abandonedRows.map((r) => (
                   <Tr key={r.bill_no} className="hover:bg-surface-subtle/60">
-                    <Td className="font-mono text-xs">{r.bill_no}</Td>
-                    <Td className="text-xs text-fg-secondary">{day(r.bill_date)}</Td>
+                    <Td className="whitespace-nowrap font-mono text-xs">{r.bill_no}</Td>
+                    <Td className="whitespace-nowrap text-xs text-fg-secondary">{day(r.bill_date)}</Td>
                     <Td>
-                      <div className="text-fg">{r.supplier_name ?? '—'}</div>
+                      <ClampText className="min-w-40 text-fg">{r.supplier_name ?? '—'}</ClampText>
                       <div className="font-mono text-2xs text-fg-muted">{r.supplier_code ?? '—'}</div>
                     </Td>
-                    <Td className="font-mono text-xs text-fg-secondary"><BillInvoices invoices={r.invoices} /></Td>
-                    <Td align="right" className="font-mono tabular-nums text-fg-secondary">{money(r.money_cr)}</Td>
-                    <Td align="right" className="font-mono tabular-nums font-semibold text-warning-fg">{money(r.money_bal)}</Td>
+                    <Td className="font-mono text-xs text-fg-secondary"><BillInvoices invoices={r.invoices} currency={r.currency} /></Td>
+                    <Td align="right" className="font-mono tabular-nums text-fg-secondary">{money(r.money_cr, r.currency)}</Td>
+                    <Td align="right" className="font-mono tabular-nums font-semibold text-warning-fg">{money(r.money_bal, r.currency)}</Td>
                     <Td className="text-xs">
                       <span className="font-mono text-fg-muted">{r.bill_status}/{r.approve_status}</span>
                       {/* The cheapest ones to clear: an approved bill already
@@ -1334,28 +1346,28 @@ export default function ApLedgerHealthPage() {
                 ))}
               </TBody>
             </Table>
-            <ListPager page={abPage} pageSize={PAGE_SIZE} total={abandoned?.total ?? 0}
-                       noun="documents" onPage={setAbPage}
-                       className="flex items-center justify-between border-t border-line-subtle px-3 py-2 text-sm text-fg-muted" />
-          </div>
+            <Pagination page={abPage} pageSize={PAGE_SIZE} total={abandoned?.total ?? 0}
+                        noun="documents" onPageChange={setAbPage}
+                        className="border-t border-line-subtle px-3 py-2" />
+          </TableScroll>
         ) : (
-        <div className="overflow-x-auto rounded-lg border border-line">
-          <Table density="compact" className="min-w-[820px]">
+        <TableScroll scroll="x" bare className="rounded-lg border border-line">
+          <Table density="compact" fit className="min-w-[820px]">
             <THead>
-              <Tr className="bg-surface-subtle text-xs text-fg-muted">
+              <Tr>
                 <SortTh label="Supplier" sortKey="supplier" sort={supSort} onSort={onSupSort} className="px-3 py-2 font-medium text-left" />
                 <SortTh label="Billed" sortKey="billed" sort={supSort} onSort={onSupSort} align="right" className="px-3 py-2 font-medium" />
                 <SortTh label="Paid" sortKey="paid" sort={supSort} onSort={onSupSort} align="right" className="px-3 py-2 font-medium" />
                 <SortTh label="Subledger open" sortKey="subledger_open" sort={supSort} onSort={onSupSort} align="right" className="px-3 py-2 font-medium" />
                 <SortTh label={'Billed \u2212 paid'} sortKey="billed_minus_paid" sort={supSort} onSort={onSupSort} align="right" className="px-3 py-2 font-medium" />
                 <SortTh label="Gap" sortKey="gap" sort={supSort} onSort={onSupSort} align="right" className="px-3 py-2 font-medium" />
-                <Th></Th>
+                <Th pin="end"></Th>
               </Tr>
             </THead>
             <TBody>
               {loadingItems && !items ? (
                 <Tr><Td align="center" colSpan={7}>
-                  <Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></Td></Tr>
+                  <LoadingState className="py-0" /></Td></Tr>
               ) : supplierRows.length === 0 ? (
                 <Tr><Td align="center" colSpan={7} className="text-fg-muted">
                   {searching
@@ -1369,43 +1381,44 @@ export default function ApLedgerHealthPage() {
                 const cleared = Number(r.open_after_ignored) === 0 && r.ignored_bills > 0
                 return (
                 <Tr key={(r.supplier_code ?? '') + r.currency}
-                    className={cn('border-t border-line-subtle hover:bg-surface-subtle/60',
+                    className={cn('group border-t border-line-subtle hover:bg-surface-subtle/60',
                                   cleared && 'text-fg-muted')}>
                   <Td>
-                    <div className={cn(cleared ? 'text-fg-muted' : 'text-fg')}>
+                    <ClampText className={cn('min-w-40', cleared ? 'text-fg-muted' : 'text-fg')}
+                               title={r.supplier_name ?? '—'}>
                       {r.supplier_name ?? '—'}
                       {cleared && (
                         <Badge size="sm" className="ml-1.5">
                           all ignored
                         </Badge>
                       )}
-                    </div>
+                    </ClampText>
                     <div className="font-mono text-2xs text-fg-muted">{r.supplier_code ?? '—'}</div>
                     {r.invoice_hits.map((h) => (
                       <div key={h.bill_no} className="mt-0.5 text-2xs text-primary-700">
                         <span className="font-mono">{h.invoice_no}</span> on <span className="font-mono">{h.bill_no}</span>
-                        {' · '}{day(h.bill_date)} · billed {money(h.money_cr)} ·{' '}
-                        {Number(h.money_bal) === 0 ? 'settled' : `open ${money(h.money_bal)}`}
+                        {' · '}{day(h.bill_date)} · billed {money(h.money_cr, r.currency)} ·{' '}
+                        {Number(h.money_bal) === 0 ? 'settled' : `open ${money(h.money_bal, r.currency)}`}
                         {h.dismissed && ' · ignored'}
                       </div>
                     ))}
                   </Td>
-                  <Td align="right" className="font-mono tabular-nums text-fg-secondary">{money(r.billed)}</Td>
-                  <Td align="right" className="font-mono tabular-nums text-fg-secondary">{money(r.paid)}</Td>
+                  <Td align="right" className="font-mono tabular-nums text-fg-secondary">{money(r.billed, r.currency)}</Td>
+                  <Td align="right" className="font-mono tabular-nums text-fg-secondary">{money(r.paid, r.currency)}</Td>
                   <Td align="right" className="font-mono tabular-nums">
-                    {money(r.subledger_open)}
+                    {money(r.subledger_open, r.currency)}
                     {r.ignored_bills > 0 && (
                       <div className="text-2xs text-fg-muted">
-                        &minus;{money(r.ignored_bal)} ignored → {money(r.open_after_ignored)}
+                        &minus;{money(r.ignored_bal, r.currency)} ignored → {money(r.open_after_ignored, r.currency)}
                       </div>
                     )}
                   </Td>
-                  <Td align="right" className="font-mono tabular-nums">{money(r.billed_minus_paid)}</Td>
+                  <Td align="right" className="font-mono tabular-nums">{money(r.billed_minus_paid, r.currency)}</Td>
                   <Td className={cn('px-3 py-2 text-right font-mono tabular-nums font-semibold',
                                     Number(r.gap) === 0 ? 'text-fg-muted' : 'text-warning-fg')}>
-                    {money(r.gap)}
+                    {money(r.gap, r.currency)}
                   </Td>
-                  <Td>
+                  <Td pin="end" className="whitespace-nowrap group-hover:bg-surface-subtle">
                     {r.supplier_code && (
                       <Button variant="link" onClick={() => setOpen({ code: r.supplier_code!, name: r.supplier_name, gap: r.gap })}
                               className="text-xs">
@@ -1418,10 +1431,10 @@ export default function ApLedgerHealthPage() {
               })}
             </TBody>
           </Table>
-          <ListPager page={supPage} pageSize={PAGE_SIZE} total={items?.total ?? 0}
-                     noun="suppliers" onPage={setSupPage}
-                     className="flex items-center justify-between border-t border-line-subtle px-3 py-2 text-sm text-fg-muted" />
-        </div>
+          <Pagination page={supPage} pageSize={PAGE_SIZE} total={items?.total ?? 0}
+                      noun="suppliers" onPageChange={setSupPage}
+                      className="border-t border-line-subtle px-3 py-2" />
+        </TableScroll>
         )}
       </div>
 

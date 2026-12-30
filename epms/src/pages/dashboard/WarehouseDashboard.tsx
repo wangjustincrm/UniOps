@@ -1,8 +1,11 @@
 import { Link } from 'react-router-dom'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
+import { useRolePermissions } from '@/hooks/useConfig'
+import { mayReceiveGoods } from '@/lib/documentActions'
+import { useAuthStore } from '@/stores/auth.store'
 import { displayTimeZone, formatDate } from '@/lib/utils'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone } from '@uniops/shell'
+import { SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, ClampText } from '@uniops/shell'
 
 const GR_STATUS_TONE: Record<string, BadgeTone> = {
   pending_ack:        'warning',
@@ -32,6 +35,9 @@ function GrStatusBadge({ status }: { status: string }) {
 
 export default function WarehouseDashboard() {
   const { data } = useDashboard()
+  // Same gate as New GR on the GR list (ISS-0370).
+  const user = useAuthStore((s) => s.user)
+  const canReceive = mayReceiveGoods(user ?? {}, useRolePermissions().data?.permissions)
 
   const kpi = (title: string) => data?.kpis.find((k) => k.title === title)
   // Recent-N widget, loaded whole: sorting the rows here is exact.
@@ -50,9 +56,11 @@ export default function WarehouseDashboard() {
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold text-fg">Warehouse Dashboard</h1>
-        <Link to="/gr/new" className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 transition-colors">
-          + New GR
-        </Link>
+        {canReceive && (
+          <Link to="/gr/new" className="rounded-lg bg-accent-fill px-4 py-2 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
+            + New GR
+          </Link>
+        )}
       </div>
 
       {/* Stats bar */}
@@ -95,29 +103,31 @@ export default function WarehouseDashboard() {
           <div className="py-12 text-center">
             <p className="text-sm font-medium text-fg-muted">No open goods receipts</p>
             <p className="mt-1 text-xs text-fg-muted">All GRs are resolved or cancelled.</p>
-            <Link to="/gr/new" className="mt-4 inline-flex items-center rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 transition-colors">
-              Create New GR
-            </Link>
+            {canReceive && (
+              <Link to="/gr/new" className="mt-4 inline-flex items-center rounded-lg bg-accent-fill px-4 py-2 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
+                Create New GR
+              </Link>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <Table density="compact">
+            <Table fit>
               <THead>
-                <Tr className="text-left">
+                <Tr>
                   <SortTh label="GR #" sortKey="number" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                   <SortTh label="Type" sortKey="gr_type" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                   <SortTh label="PO #" sortKey="po_number" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                   <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                   <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                   <SortTh label="Created" sortKey="created_at" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
-                  <Th></Th>
+                  <Th pin="end"></Th>
                 </Tr>
               </THead>
               <TBody>
                 {recentGrs.map((gr) => (
-                  <Tr key={gr.id} className="hover:bg-surface-subtle">
+                  <Tr key={gr.id} className="group hover:bg-surface-subtle">
                     <Td className="pr-3">
-                      <span className="font-mono text-xs text-fg-secondary">{gr.number}</span>
+                      <span className="font-mono text-xs text-fg-secondary whitespace-nowrap">{gr.number}</span>
                     </Td>
                     <Td className="pr-3">
                       {gr.gr_type === 'physical' ? (
@@ -127,12 +137,12 @@ export default function WarehouseDashboard() {
                       )}
                     </Td>
                     <Td className="pr-3">
-                      <span className="font-mono text-xs text-fg-secondary">{gr.po_number}</span>
+                      <span className="font-mono text-xs text-fg-secondary whitespace-nowrap">{gr.po_number}</span>
                     </Td>
-                    <Td className="pr-3 max-w-[140px] truncate text-fg-muted">{gr.vendor_name}</Td>
+                    <Td className="pr-3 text-fg-muted"><ClampText>{gr.vendor_name}</ClampText></Td>
                     <Td className="pr-3"><GrStatusBadge status={gr.status} /></Td>
-                    <Td className="pr-3 text-fg-muted">{formatDate(gr.created_at)}</Td>
-                    <Td>
+                    <Td className="pr-3 text-fg-muted whitespace-nowrap">{formatDate(gr.created_at)}</Td>
+                    <Td pin="end" className="group-hover:bg-surface-subtle">
                       <Link to={`/gr/${gr.id}`} className="text-xs text-primary-600 hover:underline whitespace-nowrap">View →</Link>
                     </Td>
                   </Tr>

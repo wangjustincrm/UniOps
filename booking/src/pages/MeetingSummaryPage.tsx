@@ -258,7 +258,7 @@ export default function MeetingSummaryPage() {
           type="date"
           value={selectedDate}
           onChange={e => e.target.value && setSelectedDate(e.target.value)}
-         
+          className="w-40"
         />
 
         {/* Weekday label */}

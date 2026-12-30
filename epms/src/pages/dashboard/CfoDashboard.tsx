@@ -51,9 +51,9 @@ export default function CfoDashboard() {
               <Link to="/budget" className="text-xs text-primary-600 hover:underline">Full Dashboard →</Link>
             </div>
             <div className="overflow-x-auto">
-              <Table density="compact">
+              <Table fit>
                 <THead>
-                  <Tr className="text-left">
+                  <Tr>
                     <SortTh label="Group" sortKey="l1_name" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
                     <SortTh label="Budget" sortKey="annual_budget" sort={sort} onSort={onSort} align="right" className="pb-2 font-medium text-fg-muted" />
                     <SortTh label="Committed" sortKey="committed" sort={sort} onSort={onSort} align="right" className="pb-2 font-medium text-fg-muted" />
@@ -71,10 +71,10 @@ export default function CfoDashboard() {
                     return (
                       <Tr key={row.l1_code} className="hover:bg-surface-subtle">
                         <Td className="pr-3 font-medium text-fg">{row.l1_name}</Td>
-                        <Td align="right" className="pr-3 font-mono text-fg-secondary">{formatAmount(Number(row.annual_budget), 'CAD')}</Td>
-                        <Td align="right" className="pr-3 font-mono text-fg-secondary">{formatAmount(Number(row.committed), 'CAD')}</Td>
-                        <Td align="right" className="pr-3 font-mono text-fg-secondary">{formatAmount(Number(row.actual_spent), 'CAD')}</Td>
-                        <Td className={cn('py-2.5 pr-3 text-right font-mono', available < 0 ? 'text-danger-fg' : 'text-fg-secondary')}>
+                        <Td align="right" className="pr-3 font-mono text-fg-secondary whitespace-nowrap">{formatAmount(Number(row.annual_budget), 'CAD')}</Td>
+                        <Td align="right" className="pr-3 font-mono text-fg-secondary whitespace-nowrap">{formatAmount(Number(row.committed), 'CAD')}</Td>
+                        <Td align="right" className="pr-3 font-mono text-fg-secondary whitespace-nowrap">{formatAmount(Number(row.actual_spent), 'CAD')}</Td>
+                        <Td className={cn('py-2.5 pr-3 text-right font-mono whitespace-nowrap', available < 0 ? 'text-danger-fg' : 'text-fg-secondary')}>
                           {formatAmount(available, 'CAD')}
                         </Td>
                         <Td>
@@ -128,7 +128,7 @@ export default function CfoDashboard() {
           <div className="rounded-xl bg-surface shadow-sm p-5">
             <h2 className="mb-3 text-base font-semibold text-fg">Budget Management</h2>
             <p className="text-sm text-fg-muted">View detailed budget breakdown, configure thresholds, and manage accounts.</p>
-            <Link to="/budget" className="mt-4 flex items-center justify-between rounded-lg bg-primary-600 px-4 py-3 text-sm font-semibold text-white hover:bg-primary-700 transition-colors">
+            <Link to="/budget" className="mt-4 flex items-center justify-between rounded-lg bg-accent-fill px-4 py-3 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
               <span>Full Budget Dashboard</span><span>→</span>
             </Link>
           </div>

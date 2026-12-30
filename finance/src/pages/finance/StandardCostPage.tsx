@@ -11,14 +11,14 @@
 import { Fragment, useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Download, Loader2 } from 'lucide-react'
+import { ChevronDown, ChevronRight, Download } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { AccessMessage, num, SyncBar, thisMonth, traceLink } from '@/lib/costAnalysis'
 
-import { Checkbox, Input, TBody, THead, Table, Td, Th, Tr, Button } from '@uniops/shell'
+import { Checkbox, Input, TBody, THead, Table, Td, Th, Tr, Button, ClampText, TableScroll, LoadingState, Spinner } from '@uniops/shell'
 interface Line {
   material_code: string; material_name: string | null; std_usage: number; usage_samples: number
   outliers_dropped: number; usage_min: number | null; usage_max: number | null
@@ -73,7 +73,7 @@ function LineRow({ l, depth }: { l: Line; depth: number }) {
               </Button>
             ) : <span className="inline-block w-3.5" />}
             <Link to={traceLink(l.material_code, `${thisMonth().slice(0, 4)}-01`, thisMonth())} className="font-mono text-primary-700 underline">{l.material_code}</Link>
-            <span className="text-fg-muted">{l.material_name}</span>
+            <ClampText className="text-fg-muted">{l.material_name}</ClampText>
             {l.self_made && <span className="text-2xs text-fg-muted">in-house</span>}
           </span>
         </Td>
@@ -143,15 +143,15 @@ export default function StandardCostPage() {
                         subtitle="AI Financial Analysis · a suggested standard cost model — nothing is written to NC">
       <div className="mx-auto max-w-7xl">
         <SyncBar />
-        <form className="mb-2 flex flex-wrap items-center gap-2 text-sm"
+        <form role="search" className="mb-2 flex flex-wrap items-center gap-2 text-sm"
               onSubmit={(e) => { e.preventDefault(); const c = draft.trim().toUpperCase(); if (c && dFrom <= dTo) navigate(`/finance/analysis/standard/${encodeURIComponent(c)}?from=${dFrom}&to=${dTo}`) }}>
           <Input inputSize="sm" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Product, e.g. S0104" className="w-56 font-mono" />
           <label className="text-xs text-fg-muted">From</label>
-          <Input inputSize="sm" type="month" value={dFrom} onChange={(e) => setDFrom(e.target.value)} />
+          <Input inputSize="sm" type="month" value={dFrom} onChange={(e) => setDFrom(e.target.value)} className="w-40" />
           <label className="text-xs text-fg-muted">To</label>
-          <Input inputSize="sm" type="month" value={dTo} onChange={(e) => setDTo(e.target.value)} />
+          <Input inputSize="sm" type="month" value={dTo} onChange={(e) => setDTo(e.target.value)} className="w-40" />
           <Button size="xs" type="submit" disabled={!draft.trim()}>Suggest standard</Button>
-          {isFetching && <Loader2 className="h-4 w-4 animate-spin text-fg-muted" />}
+          {isFetching && <Spinner className="h-4 w-4 text-fg-muted" />}
         </form>
         <div className="mb-5 flex flex-wrap items-center gap-3 text-xs text-fg-secondary">
           <label>Price window <Input inputSize="sm" type="number" min={1} max={12} value={win} onChange={(e) => setWin(Number(e.target.value) || 6)} className="w-14" /> months</label>
@@ -163,7 +163,7 @@ export default function StandardCostPage() {
         {!material ? (
           <div className="rounded-lg border border-line px-4 py-10 text-center text-sm text-fg-muted">Pick a product.</div>
         ) : error ? <AccessMessage error={error} /> : !data ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /><p className="mt-2 text-xs text-fg-muted">Rolling the standard up level by level…</p></div>
+          <LoadingState label="Rolling the standard up level by level…" className="py-10" />
         ) : (
           <>
             <div className="mb-6 rounded-lg border border-primary-700/30 bg-primary-50/40 p-4">
@@ -174,15 +174,15 @@ export default function StandardCostPage() {
               </ul>
             </div>
 
-            <h2 className="mb-3 border-b border-line pb-1 text-xs font-semibold text-fg-muted">Supporting data</h2>
+            <h2 className="mb-3 border-b border-line pb-1 text-xs font-semibold text-fg-muted">Supporting Data</h2>
             <div className="mb-2 flex items-center justify-between">
               <p className="text-sm font-semibold text-fg">Suggested standard cost card — per unit of output</p>
               <Button variant="secondary" size="xs" onClick={exportCsv}>
                 <Download className="h-3.5 w-3.5" /> CSV (opens in Excel)
               </Button>
             </div>
-            <div className="mb-6 overflow-x-auto rounded-lg border border-line">
-              <Table density="compact">
+            <TableScroll scroll="x" bare className="mb-6 rounded-lg border border-line">
+              <Table density="compact" fit>
                 <THead><Tr>
                   <Th>Input</Th>
                   <Th align="right" title="Median of actual consumption per unit of output">Std usage</Th>
@@ -194,13 +194,13 @@ export default function StandardCostPage() {
                 </Tr></THead>
                 <TBody><CardRows c={data.card} depth={0} /></TBody>
               </Table>
-            </div>
+            </TableScroll>
 
             {data.summary.bom_suggestions.length > 0 && (
               <div className="mb-6">
                 <p className="mb-2 text-sm font-semibold text-fg">BOM revisions this implies</p>
-                <div className="overflow-x-auto rounded-lg border border-line">
-                  <Table density="compact">
+                <TableScroll scroll="x" bare className="rounded-lg border border-line">
+                  <Table density="compact" fit>
                     <THead><Tr>
                       <Th>Component</Th><Th>Finding</Th>
                       <Th align="right">BOM</Th><Th align="right">Actual (median)</Th>
@@ -209,8 +209,8 @@ export default function StandardCostPage() {
                     <TBody>
                       {data.summary.bom_suggestions.map((f) => (
                         <Tr key={f.material_code}>
-                          <Td className="font-mono">{f.material_code}</Td>
-                          <Td>{f.kind}</Td>
+                          <Td className="font-mono whitespace-nowrap">{f.material_code}</Td>
+                          <Td><ClampText>{f.kind}</ClampText></Td>
                           <Td align="right" className="font-mono">{f.bom != null ? num(f.bom, 4) : '—'}</Td>
                           <Td align="right" className="font-mono">{num(f.actual_median, 4)}</Td>
                           <Td align="right" className="font-mono">{f.deviation != null ? `${(f.deviation * 100).toFixed(1)}%` : '—'}</Td>
@@ -218,14 +218,14 @@ export default function StandardCostPage() {
                       ))}
                     </TBody>
                   </Table>
-                </div>
+                </TableScroll>
               </div>
             )}
 
             <p className="mb-2 text-sm font-semibold text-fg">2026 replayed against the standard</p>
             <p className="mb-2 text-xs text-fg-muted">Actual − standard = usage + purchased price + in-house input cost + conversion + accounting adjustments. Under standard costing the adjustments column would not reach product cost.</p>
-            <div className="overflow-x-auto rounded-lg border border-line">
-              <Table density="compact">
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit>
                 <THead><Tr>
                   {['Month', 'Output', 'Actual / unit', 'Standard / unit', 'Actual − std', 'Usage', 'Purchased price', 'In-house inputs', 'Conversion', 'Adjustments'].map((h, i) => (
                     <Th key={h} className={cn('px-2 py-1.5 font-medium', i === 0 ? 'text-left' : 'text-right')}>{h}</Th>
@@ -248,7 +248,7 @@ export default function StandardCostPage() {
                   ))}
                 </TBody>
               </Table>
-            </div>
+            </TableScroll>
           </>
         )}
       </div>

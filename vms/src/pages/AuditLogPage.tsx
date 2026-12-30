@@ -5,9 +5,9 @@
  * unauthorized users see a clean message instead of a stack of 403s.
  */
 import { useState } from 'react'
-import { Button, Input, Select, SortTh, TBody, THead, Table, TableMessage, TableScroll, Td, Tr, sortParams, useSort, Badge, cardClass } from '@uniops/shell'
+import { Button, ClampText, FormField, Input, Pagination, Select, Spinner, SortTh, TBody, THead, Table, TableMessage, TableScroll, Td, Tr, sortParams, useSort, Badge, cardClass, ActionMessage, detailText } from '@uniops/shell'
 import {
-  Download, FileSearch, Filter, Loader2, AlertCircle, ChevronLeft, ChevronRight,
+  Download, FileSearch, Filter, AlertCircle,
 } from 'lucide-react'
 import { useAuditLogs, useAuditFacets, buildAuditCsvPath, type AuditLogFilters } from '@/services/api'
 import { formatDateTime, localToday } from '@/lib/utils'
@@ -58,6 +58,8 @@ export default function AuditLogPage() {
     null, () => { setApplied(prev => ({ ...prev, page: 1 })); setPending(prev => ({ ...prev, page: 1 })) })
   const { data, isLoading, error } = useAuditLogs({ ...applied, ...sortParams(sort) })
   const { data: facets } = useAuditFacets()
+  // A failed CSV export is named under the filters (ISS-0339: was alert()).
+  const [exportError, setExportError] = useState<string | null>(null)
 
   if (role && !ALLOWED_ROLES.has(role)) {
     return (
@@ -77,7 +79,6 @@ export default function AuditLogPage() {
   const total = data?.total ?? 0
   const pageSize = applied.page_size ?? 50
   const page = applied.page ?? 1
-  const totalPages = Math.max(1, Math.ceil(total / pageSize))
 
   const apply = () => setApplied({ ...pending, page: 1 })
 
@@ -92,6 +93,7 @@ export default function AuditLogPage() {
   }
 
   const downloadCsv = async () => {
+    setExportError(null)
     const path = buildAuditCsvPath(applied)
     const token = getToken()
     const res = await fetch(`${VMS_API_BASE}${path}`, {
@@ -99,7 +101,7 @@ export default function AuditLogPage() {
     })
     if (!res.ok) {
       const detail = await res.json().catch(() => ({}))
-      alert(`Could not export: ${detail.detail ?? res.statusText}`)
+      setExportError(`Could not export: ${detailText(detail.detail, res.statusText)}`)
       return
     }
     const blob = await res.blob()
@@ -117,7 +119,7 @@ export default function AuditLogPage() {
     <div>
       <div className="flex items-center gap-2.5">
         <FileSearch className="h-6 w-6 text-primary-600" />
-        <h1 className="text-2xl font-semibold text-fg">Audit log</h1>
+        <h1 className="text-2xl font-semibold text-fg">Audit Log</h1>
         <Badge>
           {total}
         </Badge>
@@ -128,11 +130,11 @@ export default function AuditLogPage() {
       </p>
 
       {/* Filters */}
-      <form
+      <form role="search"
         onSubmit={(e) => { e.preventDefault(); apply() }}
         className={cn(cardClass({ inset: true }), 'mt-5 grid grid-cols-1 gap-3 p-4 md:grid-cols-3')}
       >
-        <Field label="Action type">
+        <FormField label="Action type">
           <Select
             value={pending.action_type ?? ''}
             onChange={(e) => setPending({ ...pending, action_type: e.target.value || undefined })}
@@ -141,8 +143,8 @@ export default function AuditLogPage() {
             <option value="">All actions</option>
             {(facets?.action_types ?? []).map(a => <option key={a} value={a}>{a}</option>)}
           </Select>
-        </Field>
-        <Field label="Entity type">
+        </FormField>
+        <FormField label="Entity type">
           <Select
             value={pending.entity_type ?? ''}
             onChange={(e) => setPending({ ...pending, entity_type: e.target.value || undefined })}
@@ -151,16 +153,16 @@ export default function AuditLogPage() {
             <option value="">All entities</option>
             {(facets?.entity_types ?? []).map(e => <option key={e} value={e}>{e}</option>)}
           </Select>
-        </Field>
-        <Field label="User ID (UUID)">
+        </FormField>
+        <FormField label="User ID (UUID)">
           <Input
             value={pending.user_id ?? ''}
             onChange={(e) => setPending({ ...pending, user_id: e.target.value || undefined })}
             placeholder="optional"
-            inputSize="sm" className="font-mono"
+            className="font-mono"
           />
-        </Field>
-        <Field label="From (date)">
+        </FormField>
+        <FormField label="From (date)">
           <Input
             type="date"
             value={pending.from ? localToday(new Date(pending.from)) : ''}
@@ -171,8 +173,8 @@ export default function AuditLogPage() {
               from: e.target.value ? plantWallClockToISO(e.target.value, '00:00') : undefined,
             })}
           />
-        </Field>
-        <Field label="To (date)">
+        </FormField>
+        <FormField label="To (date)">
           <Input
             type="date"
             value={pending.to ? localToday(new Date(pending.to)) : ''}
@@ -183,7 +185,7 @@ export default function AuditLogPage() {
                 : undefined,
             })}
           />
-        </Field>
+        </FormField>
         <div className="flex items-end gap-2">
           <Button size="md"
             type="submit"
@@ -209,6 +211,9 @@ export default function AuditLogPage() {
           </Button>
         </div>
       </form>
+      {exportError && (
+        <ActionMessage className="mt-3" onDismiss={() => setExportError(null)}>{exportError}</ActionMessage>
+      )}
 
       {/* Errors */}
       {error && (
@@ -219,21 +224,21 @@ export default function AuditLogPage() {
 
       {/* Table */}
       <TableScroll className="mt-4">
-        <Table>
+        <Table fit>
           <THead>
             <Tr>
-              <SortTh label="When" sortKey="timestamp" sort={sort} onSort={onSort} className="px-3 py-2.5" />
-              <SortTh label="Who" sortKey="user_name" sort={sort} onSort={onSort} className="px-3 py-2.5" />
-              <SortTh label="Action" sortKey="action_type" sort={sort} onSort={onSort} className="px-3 py-2.5" />
-              <SortTh label="Entity" sortKey="entity_type" sort={sort} onSort={onSort} className="px-3 py-2.5" />
-              <SortTh label="IP" sortKey="ip_address" sort={sort} onSort={onSort} className="px-3 py-2.5 hidden lg:table-cell" />
-              <SortTh label="Notes" sortKey="notes" sort={sort} onSort={onSort} className="px-3 py-2.5" />
+              <SortTh label="When" sortKey="timestamp" sort={sort} onSort={onSort} className="py-2.5" />
+              <SortTh label="Who" sortKey="user_name" sort={sort} onSort={onSort} className="py-2.5" />
+              <SortTh label="Action" sortKey="action_type" sort={sort} onSort={onSort} className="py-2.5" />
+              <SortTh label="Entity" sortKey="entity_type" sort={sort} onSort={onSort} className="py-2.5" />
+              <SortTh label="IP" sortKey="ip_address" sort={sort} onSort={onSort} className="py-2.5 hidden lg:table-cell" />
+              <SortTh label="Notes" sortKey="notes" sort={sort} onSort={onSort} className="py-2.5" />
             </Tr>
           </THead>
           <TBody>
             {isLoading && (
               <TableMessage colSpan={6} className="py-6">
-                <Loader2 className="inline h-4 w-4 animate-spin" /> Loading…
+                <Spinner className="inline" /> Loading…
               </TableMessage>
             )}
             {!isLoading && items.length === 0 && (
@@ -247,10 +252,10 @@ export default function AuditLogPage() {
                   {formatDateTime(r.timestamp)}
                 </Td>
                 <Td>
-                  <p className="font-medium text-fg">{r.user_name}</p>
+                  <ClampText className="font-medium text-fg">{r.user_name}</ClampText>
                   <p className="text-2xs font-mono text-fg-muted">{r.user_id.slice(0, 8)}…</p>
                 </Td>
-                <Td className="text-xs font-medium text-fg-secondary">
+                <Td className="text-xs font-medium text-fg-secondary whitespace-nowrap">
                   {r.action_type}
                 </Td>
                 <Td className="text-xs">
@@ -261,7 +266,7 @@ export default function AuditLogPage() {
                   {r.ip_address}
                 </Td>
                 <Td className="text-xs text-fg-secondary">
-                  {r.notes || <span className="text-fg-faint">—</span>}
+                  {r.notes ? <ClampText>{r.notes}</ClampText> : <span className="text-fg-faint">—</span>}
                 </Td>
               </Tr>
             ))}
@@ -271,25 +276,7 @@ export default function AuditLogPage() {
 
       {/* Pagination */}
       {total > pageSize && (
-        <div className="mt-3 flex items-center justify-end gap-2 text-xs text-fg-secondary">
-          <Button variant="secondary" size="xs"
-            onClick={() => setPage(page - 1)}
-            disabled={page <= 1}
-           
-          >
-            <ChevronLeft className="h-3 w-3" />
-            Prev
-          </Button>
-          <span>Page {page} of {totalPages}</span>
-          <Button variant="secondary" size="xs"
-            onClick={() => setPage(page + 1)}
-            disabled={page >= totalPages}
-           
-          >
-            Next
-            <ChevronRight className="h-3 w-3" />
-          </Button>
-        </div>
+        <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} className="mt-3" />
       )}
     </div>
   )
@@ -297,12 +284,4 @@ export default function AuditLogPage() {
 
 // ── Bits ────────────────────────────────────────────────────────────────────-
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="block text-xs">
-      <span className="block font-semibold text-fg-muted">{label}</span>
-      <div className="mt-1">{children}</div>
-    </label>
-  )
-}
 

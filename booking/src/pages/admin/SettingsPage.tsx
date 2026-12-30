@@ -11,32 +11,54 @@
  * Save buttons per card → PUT /admin/config with partial payload.
  */
 import { useState, useEffect } from 'react'
-import { Loader2, AlertCircle, CheckCircle2, X as XIcon, Eye, EyeOff } from 'lucide-react'
+import { AlertCircle, Eye, EyeOff } from 'lucide-react'
 import { useAdminConfig, useAdminUpdateConfig } from '@/services/api'
 import type { BookingRules, SmtpSettings } from '@/lib/types'
 
-import { Checkbox, Input, Select, Button, Card } from '@uniops/shell'
+import { ActionMessage, Checkbox, FormField, Input, LoadingState, Select, Button, Card } from '@uniops/shell'
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function Field({
-  label,
-  hint,
-  children,
-}: {
-  label: string
-  hint?: string
-  children: React.ReactNode
-}) {
-  return (
-    <div>
-      <label className="block text-xs font-medium text-fg-secondary mb-1">{label}</label>
-      {children}
-      {hint && <p className="mt-0.5 text-xs text-fg-muted">{hint}</p>}
-    </div>
-  )
-}
-
 // ── Rules card ────────────────────────────────────────────────────────────────
+
+type RuleKey = 'slot_minutes' | 'min_duration_minutes' | 'max_duration_minutes' | 'advance_days'
+  | 'default_open_start' | 'default_open_end'
+
+// Same checks as the server (booking-api crud/config.rules_errors, ISS-0419):
+// an empty or negative value, or Min above Max, made every booking fail.
+const NUM_RULES: { key: RuleKey; label: string; lowest: number }[] = [
+  { key: 'slot_minutes', label: 'Slot Minutes', lowest: 1 },
+  { key: 'min_duration_minutes', label: 'Min Duration (minutes)', lowest: 1 },
+  { key: 'max_duration_minutes', label: 'Max Duration (minutes)', lowest: 1 },
+  { key: 'advance_days', label: 'Advance Booking Days', lowest: 0 },
+]
+const TIME_RULES: { key: RuleKey; label: string }[] = [
+  { key: 'default_open_start', label: 'Default Open Start' },
+  { key: 'default_open_end', label: 'Default Open End' },
+]
+
+function ruleErrors(form: BookingRules): Partial<Record<RuleKey, string>> {
+  const out: Partial<Record<RuleKey, string>> = {}
+  for (const { key, label, lowest } of NUM_RULES) {
+    const v = form[key] as number | null
+    if (v === null || v === undefined || Number.isNaN(v)) out[key] = `${label} is required.`
+    else if (!Number.isInteger(v)) out[key] = `${label} must be a whole number.`
+    else if (v < lowest) out[key] = lowest === 0 ? `${label} cannot be negative.` : `${label} must be at least ${lowest}.`
+  }
+  for (const { key, label } of TIME_RULES) {
+    const v = form[key] as string | null
+    if (!v) out[key] = `${label} is required.`
+    else if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) out[key] = `${label} must be a time (HH:MM).`
+  }
+  const lo = form.min_duration_minutes, hi = form.max_duration_minutes
+  if (!out.min_duration_minutes && !out.max_duration_minutes && lo !== null && hi !== null && lo > hi) {
+    out.min_duration_minutes = 'Min Duration (minutes) cannot be greater than Max Duration (minutes).'
+  }
+  const start = form.default_open_start, end = form.default_open_end
+  if (!out.default_open_start && !out.default_open_end && start && end && start >= end) {
+    out.default_open_start = 'Default Open Start must be before Default Open End.'
+  }
+  return out
+}
 
 interface RulesCardProps {
   rules: BookingRules
@@ -51,6 +73,7 @@ function RulesCard({ rules: initialRules, onSave, saving }: RulesCardProps) {
   )
   const [success, setSuccess] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<RuleKey, string>>>({})
 
   useEffect(() => {
     setForm(initialRules)
@@ -68,6 +91,12 @@ function RulesCard({ rules: initialRules, onSave, saving }: RulesCardProps) {
   async function handleSave() {
     setSuccess(false)
     setError(null)
+    const problems = ruleErrors(form)
+    setFieldErrors(problems)
+    if (Object.keys(problems).length > 0) {
+      setError(Object.values(problems).join(' '))
+      return
+    }
     const emails = emailsRaw
       .split(',')
       .map((e) => e.trim())
@@ -75,7 +104,6 @@ function RulesCard({ rules: initialRules, onSave, saving }: RulesCardProps) {
     try {
       await onSave({ ...form, room_admin_emails: emails })
       setSuccess(true)
-      setTimeout(() => setSuccess(false), 3000)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Save failed')
     }
@@ -87,66 +115,56 @@ function RulesCard({ rules: initialRules, onSave, saving }: RulesCardProps) {
         <h2 className="text-sm font-semibold text-fg">Booking Rules</h2>
       </div>
       <div className="px-6 py-5 space-y-4">
-        {success && (
-          <div className="flex items-center gap-2 rounded-md border border-success-line bg-success-soft px-3 py-2 text-sm text-success-fg">
-            <CheckCircle2 className="h-4 w-4" />
-            Rules saved.
-          </div>
-        )}
-        {error && (
-          <div className="flex items-center justify-between rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
-            <div className="flex items-center gap-2"><AlertCircle className="h-4 w-4" />{error}</div>
-            <Button variant="subtle" size="icon-xs" aria-label="Clear" type="button" onClick={() => setError(null)}><XIcon className="h-4 w-4" /></Button>
-          </div>
-        )}
+        {success && <ActionMessage tone="success" onDismiss={() => setSuccess(false)}>Rules saved.</ActionMessage>}
+        {error && <ActionMessage tone="error" onDismiss={() => setError(null)}>{error}</ActionMessage>}
 
         <div className="grid grid-cols-2 gap-4">
-          <Field label="Slot Minutes" hint="Meeting start/end granularity">
+          <FormField label="Slot Minutes" hint="Meeting start/end granularity" error={fieldErrors.slot_minutes}>
             <Input
               type="number" min={5} max={60}
               value={form.slot_minutes ?? ''}
               onChange={(e) => setNum('slot_minutes', e.target.value)}
               placeholder="30"
             />
-          </Field>
-          <Field label="Min Duration (minutes)">
+          </FormField>
+          <FormField label="Min Duration (minutes)" error={fieldErrors.min_duration_minutes}>
             <Input
               type="number" min={1}
               value={form.min_duration_minutes ?? ''}
               onChange={(e) => setNum('min_duration_minutes', e.target.value)}
               placeholder="30"
             />
-          </Field>
-          <Field label="Max Duration (minutes)">
+          </FormField>
+          <FormField label="Max Duration (minutes)" error={fieldErrors.max_duration_minutes}>
             <Input
               type="number" min={1}
               value={form.max_duration_minutes ?? ''}
               onChange={(e) => setNum('max_duration_minutes', e.target.value)}
               placeholder="480"
             />
-          </Field>
-          <Field label="Advance Booking Days" hint="How far ahead users can book">
+          </FormField>
+          <FormField label="Advance Booking Days" hint="How far ahead users can book" error={fieldErrors.advance_days}>
             <Input
               type="number" min={0}
               value={form.advance_days ?? ''}
               onChange={(e) => setNum('advance_days', e.target.value)}
               placeholder="30"
             />
-          </Field>
-          <Field label="Default Open Start">
+          </FormField>
+          <FormField label="Default Open Start" error={fieldErrors.default_open_start}>
             <Input
               type="time"
               value={form.default_open_start ?? ''}
               onChange={(e) => setStr('default_open_start', e.target.value)}
             />
-          </Field>
-          <Field label="Default Open End">
+          </FormField>
+          <FormField label="Default Open End" error={fieldErrors.default_open_end}>
             <Input
               type="time"
               value={form.default_open_end ?? ''}
               onChange={(e) => setStr('default_open_end', e.target.value)}
             />
-          </Field>
+          </FormField>
         </div>
 
         <div className="flex items-center gap-3">
@@ -163,7 +181,7 @@ function RulesCard({ rules: initialRules, onSave, saving }: RulesCardProps) {
         </div>
 
         {form.notify_room_admin && (
-          <Field
+          <FormField
             label="Room Admin Emails"
             hint="Comma-separated list of email addresses"
           >
@@ -173,7 +191,7 @@ function RulesCard({ rules: initialRules, onSave, saving }: RulesCardProps) {
               onChange={(e) => setEmailsRaw(e.target.value)}
               placeholder="admin@example.com, facilities@example.com"
             />
-          </Field>
+          </FormField>
         )}
       </div>
       <div className="px-6 py-4 border-t border-line-subtle flex justify-end">
@@ -182,8 +200,8 @@ function RulesCard({ rules: initialRules, onSave, saving }: RulesCardProps) {
           onClick={handleSave}
           disabled={saving}
          
+          loading={saving}
         >
-          {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           Save Rules
         </Button>
       </div>
@@ -222,7 +240,6 @@ function SmtpCard({ smtp: initialSmtp, organizerMode: initialMode, onSave, savin
     try {
       await onSave(form, mode)
       setSuccess(true)
-      setTimeout(() => setSuccess(false), 3000)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Save failed')
     }
@@ -234,39 +251,29 @@ function SmtpCard({ smtp: initialSmtp, organizerMode: initialMode, onSave, savin
         <h2 className="text-sm font-semibold text-fg">Email (SMTP)</h2>
       </div>
       <div className="px-6 py-5 space-y-4">
-        {success && (
-          <div className="flex items-center gap-2 rounded-md border border-success-line bg-success-soft px-3 py-2 text-sm text-success-fg">
-            <CheckCircle2 className="h-4 w-4" />
-            Settings saved.
-          </div>
-        )}
-        {error && (
-          <div className="flex items-center justify-between rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
-            <div className="flex items-center gap-2"><AlertCircle className="h-4 w-4" />{error}</div>
-            <Button variant="subtle" size="icon-xs" aria-label="Clear" type="button" onClick={() => setError(null)}><XIcon className="h-4 w-4" /></Button>
-          </div>
-        )}
+        {success && <ActionMessage tone="success" onDismiss={() => setSuccess(false)}>Settings saved.</ActionMessage>}
+        {error && <ActionMessage tone="error" onDismiss={() => setError(null)}>{error}</ActionMessage>}
 
         <div className="grid grid-cols-2 gap-4">
           <div className="col-span-2 sm:col-span-1">
-            <Field label="SMTP Host">
+            <FormField label="SMTP Host">
               <Input
                 type="text"
                 value={form.host ?? ''}
                 onChange={(e) => setStr('host', e.target.value)}
                 placeholder="smtp.example.com"
               />
-            </Field>
+            </FormField>
           </div>
-          <Field label="Port">
+          <FormField label="Port">
             <Input
               type="number"
               value={form.port ?? ''}
               onChange={(e) => setForm((f) => ({ ...f, port: e.target.value ? Number(e.target.value) : null }))}
               placeholder="587"
             />
-          </Field>
-          <Field label="Username">
+          </FormField>
+          <FormField label="Username">
             <Input
               type="text"
               value={form.user ?? ''}
@@ -274,8 +281,8 @@ function SmtpCard({ smtp: initialSmtp, organizerMode: initialMode, onSave, savin
               placeholder="user@example.com"
               autoComplete="off"
             />
-          </Field>
-          <Field label="Password">
+          </FormField>
+          <FormField label="Password">
             <div className="relative">
               <Input
                 type={showPw ? 'text' : 'password'}
@@ -293,15 +300,15 @@ function SmtpCard({ smtp: initialSmtp, organizerMode: initialMode, onSave, savin
                 {showPw ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
               </Button>
             </div>
-          </Field>
-          <Field label="From Email">
+          </FormField>
+          <FormField label="From Email">
             <Input
               type="email"
               value={form.from_email ?? ''}
               onChange={(e) => setStr('from_email', e.target.value)}
               placeholder="booking@example.com"
             />
-          </Field>
+          </FormField>
         </div>
 
         <div className="flex items-center gap-3">
@@ -315,7 +322,7 @@ function SmtpCard({ smtp: initialSmtp, organizerMode: initialMode, onSave, savin
           <label htmlFor="use_tls" className="text-sm text-fg-secondary">Use TLS</label>
         </div>
 
-        <Field
+        <FormField
           label="Organizer Mode"
           hint={
             mode === 'system'
@@ -331,7 +338,7 @@ function SmtpCard({ smtp: initialSmtp, organizerMode: initialMode, onSave, savin
             <option value="system">System mailbox</option>
             <option value="initiator">Meeting organizer</option>
           </Select>
-        </Field>
+        </FormField>
       </div>
       <div className="px-6 py-4 border-t border-line-subtle flex justify-end">
         <Button size="sm"
@@ -339,8 +346,8 @@ function SmtpCard({ smtp: initialSmtp, organizerMode: initialMode, onSave, savin
           onClick={handleSave}
           disabled={saving}
          
+          loading={saving}
         >
-          {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           Save Email Settings
         </Button>
       </div>
@@ -365,10 +372,7 @@ export default function SettingsPage() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center h-full text-sm text-fg-muted">
-        <Loader2 className="h-5 w-5 animate-spin mr-2" />
-        Loading settings…
-      </div>
+      <LoadingState label="Loading settings…" className="h-full" />
     )
   }
 
@@ -406,19 +410,21 @@ export default function SettingsPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-2xl px-4 py-6 sm:px-6 space-y-6">
-        <h1 className="text-2xl font-semibold text-fg">Settings</h1>
-        <RulesCard
-          rules={rules}
-          onSave={handleRulesSave}
-          saving={rulesMut.isPending}
-        />
-        <SmtpCard
-          smtp={smtp}
-          organizerMode={config.organizer_mode}
-          onSave={handleSmtpSave}
-          saving={smtpMut.isPending}
-        />
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+        <div className="max-w-2xl space-y-6">
+          <h1 className="text-2xl font-semibold text-fg">Settings</h1>
+          <RulesCard
+            rules={rules}
+            onSave={handleRulesSave}
+            saving={rulesMut.isPending}
+          />
+          <SmtpCard
+            smtp={smtp}
+            organizerMode={config.organizer_mode}
+            onSave={handleSmtpSave}
+            saving={smtpMut.isPending}
+          />
+        </div>
       </div>
     </div>
   )

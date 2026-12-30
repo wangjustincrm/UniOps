@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Upload, Paperclip, X } from 'lucide-react'
-import { Button, FileInput, IconButton, Spinner } from '@uniops/shell'
+import { Button, FileInput, IconButton, Spinner, errorText } from '@uniops/shell'
 import { ATTACHMENT_RULE, partitionUploads } from '@/lib/uploadLimits'
 import { formatBytes } from '@/lib/utils'
 
@@ -14,7 +14,8 @@ interface AttachmentsEditorProps {
   attachments: EditableAttachment[]
   /** Uploads one file to the already-saved document; rejects on failure. */
   onUpload: (file: File) => Promise<unknown>
-  onDelete: (attId: string) => void
+  /** Deletes one file; a rejection is shown with the server's reason (E4). */
+  onDelete: (attId: string) => unknown
   onDownload: (att: EditableAttachment) => void
   isUploading?: boolean
   isDeleting?: boolean
@@ -49,8 +50,18 @@ export function AttachmentsEditor({
       for (const file of ok) {
         await onUpload(file)
       }
-    } catch {
-      setError(`Upload failed. Accepted: ${ATTACHMENT_RULE.hint}.`)
+    } catch (err) {
+      // The server's reason (ISS-0410): the type list is on the drop zone.
+      setError(errorText(err, `Upload failed. Accepted: ${ATTACHMENT_RULE.hint}.`, (e) => e instanceof Error))
+    }
+  }
+
+  const handleDelete = async (attId: string) => {
+    setError(null)
+    try {
+      await onDelete(attId)
+    } catch (err) {
+      setError(errorText(err, 'The file could not be deleted.', (e) => e instanceof Error))
     }
   }
 
@@ -96,7 +107,7 @@ export function AttachmentsEditor({
             icon={<X className="h-3.5 w-3.5" />}
             size="icon-xs"
             disabled={isDeleting}
-            onClick={() => { setError(null); onDelete(att.id) }}
+            onClick={() => { void handleDelete(att.id) }}
           />
         </div>
       ))}

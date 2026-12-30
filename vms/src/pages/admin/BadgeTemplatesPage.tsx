@@ -5,7 +5,7 @@
  * what you see is what prints. No HTML/CSS — pure form controls.
  */
 import { useMemo, useState } from 'react'
-import { CheckCircle2, Loader2, ArrowUp, ArrowDown } from 'lucide-react'
+import { CheckCircle2, ArrowUp, ArrowDown } from 'lucide-react'
 import {
   useAreaRules, useBadgeConfig, useUpdateBadgeConfig, BADGE_CONFIG_DEFAULTS,
   type BadgeAreaStyle, type BadgeConfig,
@@ -65,7 +65,7 @@ export default function BadgeTemplatesPage() {
   })
 
   return (
-    <div className="max-w-5xl">
+    <div className="max-w-6xl">
       <div className="flex items-start justify-between">
         <div>
           <h2 className="text-base font-semibold text-fg">Badge</h2>
@@ -78,8 +78,8 @@ export default function BadgeTemplatesPage() {
           onClick={onSave}
           disabled={!dirty || save.isPending}
          
+          loading={save.isPending} icon={<CheckCircle2 className="h-4 w-4" />}
         >
-          {save.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
           Save
         </Button>
       </div>
@@ -89,7 +89,9 @@ export default function BadgeTemplatesPage() {
       )}
       {isLoading && <p className="mt-3 text-xs text-fg-muted">Loading…</p>}
 
-      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+      {/* The badge is 140 mm wide: its column is as wide as the badge, the form
+          takes the rest. On a narrower screen the preview is above the form. */}
+      <div className="mt-4 grid grid-cols-1 gap-4 min-[1400px]:grid-cols-[minmax(0,1fr)_auto]">
         {/* ── Form ── */}
         <div className="space-y-3">
           {/* Band */}
@@ -247,7 +249,7 @@ export default function BadgeTemplatesPage() {
         </div>
 
         {/* ── Live preview ── */}
-        <div className="lg:sticky lg:top-4 self-start">
+        <div className="order-first min-w-0 self-start min-[1400px]:sticky min-[1400px]:top-4 min-[1400px]:order-none">
           <p className={`${headCls} mb-1`}>Preview</p>
           <div className="overflow-auto rounded-md border border-line bg-surface-subtle p-3">
             <BadgePreview visit={SAMPLE_VISIT} visitor={SAMPLE_VISITOR} host={SAMPLE_HOST} config={cfg} />
