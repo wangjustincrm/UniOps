@@ -3,6 +3,8 @@ import uuid
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.schemas.invitation import Email200
+
 
 def _clean_name(v: str | None) -> str | None:
     if v is None:
@@ -11,6 +13,10 @@ def _clean_name(v: str | None) -> str | None:
     if not v:
         raise ValueError("Zone name is required")
     return v
+
+
+def _blank_none(v):
+    return None if isinstance(v, str) and not v.strip() else v
 
 
 class ZoneManagerOut(BaseModel):
@@ -30,6 +36,8 @@ class ZoneOut(BaseModel):
     managers: list[ZoneManagerOut]
     # How many visits use the zone — a zone in use can be retired, not deleted.
     visit_count: int
+    # The area supervisor (copied on the invitation emails that opt in).
+    supervisor_email: str | None = None
 
 
 class ZoneCreate(BaseModel):
@@ -38,8 +46,11 @@ class ZoneCreate(BaseModel):
     sort_order: int = 0
     # Empty = the zone needs no approval.
     manager_ids: list[uuid.UUID] = Field(default_factory=list)
+    # Empty = no area supervisor copy.
+    supervisor_email: Email200 | None = None
 
     _name = field_validator("name")(_clean_name)
+    _supervisor = field_validator("supervisor_email", mode="before")(_blank_none)
 
 
 class ZoneUpdate(BaseModel):
@@ -49,5 +60,8 @@ class ZoneUpdate(BaseModel):
     is_active: bool | None = None
     sort_order: int | None = None
     manager_ids: list[uuid.UUID] | None = None
+    # When sent: replaces it; null or "" clears it.
+    supervisor_email: Email200 | None = None
 
     _name = field_validator("name")(_clean_name)
+    _supervisor = field_validator("supervisor_email", mode="before")(_blank_none)

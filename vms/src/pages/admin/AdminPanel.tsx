@@ -5,27 +5,32 @@
  *   - Notification Contacts (W11)
  *   - Health Questions (W11)
  *   - Badge Templates (W5 backend stub, this page is the first real UI)
+ *   - Email Templates (invitation emails, logo) and Privacy Notice (slice D)
  *
  * Role guard lives here so the sub-pages don't each repeat it. Server-side
  * each /admin/* endpoint also enforces system_admin (defense in depth).
  */
 import { useState } from 'react'
 import {
-  AlertCircle, Bell, ClipboardList, Image, Mail, MapPin,
+  AlertCircle, Bell, ClipboardList, Image, Mail, MailPlus, MapPin, ShieldCheck,
 } from 'lucide-react'
 import ZonesPage from '@/pages/admin/ZonesPage'
 import NotificationContactsPage from '@/pages/admin/NotificationContactsPage'
 import HealthQuestionsPage from '@/pages/admin/HealthQuestionsPage'
 import BadgeTemplatesPage from '@/pages/admin/BadgeTemplatesPage'
 import EmailSettingsPage from '@/pages/admin/EmailSettingsPage'
+import EmailTemplatesPage from '@/pages/admin/EmailTemplatesPage'
+import PrivacyNoticePage from '@/pages/admin/PrivacyNoticePage'
 import { PageTitle, PageDescription, Tabs } from '@uniops/shell'
 
-type Tab = 'zones' | 'notifications' | 'email' | 'health' | 'badges'
+type Tab = 'zones' | 'notifications' | 'email' | 'templates' | 'privacy' | 'health' | 'badges'
 
 const TABS: { key: Tab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { key: 'zones',         label: 'Zones',                 icon: MapPin },
   { key: 'notifications', label: 'Notification Contacts', icon: Bell },
   { key: 'email',         label: 'Email Settings',        icon: Mail },
+  { key: 'templates',     label: 'Email Templates',       icon: MailPlus },
+  { key: 'privacy',       label: 'Privacy Notice',        icon: ShieldCheck },
   { key: 'health',        label: 'Health Questions',      icon: ClipboardList },
   { key: 'badges',        label: 'Badge',                 icon: Image },
 ]
@@ -63,7 +68,7 @@ export default function AdminPanel() {
     <div>
       <PageTitle>VMS Admin</PageTitle>
       <PageDescription>
-        Zones, notification, email, questionnaire, and badge template configuration.
+        Zones, notification, email, email template, privacy notice, questionnaire, and badge template configuration.
       </PageDescription>
 
       {/* Tabs */}
@@ -81,6 +86,8 @@ export default function AdminPanel() {
         {tab === 'zones'         && <ZonesPage />}
         {tab === 'notifications' && <NotificationContactsPage />}
         {tab === 'email'         && <EmailSettingsPage />}
+        {tab === 'templates'     && <EmailTemplatesPage />}
+        {tab === 'privacy'       && <PrivacyNoticePage />}
         {tab === 'health'        && <HealthQuestionsPage />}
         {tab === 'badges'        && <BadgeTemplatesPage />}
       </div>

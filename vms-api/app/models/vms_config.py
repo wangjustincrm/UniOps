@@ -14,7 +14,7 @@ Notable fields:
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, func
+from sqlalchemy import DateTime, ForeignKey, LargeBinary, String, func, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -53,6 +53,26 @@ class VmsConfig(Base):
     # different mailbox without touching EPMS config.
     # Shape: { host, port, user, password, use_tls, from_email }
     smtp_settings: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+
+    # ── Invitation email templates (VMS Admin → Email Templates) ────────────
+    # Overrides only, keyed by template key (app.services.email_templates):
+    # { key: { subject, body, copy_host, copy_area_supervisor } }. A key that
+    # is missing uses the code default.
+    email_templates: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb"),
+    )
+    # The logo shown on top of the HTML emails: PNG or JPEG bytes (checked by
+    # their first bytes, at most 200 KB), sent as an inline image. Deferred so
+    # ordinary config reads do not load it.
+    email_logo: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True, deferred=True)
+    email_logo_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
+
+    # ── Privacy notice (public registration form and /my-visit) ─────────────
+    # { text, version, updated_at, updated_by }; empty = the default line,
+    # version 0. The version goes up by one on every save.
+    privacy_notice: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb"),
+    )
 
     # ── Audit ───────────────────────────────────────────────────────────────
     updated_at: Mapped[datetime] = mapped_column(

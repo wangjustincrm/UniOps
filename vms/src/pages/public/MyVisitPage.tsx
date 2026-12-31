@@ -49,6 +49,10 @@ export default function MyVisitPage() {
               <Line label="Area" value={visit.site} />
             </dl>
             <p className="mt-4 text-xs text-fg-muted">This code is yours only. Please do not share this page.</p>
+            {/* Plain text from VMS Admin → Privacy Notice; React escapes it. */}
+            {visit.privacy_notice && (
+              <p className="mt-3 whitespace-pre-line text-2xs text-fg-muted">{visit.privacy_notice}</p>
+            )}
           </Card>
         )}
       </div>

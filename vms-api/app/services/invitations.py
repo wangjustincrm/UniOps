@@ -382,3 +382,25 @@ async def tell_health_failed(db: AsyncSession, *, visit, decl, actor) -> None:
         action_type="health_decl.failed_notified", entity_type="visit", entity_id=visit.id,
         ip_address=actor.ip_address, user_agent=actor.user_agent, notes="; ".join(notes),
     )
+
+
+# ── Privacy notice (slice D) ────────────────────────────────────────────────-
+
+async def privacy_notice(db: AsyncSession) -> dict:
+    """{text, version, updated_at} of the notice the public pages show: the
+    default line and version 0 when none was ever saved (VMS Admin → Privacy
+    Notice)."""
+    from sqlalchemy import text as sql_text
+
+    from app.services.email_templates import privacy_notice as notice_of
+
+    stored = (await db.execute(
+        sql_text("SELECT privacy_notice FROM vms_config LIMIT 1")
+    )).scalar_one_or_none()
+    return notice_of(stored)
+
+
+def notice_version_shown(sent: int | None, current: int) -> int:
+    """The version the form says it showed, when it is a real one (0 up to
+    the current version); otherwise the current version."""
+    return sent if isinstance(sent, int) and 0 <= sent <= current else current

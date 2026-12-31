@@ -26,6 +26,7 @@ from tests.conftest import authed_client, make_token, make_user
 PUBLIC_FIELDS = {
     "company_or_event", "start_date", "end_date", "host_name", "zone_label", "is_open",
     "is_full", "health_questions_required", "health_questions", "entries", "edit_key",
+    "privacy_notice", "privacy_notice_version",
 }
 PUBLIC_ENTRY_FIELDS = {
     "id", "first_name", "last_name", "company_name", "job_title", "phone", "email",
@@ -49,8 +50,9 @@ def sent_emails(monkeypatch):
     """Capture outbound email instead of reaching SMTP."""
     out: list[dict] = []
 
-    async def _fake(*, cfg, to, subject, body):  # noqa: ARG001
-        out.append({"to": to, "subject": subject, "body": body})
+    async def _fake(*, cfg, to, subject, body, html=None, inline_image=None):  # noqa: ARG001
+        out.append({"to": to, "subject": subject, "body": body, "html": html,
+                    "inline_image": inline_image})
         return True
 
     monkeypatch.setattr(notifications_svc, "_send_email", _fake)

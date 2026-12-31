@@ -247,6 +247,7 @@ modules:
       - Print a badge on the day
       - Invite a company or an event and let its contact enter the visitors (VMS → Invite Visitors, then Invitations)
       - Set up access zones and who approves each one (System Admin, VMS Admin → Zones)
+      - Edit the invitation emails, the email logo and the privacy notice (System Admin, VMS Admin → Email Templates, Privacy Notice)
     notes:
       - >-
         The access zone decides the route. Zones, and who manages each, are
@@ -323,11 +324,14 @@ modules:
         or marked no-show are left as they are, and the page says how many.
       - >-
         Personal QR code: when the Host confirms a visitor, VMS emails that
-        visitor (if they gave an email) a link to their own page, with a copy
-        to the Host; visitors without an email are listed, each with their
-        link, in one email to the contact. The page needs no login and shows
-        only the visitor's first name, the day, the planned times, the Host and
-        the area, with their QR code. The invitation (each confirmed row) and
+        visitor (if they gave an email) a link to their own page; visitors
+        without an email are listed, each with their link, in one email to the
+        contact. The Host gets one summary email per confirm saying who got
+        their link by email and who was sent via the contact (not a copy per
+        visitor; for example 20 visitors give 20 visitor emails and 1 email to
+        the Host). The page needs no login and shows only the visitor's first
+        name, the day, the planned times, the Host and the area, with their QR
+        code, and the privacy notice. The invitation (each confirmed row) and
         the visit show the same link, to show the QR code or send it again.
         Visits the Host books by hand have no personal QR code.
       - >-
@@ -360,6 +364,37 @@ modules:
         group" checks out every visitor of the chosen day who is on site,
         each one on their own, and says how many were checked out and how
         many of that day's visitors were not on site.
+      - >-
+        Invitation emails (System Admin, VMS Admin → Email Templates): the
+        invitation link (and resend), send back, visitors added, the visitor's
+        QR code link, the contact's list for visitors without email, the
+        Host's summary of the QR code links, a failed health declaration and
+        the PPE request per day each have a template — subject, body, "Copy to
+        the Host" and "Copy to the area supervisor". Until a template is edited
+        it uses the standard wording; "Reset to default" brings it back.
+        Placeholders are {{name}} from the list shown beside each template;
+        an unknown one is refused when saving, and a subject may only hold
+        system values (dates, area, Host name, counts), never text typed by
+        the contact or on the public form. "Preview" shows the email with
+        sample values and "Send test to me" sends it to the admin's own
+        address. These emails go as plain text and as a simple HTML email with
+        the company logo on top (uploaded on the same page: PNG or JPEG, at
+        most 200 KB, no SVG; without a logo the email has no image). The
+        older VMS emails (approval, training, reminders, overdue, cancel)
+        stay as they were.
+      - >-
+        Area supervisor copy: each zone can have an area supervisor email (VMS
+        Admin → Zones → Edit). It gets a copy only of the invitation emails
+        whose template has "Copy to the area supervisor" switched on, which is
+        off by default. The PPE request is not copied to the Host unless its
+        template is switched to; then the Host gets one copy for all the days
+        of a confirm.
+      - >-
+        Privacy notice (System Admin, VMS Admin → Privacy Notice): plain text
+        shown under the public registration form and on each visitor's QR code
+        page. Every save makes a new version, and each visitor row records the
+        version the form showed when it was entered. Until it is first saved
+        the form shows the standard line.
 
   - key: finance
     label: Finance

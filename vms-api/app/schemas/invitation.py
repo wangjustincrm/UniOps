@@ -195,6 +195,8 @@ class PublicEntryIn(BaseModel):
     visit_date: date
     # GMP-grade zones: an answer to every question, keyed by question id.
     health_answers: dict[str, YesNo] | None = Field(default=None, max_length=50)
+    # The privacy notice version the form showed (PublicForm.privacy_notice_version).
+    privacy_notice_version: int | None = Field(default=None, ge=0)
 
 
 class PublicQuestion(BaseModel):
@@ -237,6 +239,9 @@ class PublicForm(BaseModel):
     entries: list[PublicEntry]
     # POST only: the new row's edit key. Shown once; the browser keeps it.
     edit_key: str | None = None
+    # The privacy notice shown under the form (plain text) and its version.
+    privacy_notice: str = ""
+    privacy_notice_version: int = 0
 
 
 class GroupCheckOut(BaseModel):

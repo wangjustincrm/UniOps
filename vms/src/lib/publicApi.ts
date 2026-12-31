@@ -35,11 +35,16 @@ export interface PublicForm {
   entries: PublicEntry[]
   /** POST only: the new row's edit key, given once. */
   edit_key: string | null
+  /** Plain text, shown as text (never HTML), and its version (0 = the default). */
+  privacy_notice: string
+  privacy_notice_version: number
 }
 
 export type PublicEntryInput = Omit<PublicEntry, 'id' | 'is_late' | 'status'> & {
   /** GMP-grade zones: an answer to every question. Never sent back by the server. */
   health_answers: Record<string, 'yes' | 'no'> | null
+  /** The privacy notice version the form showed (stored on the row). */
+  privacy_notice_version?: number
 }
 
 export class PublicApiError extends Error {
@@ -130,6 +135,8 @@ export interface MyVisit {
   site: string
   /** What the QR code encodes: the check-in page in VMS (the Host logs in). */
   check_in_url: string
+  privacy_notice: string
+  privacy_notice_version: number
 }
 
 export async function fetchMyVisit(token: string): Promise<MyVisit> {

@@ -15,7 +15,8 @@ unknown token, it is the same 404.
 
 The public page returns only `MyVisit`: the visitor's first name, the day,
 the planned times (plant time), the Host's name and the area, and the
-check-in link its QR code shows. Never the last name, phone, email, company,
+check-in link its QR code shows, and the privacy notice (text and version).
+Never the last name, phone, email, company,
 health data, other visitors or anything else. It is rate limited like the
 public registration form, and answers 404 for an unknown token and for a
 visit that is cancelled, over or marked no-show.
@@ -71,6 +72,9 @@ class MyVisit(BaseModel):
     site: str
     # What the QR code encodes: the check-in page in VMS (login needed).
     check_in_url: str
+    # The privacy notice (plain text) and its version, as on the registration form.
+    privacy_notice: str = ""
+    privacy_notice_version: int = 0
 
 
 @public_router.get("/{token}", response_model=MyVisit)
@@ -85,6 +89,7 @@ async def my_visit(token: str, request: Request, db: SessionDep):
     host_name = (await db.execute(
         select(User.full_name).where(User.id == visit.host_id)
     )).scalar_one_or_none()
+    notice = await svc.privacy_notice(db)
     return MyVisit(
         first_name=first_name or "",
         visit_date=visit.visit_date.isoformat(),
@@ -93,6 +98,8 @@ async def my_visit(token: str, request: Request, db: SessionDep):
         host_name=host_name or "",
         site=await area_rules.zone_label(db, visit.access_area),
         check_in_url=svc.check_in_url(visit.checkin_token),
+        privacy_notice=notice["text"],
+        privacy_notice_version=notice["version"],
     )
 
 

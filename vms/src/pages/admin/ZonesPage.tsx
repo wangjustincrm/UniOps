@@ -17,6 +17,9 @@ import {
   type UserBrief, type Zone,
 } from '@/services/api'
 
+// A light check before saving; the server validates the address properly.
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
 export default function ZonesPage() {
   const { data: zones, isLoading, error } = useZones()
   const update = useUpdateZone()
@@ -60,6 +63,7 @@ export default function ZonesPage() {
               <Th>Zone</Th>
               <Th>GMP-grade</Th>
               <Th>Zone managers (approval)</Th>
+              <Th>Area supervisor</Th>
               <Th>Visits</Th>
               <Th>Status</Th>
               {/* Fixed width + start-aligned buttons: Edit and Retire / Reactivate sit at
@@ -70,7 +74,7 @@ export default function ZonesPage() {
           </THead>
           <TBody>
             {isLoading && (
-              <Tr><Td colSpan={6} className="text-xs text-fg-muted">Loading…</Td></Tr>
+              <Tr><Td colSpan={7} className="text-xs text-fg-muted">Loading…</Td></Tr>
             )}
             {zones?.map((z) => (
               <Tr key={z.id} className={`border-t border-line-subtle ${z.is_active ? '' : 'text-fg-muted'}`}>
@@ -96,6 +100,7 @@ export default function ZonesPage() {
                       </div>
                     )}
                 </Td>
+                <Td className="text-xs text-fg-secondary">{z.supervisor_email ?? '—'}</Td>
                 <Td className="text-fg-secondary">{z.visit_count}</Td>
                 <Td>{z.is_active ? 'Active' : 'Retired'}</Td>
                 <Td pin="end" className="w-44">
@@ -149,6 +154,8 @@ function ZoneModal({ zone, onClose }: { zone: Zone | null; onClose: () => void }
   const [managers, setManagers] = useState<{ id: string; name: string; email: string }[]>(
     zone?.managers.filter((m) => m.is_active).map(({ id, name, email }) => ({ id, name, email })) ?? [],
   )
+  const [supervisor, setSupervisor] = useState(zone?.supervisor_email ?? '')
+  const supervisorOk = !supervisor.trim() || EMAIL_RE.test(supervisor.trim())
   const [query, setQuery] = useState('')
   const dir = useUserDirectory(query)
 
@@ -165,6 +172,7 @@ function ZoneModal({ zone, onClose }: { zone: Zone | null; onClose: () => void }
       gmp_grade: gmp,
       sort_order: Number.parseInt(sortOrder, 10) || 0,
       manager_ids: managers.map((m) => m.id),
+      supervisor_email: supervisor.trim() || null,
     }
     if (zone) update.mutate({ id: zone.id, ...body }, { onSuccess: onClose })
     else create.mutate(body, { onSuccess: onClose })
@@ -182,7 +190,7 @@ function ZoneModal({ zone, onClose }: { zone: Zone | null; onClose: () => void }
       className="max-w-lg"
       footer={<>
         <Button variant="secondary" size="md" type="button" onClick={onClose} disabled={save.isPending}>Cancel</Button>
-        <Button size="md" type="button" onClick={onSave} disabled={save.isPending || !name.trim()} loading={save.isPending}>
+        <Button size="md" type="button" onClick={onSave} disabled={save.isPending || !name.trim() || !supervisorOk} loading={save.isPending}>
           {zone ? 'Save changes' : 'Add zone'}
         </Button>
       </>}
@@ -207,6 +215,17 @@ function ZoneModal({ zone, onClose }: { zone: Zone | null; onClose: () => void }
           <Checkbox checked={gmp} onChange={(e) => setGmp(e.target.checked)} />
           GMP-grade (health declaration, training / PPE at check-in, GMP reports)
         </label>
+
+        <label className="mt-4 block text-xs font-medium text-fg-secondary">Area supervisor email
+          <Input type="email" value={supervisor} onChange={(e) => setSupervisor(e.target.value)}
+            maxLength={200} placeholder="e.g. supervisor@royalmilk.com" className="mt-1 w-full"
+            aria-invalid={!supervisorOk} />
+        </label>
+        <p className={`text-2xs ${supervisorOk ? 'text-fg-muted' : 'text-danger-fg'}`}>
+          {supervisorOk
+            ? 'Optional. Gets a copy of the invitation emails whose template has “Copy to the area supervisor” on (VMS Admin → Email Templates).'
+            : 'Please enter a valid email address, or leave it empty.'}
+        </p>
 
         <p className="mt-4 text-xs font-medium text-fg-secondary">Zone managers</p>
         <p className="text-2xs text-fg-muted">Leave empty if visits to this zone need no approval.</p>

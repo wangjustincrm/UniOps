@@ -909,6 +909,8 @@ export interface Zone {
   sort_order: number
   managers: { id: string; name: string; email: string; is_active: boolean }[]
   visit_count: number
+  /** Copied on the invitation emails whose template opts in. */
+  supervisor_email: string | null
 }
 
 export interface ZoneInput {
@@ -917,6 +919,8 @@ export interface ZoneInput {
   is_active?: boolean
   sort_order?: number
   manager_ids?: string[]
+  /** null or "" clears it. */
+  supervisor_email?: string | null
 }
 
 export function useZones() {
@@ -945,6 +949,122 @@ export const useUpdateZone = () =>
     api.patch<Zone>(`/api/v1/admin/zones/${id}`, body))
 export const useDeleteZone = () =>
   useZoneMutation((id: string) => api.delete<void>(`/api/v1/admin/zones/${id}`))
+
+
+// ── Invitation email templates, logo, privacy notice (slice D) ──────────────
+
+export interface EmailTemplatePlaceholder {
+  name: string
+  description: string
+  /** Allowed in the subject: system values only, never text typed outside. */
+  in_subject: boolean
+}
+
+export interface EmailTemplate {
+  key: string
+  label: string
+  recipients: string
+  notes: string
+  subject: string
+  body: string
+  /** null: not applicable to this email. */
+  copy_host: boolean | null
+  copy_area_supervisor: boolean | null
+  is_default: boolean
+  placeholders: EmailTemplatePlaceholder[]
+  default_subject: string
+  default_body: string
+}
+
+export interface EmailTemplateDraft { subject: string; body: string }
+export interface EmailTemplateSave extends EmailTemplateDraft {
+  copy_host: boolean | null
+  copy_area_supervisor: boolean | null
+}
+export interface EmailTemplatePreview { subject: string; text: string; html: string }
+export interface EmailTemplateTestResult { delivered: boolean; to_email: string | null; detail: string }
+export interface EmailLogo { content_type: string; size: number; data_base64: string }
+export interface PrivacyNotice { text: string; version: number; updated_at: string | null; is_default: boolean }
+
+export function useEmailTemplates() {
+  return useQuery<EmailTemplate[]>({
+    queryKey: ['vms-admin-email-templates'],
+    queryFn: () => api.get<EmailTemplate[]>('/api/v1/admin/email-templates'),
+    staleTime: 30_000,
+  })
+}
+
+export function useSaveEmailTemplate() {
+  const qc = useQueryClient()
+  return useMutation<EmailTemplate, Error, EmailTemplateSave & { key: string }>({
+    mutationFn: ({ key, ...body }) =>
+      api.put<EmailTemplate>(`/api/v1/admin/email-templates/${encodeURIComponent(key)}`, body),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['vms-admin-email-templates'] }) },
+  })
+}
+
+export function useResetEmailTemplate() {
+  const qc = useQueryClient()
+  return useMutation<EmailTemplate, Error, string>({
+    mutationFn: (key) =>
+      api.post<EmailTemplate>(`/api/v1/admin/email-templates/${encodeURIComponent(key)}/reset`, {}),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['vms-admin-email-templates'] }) },
+  })
+}
+
+export function usePreviewEmailTemplate() {
+  return useMutation<EmailTemplatePreview, Error, EmailTemplateDraft & { key: string }>({
+    mutationFn: ({ key, ...body }) =>
+      api.post<EmailTemplatePreview>(`/api/v1/admin/email-templates/${encodeURIComponent(key)}/preview`, body),
+  })
+}
+
+export function useSendEmailTemplateTest() {
+  return useMutation<EmailTemplateTestResult, Error, EmailTemplateDraft & { key: string }>({
+    mutationFn: ({ key, ...body }) =>
+      api.post<EmailTemplateTestResult>(`/api/v1/admin/email-templates/${encodeURIComponent(key)}/send-test`, body),
+  })
+}
+
+export function useEmailLogo() {
+  return useQuery<EmailLogo | null>({
+    queryKey: ['vms-admin-email-logo'],
+    queryFn: () => api.get<EmailLogo | null>('/api/v1/admin/email-logo'),
+    staleTime: 30_000,
+  })
+}
+
+export function useSetEmailLogo() {
+  const qc = useQueryClient()
+  return useMutation<EmailLogo, Error, string>({
+    mutationFn: (contentBase64) => api.put<EmailLogo>('/api/v1/admin/email-logo', { content_base64: contentBase64 }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['vms-admin-email-logo'] }) },
+  })
+}
+
+export function useDeleteEmailLogo() {
+  const qc = useQueryClient()
+  return useMutation<void, Error, void>({
+    mutationFn: () => api.delete<void>('/api/v1/admin/email-logo'),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['vms-admin-email-logo'] }) },
+  })
+}
+
+export function usePrivacyNotice() {
+  return useQuery<PrivacyNotice>({
+    queryKey: ['vms-admin-privacy-notice'],
+    queryFn: () => api.get<PrivacyNotice>('/api/v1/admin/privacy-notice'),
+    staleTime: 30_000,
+  })
+}
+
+export function useSetPrivacyNotice() {
+  const qc = useQueryClient()
+  return useMutation<PrivacyNotice, Error, string>({
+    mutationFn: (text) => api.put<PrivacyNotice>('/api/v1/admin/privacy-notice', { text }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['vms-admin-privacy-notice'] }) },
+  })
+}
 
 export interface NotificationContacts {
   training_email: string | null

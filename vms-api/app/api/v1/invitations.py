@@ -468,7 +468,10 @@ async def _ppe_for_days(db, meta, inv: Invitation, days) -> None:
     `ppe_notified_at`, later confirms that day (a late row) send nothing and
     their visits take the same timestamp. The task hangs on the day's first
     visit still expected, so a retry after a failed email finds the same open
-    task instead of opening a second one."""
+    task instead of opening a second one. The Host (and area supervisor)
+    copies, when the template asks for them, are ONE email for all the days
+    sent here."""
+    sent_days: list[tuple[Visit, int]] = []
     for day in sorted(days):
         day_visits = list((await db.execute(
             select(Visit).where(Visit.invitation_id == inv.id, Visit.visit_date == day)
@@ -487,6 +490,7 @@ async def _ppe_for_days(db, meta, inv: Invitation, days) -> None:
                 db, visit=anchor, visitor=visitor, host=host, group_count=len(expected),
             ):
                 continue
+            sent_days.append((anchor, len(expected)))
             sent_at = datetime.now(timezone.utc)
             await audit_crud.log_event(
                 db, user_id=meta.user_id, user_name=meta.user_name, action_type="invitation.ppe_request",
@@ -499,6 +503,10 @@ async def _ppe_for_days(db, meta, inv: Invitation, days) -> None:
             if v.ppe_notified_at is None:
                 v.ppe_notified_at = sent_at
         await db.flush()
+    if sent_days:
+        host = (await db.execute(select(User).where(User.id == inv.host_id))).scalar_one_or_none()
+        await notifications_svc.notify_ppe_request_copies(db, invitation=inv, host=host,
+                                                          days=sent_days)
 
 
 async def _audit_entry(db, meta, action: str, entry: InvitationEntry, *, before=None,
@@ -576,16 +584,16 @@ async def confirm_entry(invitation_id: uuid.UUID, entry_id: uuid.UUID, request: 
 
 
 async def _send_check_in_links(db, inv: Invitation, made) -> str:
-    """Email each newly confirmed visitor their personal QR code link
-    (copy to the Host); visitors without an email go to the contact in one
-    list. Returns what was sent, for the caller's audit row."""
+    """Email each newly confirmed visitor their personal QR code link;
+    visitors without an email go to the contact in one list; the Host gets
+    one summary. Returns what was sent, for the caller's audit row."""
     rows = [{
         "first_name": e.first_name, "last_name": e.last_name, "email": e.email,
         "visit_date": v.visit_date, "url": svc.my_visit_url(v.checkin_token),
     } for e, v in made]
     host = (await db.execute(select(User).where(User.id == inv.host_id))).scalar_one_or_none()
     sent, contact_sent = await notifications_svc.notify_visitor_check_in_links(
-        db, invitation=inv, host=host, rows=rows,
+        db, invitation=inv, host=host, rows=rows, host_url=svc.host_url(inv),
     )
     with_email = sum(1 for r in rows if r["email"])
     notes = f"personal QR code links: {sent} of {with_email} visitor email(s) sent"

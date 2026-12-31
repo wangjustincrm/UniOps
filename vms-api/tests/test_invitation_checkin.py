@@ -30,7 +30,7 @@ from tests.test_invitations import (  # noqa: F401  (fixtures used by name)
 )
 
 MY_VISIT_FIELDS = {"first_name", "visit_date", "planned_arrival", "planned_departure",
-                   "host_name", "site", "check_in_url"}
+                   "host_name", "site", "check_in_url", "privacy_notice", "privacy_notice_version"}
 SICK = {**GMP_ANSWERS, "fever_cough": "yes"}
 BASE = settings.VMS_PUBLIC_URL.rstrip("/")
 
@@ -103,22 +103,28 @@ async def test_confirm_issues_a_personal_token_and_emails_the_link(requester, te
         assert _token_of(e) in tokens
         assert e["visit_status"] == "confirmed"
 
-    # The visitor with an email gets their own link, copy to the Host.
+    # The visitor with an email gets their own link.
     mine = [m for m in sent_emails if m["subject"] == notifications_svc.MY_VISIT_SUBJECT]
     assert [m["to"] for m in mine] == ["mail@acme.example"]
     assert rows["Mail"]["my_visit_url"] in mine[0]["body"]
     assert rows["Nomail"]["my_visit_url"] not in mine[0]["body"]
-    copies = [m for m in sent_emails if m["subject"] == notifications_svc.MY_VISIT_HOST_COPY_SUBJECT]
-    assert [m["to"] for m in copies] == [user.email]
-    # The two without email: ONE email to the contact listing both, copy to the Host.
+    # The two without email: ONE email to the contact listing both.
     contact = [m for m in sent_emails if m["subject"] == notifications_svc.MY_VISIT_CONTACT_SUBJECT]
     assert [m["to"] for m in contact] == ["carla@acme.example"]
     for name in ("Nomail", "Nomail2"):
         assert rows[name]["my_visit_url"] in contact[0]["body"]
         assert f"{name} {rows[name]['last_name']}" in contact[0]["body"]
     assert rows["Mail"]["my_visit_url"] not in contact[0]["body"]
-    assert [m["to"] for m in sent_emails
-            if m["subject"] == notifications_svc.MY_VISIT_CONTACT_HOST_COPY_SUBJECT] == [user.email]
+    # The Host: ONE summary of who got a link and who was sent via the contact.
+    host_mails = [m for m in sent_emails if m["to"] == user.email and m["subject"] not in (
+        notifications_svc.INVITATION_HOST_COPY_SUBJECT, notifications_svc.ROWS_ADDED_SUBJECT)]
+    assert len(host_mails) == 1
+    summary = host_mails[0]
+    assert summary["subject"] == "VMS — Check-in QR codes sent to 3 visitor(s)"
+    assert "mail@acme.example" in summary["body"] and "carla@acme.example" in summary["body"]
+    for name in ("Mail", "Nomail", "Nomail2"):
+        assert f"- {name} " in summary["body"]
+        assert rows[name]["my_visit_url"] not in summary["body"]
     # Fixed subjects: nothing typed reaches them.
     for m in mine + contact:
         assert "Mail" not in m["subject"] and "Acme" not in m["subject"]

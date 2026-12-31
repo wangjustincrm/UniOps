@@ -62,6 +62,14 @@ _ROW_NOT_FOUND = "Row not found"
 _CLOSED = "This registration is closed. Please contact your host."
 _CONFIRMED = "Your host has already confirmed this visitor, so it can no longer be changed here. Please contact your host."
 _MAX_BODY = 16 * 1024
+# Fields of the posted row that are not copied onto the row as they are.
+_NOT_COLUMNS = ("health_answers", "privacy_notice_version")
+
+
+async def _notice_version(db, data: dict) -> int:
+    """The privacy notice version the form showed (stored on the row)."""
+    current = (await svc.privacy_notice(db))["version"]
+    return svc.notice_version_shown(data.get("privacy_notice_version"), current)
 
 
 async def _invitation(db, token: str) -> Invitation:
@@ -128,6 +136,7 @@ async def _form(db, inv: Invitation, hashes: set[str], *, edit_key: str | None =
         select(User.full_name).where(User.id == inv.host_id)
     )).scalar_one_or_none()
     own = await svc.own_entries(db, inv.id, hashes)
+    notice = await svc.privacy_notice(db)
     return PublicForm(
         company_or_event=inv.company_or_event,
         start_date=inv.start_date,
@@ -143,6 +152,8 @@ async def _form(db, inv: Invitation, hashes: set[str], *, edit_key: str | None =
         ] if applies else [],
         entries=[_public_entry(e) for e in own],
         edit_key=edit_key,
+        privacy_notice=notice["text"],
+        privacy_notice_version=notice["version"],
     )
 
 
@@ -201,10 +212,11 @@ async def add_entry(token: str, request: Request, db: SessionDep):
     key, key_hash = svc.new_edit_key()
     entry = InvitationEntry(
         invitation_id=inv.id,
-        **{k: v for k, v in data.items() if k != "health_answers"},
+        **{k: v for k, v in data.items() if k not in _NOT_COLUMNS},
         health_answers=answers,
         edit_key_hash=key_hash,
         is_late=inv.list_confirmed_at is not None,
+        privacy_notice_version=await _notice_version(db, data),
         status=EntryStatus.submitted.value,
     )
     db.add(entry)
@@ -244,9 +256,10 @@ async def update_entry(token: str, entry_id: str, request: Request, db: SessionD
 
     before = svc.snapshot(entry)
     for key, value in data.items():
-        if key != "health_answers":
+        if key not in _NOT_COLUMNS:
             setattr(entry, key, value)
     entry.health_answers = answers
+    entry.privacy_notice_version = await _notice_version(db, data)
     await db.flush()
     await _audit(db, request, ip, "invitation.entry.update", entry, before=before)
     return await _form(db, inv, hashes)

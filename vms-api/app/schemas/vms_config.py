@@ -2,7 +2,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 class NotificationContacts(BaseModel):
@@ -83,3 +83,88 @@ class SmtpTestRequest(BaseModel):
 class SmtpTestResponse(BaseModel):
     delivered: bool
     detail: str
+
+
+# ── Invitation email templates (VMS Admin → Email Templates) ────────────────-
+
+def _one_line(v: str) -> str:
+    if "\r" in v or "\n" in v:
+        raise ValueError("The subject must be one line")
+    return v
+
+
+class EmailTemplatePlaceholder(BaseModel):
+    name: str
+    description: str
+    # Allowed in the subject (system values only, never text typed outside).
+    in_subject: bool
+
+
+class EmailTemplateOut(BaseModel):
+    key: str
+    label: str
+    recipients: str
+    notes: str
+    subject: str
+    body: str
+    # None: not applicable (the Host is the recipient, or gets a summary).
+    copy_host: bool | None
+    copy_area_supervisor: bool | None
+    is_default: bool
+    placeholders: list[EmailTemplatePlaceholder]
+    default_subject: str
+    default_body: str
+
+
+class EmailTemplateDraft(BaseModel):
+    """A subject and body to preview or test (not saved)."""
+    model_config = ConfigDict(extra="forbid")
+    subject: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1, max_length=10000)
+
+    _subject = field_validator("subject")(_one_line)
+
+
+class EmailTemplateUpdate(EmailTemplateDraft):
+    """Ignored where the template has no such copy (None in EmailTemplateOut)."""
+    copy_host: bool | None = None
+    copy_area_supervisor: bool | None = None
+
+
+class EmailTemplatePreview(BaseModel):
+    subject: str
+    text: str
+    html: str
+
+
+class EmailTemplateTestResult(BaseModel):
+    delivered: bool
+    to_email: str | None
+    detail: str
+
+
+class EmailLogoIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    # The file's bytes, base64. 200 KB of bytes is about 273 000 characters.
+    content_base64: str = Field(min_length=1, max_length=300_000)
+
+
+class EmailLogoOut(BaseModel):
+    content_type: str
+    size: int
+    data_base64: str
+
+
+# ── Privacy notice (public registration form, /my-visit) ────────────────────-
+
+class PrivacyNoticeOut(BaseModel):
+    text: str
+    # 0: the default notice (none saved yet). Goes up by one on every save.
+    version: int
+    updated_at: datetime | None
+    is_default: bool
+
+
+class PrivacyNoticeUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1, max_length=4000)

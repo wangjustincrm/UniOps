@@ -22,6 +22,7 @@ import asyncio
 import logging
 import smtplib
 import uuid
+from dataclasses import dataclass
 from datetime import datetime
 from email.message import EmailMessage
 from typing import Any
@@ -31,7 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.user_mirror import User
 from app.core.plant_time import fmt_date, fmt_datetime
-from app.services import area_rules
+from app.services import area_rules, email_templates
 from app.models.visit import Visit
 from app.models.visitor import Visitor
 from app.models.vms_config import VmsConfig
@@ -95,12 +96,25 @@ async def _load_smtp_config(db: AsyncSession) -> dict[str, Any]:
 
 # ── SMTP send (blocking call, hidden behind to_thread) ──────────────────────-
 
-def _send_smtp_blocking(*, cfg: dict[str, Any], to: str, subject: str, body: str) -> None:
+def _send_smtp_blocking(*, cfg: dict[str, Any], to: str, subject: str, body: str,
+                        html: str | None = None,
+                        inline_image: tuple[bytes, str, str] | None = None) -> None:
+    """`html`: also send an HTML part (multipart/alternative). `inline_image`:
+    (bytes, subtype, content id) shown by the HTML as cid:<content id>
+    (multipart/related). Without `html` the message is plain text, as before."""
     msg = EmailMessage()
     msg["From"] = cfg.get("from_email") or cfg.get("user") or "vms@example.com"
     msg["To"] = to
     msg["Subject"] = subject
     msg.set_content(body)
+    if html is not None:
+        msg.add_alternative(html, subtype="html")
+        if inline_image is not None:
+            data, subtype, cid = inline_image
+            msg.get_payload()[1].add_related(
+                data, maintype="image", subtype=subtype, cid=f"<{cid}>",
+                disposition="inline", filename=f"logo.{'jpg' if subtype == 'jpeg' else subtype}",
+            )
 
     host = cfg["host"]
     port = int(cfg.get("port") or 25)
@@ -119,8 +133,11 @@ def _send_smtp_blocking(*, cfg: dict[str, Any], to: str, subject: str, body: str
             s.send_message(msg)
 
 
-async def _send_email(*, cfg: dict[str, Any], to: str, subject: str, body: str) -> bool:
+async def _send_email(*, cfg: dict[str, Any], to: str, subject: str, body: str,
+                      html: str | None = None,
+                      inline_image: tuple[bytes, str, str] | None = None) -> bool:
     """Returns True if SMTP delivery was attempted, False if skipped (no config).
+    `html` / `inline_image`: see `_send_smtp_blocking` (templated emails only).
 
     Exceptions during delivery are caught and logged — they don't fail the
     triggering visit. This is intentional: the visit succeeds; an unreachable
@@ -133,7 +150,8 @@ async def _send_email(*, cfg: dict[str, Any], to: str, subject: str, body: str) 
         )
         return False
     try:
-        await asyncio.to_thread(_send_smtp_blocking, cfg=cfg, to=to, subject=subject, body=body)
+        extra = {} if html is None else {"html": html, "inline_image": inline_image}
+        await asyncio.to_thread(_send_smtp_blocking, cfg=cfg, to=to, subject=subject, body=body, **extra)
         log.info("Sent notification to %s (subject=%r)", to, subject)
         return True
     except Exception:
@@ -216,7 +234,6 @@ async def _format_ppe_request_email(
     visit: Visit,
     visitor: Visitor,
     host: User | None,
-    group_count: int | None = None,
 ) -> tuple[str, str]:
     """Janitor PPE prep email — one block per visitor on the appointment.
 
@@ -224,11 +241,9 @@ async def _format_ppe_request_email(
     need approval). The body lists the exact gear the Host requested for
     each person so the Janitor can pre-stage everything in one trip.
 
-    `group_count`: one email for an invitation's visitors on one day (the
-    invitation has no per-visitor sizes, only the Host's note).
+    An invitation's per-day request is the `ppe_request` email template
+    (`_render_invitation_ppe`).
     """
-    if group_count is not None:
-        return await _format_invitation_ppe_email(db, visit, host, group_count)
     req = visit.ppe_requested or {}
     items = req.get("items") or []
 
@@ -289,24 +304,20 @@ async def _format_ppe_request_email(
     return subject, body
 
 
-async def _format_invitation_ppe_email(
-    db: AsyncSession, visit: Visit, host: User | None, group_count: int,
-) -> tuple[str, str]:
-    """Fixed subject (nothing typed goes into it); plain-text body."""
-    people = f"{group_count} visitor{'' if group_count == 1 else 's'}"
+async def _render_invitation_ppe(db: AsyncSession, ctx: "_TemplateContext", visit: Visit,
+                                 host: User | None, group_count: int) -> "_Rendered":
+    """The `ppe_request` template for one day of an invitation (the
+    invitation has no per-visitor sizes, only the Host's note)."""
     notes = ((visit.ppe_requested or {}).get("notes") or "").strip()
-    subject = f"VMS — PPE prep needed for {people} ({fmt_date(visit.visit_date)})"
-    body = (
-        f"Visitors invited by the Host were confirmed and the Host requested PPE.\n\n"
-        f"Visit date:     {fmt_date(visit.visit_date)}\n"
-        f"Visitors:       {group_count}\n"
-        f"Planned arrival:{_fmt_dt(visit.planned_arrival)}\n"
-        f"Access area:    {await _area_text(db, visit)}\n"
-        f"Host:           {host.full_name if host else '—'}\n"
-        + (f"\nHost notes: {notes}\n" if notes else "")
-        + "\nPlease pre-stage the gear before the visitors' planned arrival.\n"
-    )
-    return subject, body
+    return _render(ctx.template("ppe_request"), {
+        "visit_date": fmt_date(visit.visit_date),
+        "visitors": f"{group_count} visitor{'' if group_count == 1 else 's'}",
+        "visitor_count": str(group_count),
+        "planned_arrival": _fmt_dt(visit.planned_arrival),
+        "zone": await _area_text(db, visit),
+        "host_name": host.full_name if host else "—",
+        "ppe_notes": notes,
+    })
 
 
 async def notify_janitor_ppe_request(
@@ -348,7 +359,11 @@ async def notify_janitor_ppe_request(
     )
 
     smtp_cfg = await _load_smtp_config(db)
-    subj, body = await _format_ppe_request_email(db, visit, visitor, host, group_count)
+    if group_count is not None:
+        ctx = await _template_context(db)
+        rendered = await _render_invitation_ppe(db, ctx, visit, host, group_count)
+        return await _send_templated(cfg=smtp_cfg, ctx=ctx, to=ppe_email, r=rendered)
+    subj, body = await _format_ppe_request_email(db, visit, visitor, host)
     return await _send_email(cfg=smtp_cfg, to=ppe_email, subject=subj, body=body)
 
 
@@ -594,93 +609,146 @@ async def maybe_dispatch_visit_notifications(
 
 
 # ── Invitations (VMS phase 1) ───────────────────────────────────────────────-
-# Every invitation email lives here. Subjects are fixed text: nothing typed by
-# a Host or on the public form goes into a subject. Bodies are plain text, so
-# what people typed can never become a link or formatting.
+# Every invitation email lives here, built from the admin-editable templates
+# in app.services.email_templates (code defaults = the earlier wording).
+# Subjects hold only admin text and system values: nothing typed by a Host,
+# on the public form or by the contact. Each email goes as plain text plus
+# an HTML part (everything escaped), with the logo inline when one is set.
 
-INVITATION_SUBJECT = "VMS — Visitor registration invitation"
+INVITATION_SUBJECT = email_templates.TEMPLATES["invitation_link"].subject
 INVITATION_HOST_COPY_SUBJECT = "VMS — Copy of your visitor registration invitation"
+SEND_BACK_SUBJECT = email_templates.TEMPLATES["send_back"].subject
+SEND_BACK_HOST_COPY_SUBJECT = "VMS — Copy of your request to check the visitor list"
+ROWS_ADDED_SUBJECT = email_templates.TEMPLATES["rows_added"].subject
+MY_VISIT_SUBJECT = email_templates.TEMPLATES["my_visit"].subject
+MY_VISIT_CONTACT_SUBJECT = email_templates.TEMPLATES["contact_links"].subject
+HEALTH_FAILED_SUBJECT = email_templates.TEMPLATES["health_failed"].subject
+PPE_HOST_COPY_SUBJECT = "VMS — Copy of the PPE request sent to the PPE contact"
+SUPERVISOR_COPY_PREFIX = "Copy: "
+
+
+@dataclass(frozen=True)
+class _Rendered:
+    subject: str
+    text: str
+    fragment: str   # the body as escaped HTML paragraphs
+
+
+class _TemplateContext:
+    """The admin's template overrides and the logo, read once per email batch."""
+
+    def __init__(self, overrides: dict | None, logo: tuple[bytes, str] | None):
+        self.overrides = overrides if isinstance(overrides, dict) else {}
+        self.logo = logo
+
+    def template(self, key: str) -> email_templates.Effective:
+        return email_templates.effective(email_templates.TEMPLATES[key], self.overrides)
+
+
+async def _template_context(db: AsyncSession) -> _TemplateContext:
+    row = (await db.execute(
+        text("SELECT email_templates, email_logo, email_logo_type FROM vms_config LIMIT 1")
+    )).first()
+    if row is None:
+        return _TemplateContext({}, None)
+    logo = None
+    if row[1] and row[2] in ("png", "jpeg"):
+        logo = (bytes(row[1]), row[2])
+    return _TemplateContext(row[0], logo)
+
+
+def _render(eff: email_templates.Effective, values: dict) -> _Rendered:
+    return _Rendered(
+        subject=email_templates.render_subject(eff.spec, eff.subject, values),
+        text=email_templates.render_text(eff.body, values),
+        fragment=email_templates.render_html_fragment(eff.body, values),
+    )
+
+
+async def _send_templated(*, cfg: dict[str, Any], ctx: _TemplateContext, to: str, r: _Rendered,
+                          subject: str | None = None, prefix: str | None = None) -> bool:
+    """Send one templated email: plain text + HTML (+ the inline logo).
+    `prefix`: a first paragraph for copies ("This is a copy of …")."""
+    subject = subject or r.subject
+    body = f"{prefix}\n\n{r.text}" if prefix else r.text
+    fragment = (email_templates.text_fragment(prefix) if prefix else "") + r.fragment
+    html = email_templates.html_document(
+        subject, fragment,
+        logo_src=f"cid:{email_templates.LOGO_CID}" if ctx.logo else None,
+    )
+    inline = (ctx.logo[0], ctx.logo[1], email_templates.LOGO_CID) if ctx.logo else None
+    return await _send_email(cfg=cfg, to=to, subject=subject, body=body, html=html, inline_image=inline)
+
+
+async def _area_supervisor(db: AsyncSession, zone_code: str) -> str | None:
+    from app.models.zone import Zone
+    return (await db.execute(
+        select(Zone.supervisor_email).where(Zone.code == zone_code)
+    )).scalar_one_or_none() or None
+
+
+async def _copies(db: AsyncSession, *, cfg: dict[str, Any], ctx: _TemplateContext,
+                  eff: email_templates.Effective, r: _Rendered, zone_code: str,
+                  host: User | None, host_subject: str | None, prefix: str,
+                  already: list[str], supervisor_subject: str | None = None) -> None:
+    """The Host's copy (when the template copies the Host) and the area
+    supervisor's (when the template opts in and the zone has one). Nobody
+    gets the same email twice."""
+    seen = {a.lower() for a in already if a}
+    if eff.copy_host and host and host.email and host.email.lower() not in seen:
+        await _send_templated(cfg=cfg, ctx=ctx, to=host.email, r=r,
+                              subject=host_subject or SUPERVISOR_COPY_PREFIX + r.subject,
+                              prefix=prefix)
+        seen.add(host.email.lower())
+    if eff.copy_area_supervisor:
+        sup = await _area_supervisor(db, zone_code)
+        if sup and sup.lower() not in seen:
+            await _send_templated(cfg=cfg, ctx=ctx, to=sup, r=r,
+                                  subject=supervisor_subject or SUPERVISOR_COPY_PREFIX + r.subject,
+                                  prefix=prefix)
 
 
 def _fmt_time(value) -> str:
     return value.strftime("%H:%M") if value is not None else "—"
 
 
-def _format_invitation_email(inv, *, host_name: str, zone: str, url: str, resent: bool) -> str:
-    days = (fmt_date(inv.start_date) if inv.start_date == inv.end_date
+def _days(inv) -> str:
+    return (fmt_date(inv.start_date) if inv.start_date == inv.end_date
             else f"{fmt_date(inv.start_date)} to {fmt_date(inv.end_date)}")
-    lines = [
-        f"Hello {inv.contact_name},",
-        "",
-        f"{host_name} has invited your visitors to our site. Please enter each "
-        f"person who will come, one row per visitor, using this link:",
-        "",
-        url,
-        "",
-        f"Company / event: {inv.company_or_event}",
-        f"Date(s):         {days}",
-        f"Planned times:   {_fmt_time(inv.arrival_time)} to {_fmt_time(inv.departure_time)} (plant time)",
-        f"Area:            {zone}",
-        f"Visitors:        about {inv.expected_visitors}",
-        f"Host:            {host_name}",
-    ]
-    if inv.ppe_needed:
-        lines.append("PPE:             protective equipment is needed and will be provided")
-    if inv.message:
-        lines += ["", "Message from the Host:", inv.message]
-    lines += [
-        "",
-        f"The link works until the end of {fmt_date(inv.end_date)}. No login is needed.",
-    ]
-    if resent:
-        lines.append("This is a reminder: the link is the same as in the earlier email.")
-    lines += ["", "If you were not expecting this email, you can ignore it.", ""]
-    return "\n".join(lines)
 
 
 async def notify_invitation_link(db: AsyncSession, *, invitation, host: User | None,
                                  url: str, resent: bool = False) -> bool:
     """Send the registration link to the invitation's contact, with a copy to
     the Host. Returns True when the contact's email was handed to SMTP."""
-    zone = await area_rules.zone_label(db, invitation.access_area)
+    inv = invitation
+    ctx = await _template_context(db)
+    eff = ctx.template("invitation_link")
     host_name = host.full_name if host else "Your host"
-    body = _format_invitation_email(
-        invitation, host_name=host_name, zone=zone, url=url, resent=resent,
-    )
+    r = _render(eff, {
+        "contact_name": inv.contact_name,
+        "host_name": host_name,
+        "company_or_event": inv.company_or_event,
+        "zone": await area_rules.zone_label(db, inv.access_area),
+        "arrival_time": _fmt_time(inv.arrival_time),
+        "departure_time": _fmt_time(inv.departure_time),
+        "link": email_templates.Link(url),
+        "dates": _days(inv),
+        "end_date": fmt_date(inv.end_date),
+        "expected_visitors": str(inv.expected_visitors),
+        "ppe": "protective equipment is needed and will be provided" if inv.ppe_needed else "",
+        "host_message": f"Message from the Host:\n{inv.message}" if inv.message else "",
+        "reminder": ("This is a reminder: the link is the same as in the earlier email."
+                     if resent else ""),
+    })
     smtp_cfg = await _load_smtp_config(db)
-    sent = await _send_email(cfg=smtp_cfg, to=invitation.contact_email,
-                             subject=INVITATION_SUBJECT, body=body)
-    if host and host.email:
-        copy = (f"This is a copy of the invitation sent to {invitation.contact_name} "
-                f"<{invitation.contact_email}>.\n\n{body}")
-        await _send_email(cfg=smtp_cfg, to=host.email,
-                          subject=INVITATION_HOST_COPY_SUBJECT, body=copy)
+    sent = await _send_templated(cfg=smtp_cfg, ctx=ctx, to=inv.contact_email, r=r)
+    await _copies(db, cfg=smtp_cfg, ctx=ctx, eff=eff, r=r, zone_code=inv.access_area, host=host,
+                  host_subject=INVITATION_HOST_COPY_SUBJECT,
+                  prefix=(f"This is a copy of the invitation sent to {inv.contact_name} "
+                          f"<{inv.contact_email}>."),
+                  already=[inv.contact_email])
     return sent
-
-
-SEND_BACK_SUBJECT = "VMS — Please check your visitor list"
-SEND_BACK_HOST_COPY_SUBJECT = "VMS — Copy of your request to check the visitor list"
-ROWS_ADDED_SUBJECT = "VMS — Visitors added to your invitation"
-
-
-def _format_send_back_email(inv, *, host_name: str, note: str, url: str) -> str:
-    return "\n".join([
-        f"Hello {inv.contact_name},",
-        "",
-        f"{host_name} has looked at the visitor list for {inv.company_or_event} "
-        f"and asks you to check it. Their note:",
-        "",
-        note,
-        "",
-        "Please open the same link as before to change or remove your rows, or "
-        "to add the ones that are missing:",
-        "",
-        url,
-        "",
-        "Rows your host has already confirmed cannot be changed on the form; "
-        "please contact your host about those.",
-        "",
-    ])
 
 
 async def notify_invitation_send_back(db: AsyncSession, *, invitation, host: User | None,
@@ -688,16 +756,23 @@ async def notify_invitation_send_back(db: AsyncSession, *, invitation, host: Use
     """Ask the contact to fix the list (the Host's note as plain text, the same
     link), with a copy to the Host. True when the contact's email was handed
     to SMTP."""
-    host_name = host.full_name if host else "Your host"
-    body = _format_send_back_email(invitation, host_name=host_name, note=note, url=url)
+    inv = invitation
+    ctx = await _template_context(db)
+    eff = ctx.template("send_back")
+    r = _render(eff, {
+        "contact_name": inv.contact_name,
+        "host_name": host.full_name if host else "Your host",
+        "company_or_event": inv.company_or_event,
+        "note": note,
+        "link": email_templates.Link(url),
+    })
     smtp_cfg = await _load_smtp_config(db)
-    sent = await _send_email(cfg=smtp_cfg, to=invitation.contact_email,
-                             subject=SEND_BACK_SUBJECT, body=body)
-    if host and host.email:
-        copy = (f"This is a copy of the email sent to {invitation.contact_name} "
-                f"<{invitation.contact_email}>.\n\n{body}")
-        await _send_email(cfg=smtp_cfg, to=host.email,
-                          subject=SEND_BACK_HOST_COPY_SUBJECT, body=copy)
+    sent = await _send_templated(cfg=smtp_cfg, ctx=ctx, to=inv.contact_email, r=r)
+    await _copies(db, cfg=smtp_cfg, ctx=ctx, eff=eff, r=r, zone_code=inv.access_area, host=host,
+                  host_subject=SEND_BACK_HOST_COPY_SUBJECT,
+                  prefix=(f"This is a copy of the email sent to {inv.contact_name} "
+                          f"<{inv.contact_email}>."),
+                  already=[inv.contact_email])
     return sent
 
 
@@ -707,113 +782,132 @@ async def notify_host_rows_added(db: AsyncSession, *, invitation, host: User | N
     caller throttles it (app.services.invitations.rows_email_due)."""
     if host is None or not host.email:
         return False
-    days = (fmt_date(invitation.start_date) if invitation.start_date == invitation.end_date
-            else f"{fmt_date(invitation.start_date)} to {fmt_date(invitation.end_date)}")
-    body = "\n".join([
-        f"Hello {host.full_name},",
-        "",
-        f"Visitors were added to your invitation for {invitation.company_or_event} ({days}).",
-        f"Waiting for your review: {waiting}",
-        "",
-        "Open the invitation to review the list, then confirm it (or remove rows, "
-        "or send it back to the contact):",
-        "",
-        url,
-        "",
-        f"You get at most one of these emails every {interval_minutes} minutes per invitation.",
-        "",
-    ])
+    ctx = await _template_context(db)
+    eff = ctx.template("rows_added")
+    r = _render(eff, {
+        "host_name": host.full_name,
+        "company_or_event": invitation.company_or_event,
+        "dates": _days(invitation),
+        "waiting": str(waiting),
+        "link": email_templates.Link(url),
+        "interval_minutes": str(interval_minutes),
+    })
     smtp_cfg = await _load_smtp_config(db)
-    return await _send_email(cfg=smtp_cfg, to=host.email, subject=ROWS_ADDED_SUBJECT, body=body)
+    sent = await _send_templated(cfg=smtp_cfg, ctx=ctx, to=host.email, r=r)
+    await _copies(db, cfg=smtp_cfg, ctx=ctx, eff=eff, r=r, zone_code=invitation.access_area,
+                  host=host, host_subject=None,
+                  prefix=f"This is a copy of the email sent to the Host, {host.full_name}.",
+                  already=[host.email])
+    return sent
+
+
+async def notify_ppe_request_copies(db: AsyncSession, *, invitation, host: User | None,
+                                    days: list[tuple[Visit, int]]) -> None:
+    """After a confirm: ONE copy of the day(s)' PPE requests for the Host
+    (when the `ppe_request` template copies the Host) and one for the area
+    supervisor (when opted in), not one per day. `days`: (the day's anchor
+    visit, visitors that day) for each request handed to SMTP."""
+    if not days:
+        return
+    ctx = await _template_context(db)
+    eff = ctx.template("ppe_request")
+    if not eff.copy_host and not eff.copy_area_supervisor:
+        return
+    parts = [await _render_invitation_ppe(db, ctx, v, host, n) for v, n in days]
+    r = _Rendered(
+        subject=PPE_HOST_COPY_SUBJECT,
+        text="\n\n".join(f"{p.subject}\n\n{p.text}" for p in parts),
+        fragment="<hr>".join(email_templates.text_fragment(p.subject) + p.fragment for p in parts),
+    )
+    contacts = (await db.execute(
+        text("SELECT notification_contacts FROM vms_config LIMIT 1")
+    )).scalar_one_or_none() or {}
+    ppe_email = contacts.get("ppe_email") or ""
+    await _copies(db, cfg=await _load_smtp_config(db), ctx=ctx, eff=eff, r=r,
+                  zone_code=invitation.access_area, host=host, host_subject=PPE_HOST_COPY_SUBJECT,
+                  supervisor_subject=PPE_HOST_COPY_SUBJECT,
+                  prefix=f"This is a copy of the PPE request(s) sent to the PPE contact <{ppe_email}>.",
+                  already=[ppe_email])
 
 
 # ── Slice C: personal check-in QR codes, failed health declarations ─────────-
 
-MY_VISIT_SUBJECT = "VMS — Your visit and your check-in QR code"
-MY_VISIT_HOST_COPY_SUBJECT = "VMS — Copy of a visitor's check-in QR code"
-MY_VISIT_CONTACT_SUBJECT = "VMS — Check-in QR codes for your visitors"
-MY_VISIT_CONTACT_HOST_COPY_SUBJECT = "VMS — Copy of the check-in QR codes sent to the contact"
-HEALTH_FAILED_SUBJECT = "VMS — A visitor's health declaration failed"
-
-
-def _format_my_visit_email(inv, *, first_name: str, day, host_name: str, zone: str, url: str) -> str:
-    return "\n".join([
-        f"Hello {first_name},",
-        "",
-        f"{host_name} has confirmed your visit to our site.",
-        "",
-        f"Date:            {fmt_date(day)}",
-        f"Planned times:   {_fmt_time(inv.arrival_time)} to {_fmt_time(inv.departure_time)} (plant time)",
-        f"Area:            {zone}",
-        f"Host:            {host_name}",
-        "",
-        "When you arrive, show your personal QR code to your host. Open this "
-        "link on your phone to see it:",
-        "",
-        url,
-        "",
-        "Please do not share this link: it is yours only.",
-        "",
-    ])
-
-
-def _format_my_visit_contact_email(inv, *, host_name: str, zone: str, rows: list[dict]) -> str:
-    lines = [
-        f"Hello {inv.contact_name},",
-        "",
-        f"{host_name} has confirmed these visitors for {inv.company_or_event}. "
-        "They gave no email address, so here is each one's personal check-in "
-        "QR code link. Please pass each link on to that visitor only; they "
-        "show the QR code to their host when they arrive.",
-        "",
-        f"Planned times:   {_fmt_time(inv.arrival_time)} to {_fmt_time(inv.departure_time)} (plant time)",
-        f"Area:            {zone}",
-        f"Host:            {host_name}",
-        "",
-    ]
-    for r in rows:
-        lines += [f"{r['first_name']} {r['last_name']} ({fmt_date(r['visit_date'])}):", r["url"], ""]
-    return "\n".join(lines)
-
 
 async def notify_visitor_check_in_links(db: AsyncSession, *, invitation, host: User | None,
-                                        rows: list[dict]) -> tuple[int, bool]:
+                                        rows: list[dict], host_url: str | None = None,
+                                        ) -> tuple[int, bool]:
     """Email each confirmed visitor their personal check-in link
-    (/my-visit/<token>), with a copy to the Host. Visitors without an email
-    address are listed, each with their link, in one email to the
-    invitation's contact (copy to the Host).
+    (/my-visit/<token>). Visitors without an email address are listed, each
+    with their link, in one email to the invitation's contact. The Host gets
+    ONE summary of who got a link and who was sent via the contact (not a
+    copy per visitor); the area supervisor a copy of it when opted in.
 
     `rows`: {first_name, last_name, email, visit_date, url}. Returns (visitor
     emails handed to SMTP, whether the contact's list was)."""
     if not rows:
         return 0, False
-    zone = await area_rules.zone_label(db, invitation.access_area)
+    inv = invitation
+    ctx = await _template_context(db)
+    zone = await area_rules.zone_label(db, inv.access_area)
     host_name = host.full_name if host else "Your host"
+    common = {
+        "host_name": host_name, "zone": zone,
+        "arrival_time": _fmt_time(inv.arrival_time),
+        "departure_time": _fmt_time(inv.departure_time),
+    }
     smtp_cfg = await _load_smtp_config(db)
     sent_visitors = 0
+    emailed: list[tuple[dict, bool]] = []
     no_email = []
+    mine = ctx.template("my_visit")
     for r in rows:
         if not r.get("email"):
             no_email.append(r)
             continue
-        body = _format_my_visit_email(invitation, first_name=r["first_name"], day=r["visit_date"],
-                                      host_name=host_name, zone=zone, url=r["url"])
-        if await _send_email(cfg=smtp_cfg, to=r["email"], subject=MY_VISIT_SUBJECT, body=body):
-            sent_visitors += 1
-        if host and host.email:
-            copy = (f"This is a copy of the email sent to {r['first_name']} {r['last_name']} "
-                    f"<{r['email']}>.\n\n{body}")
-            await _send_email(cfg=smtp_cfg, to=host.email, subject=MY_VISIT_HOST_COPY_SUBJECT, body=copy)
+        rendered = _render(mine, {
+            **common, "visitor_first_name": r["first_name"],
+            "visit_date": fmt_date(r["visit_date"]), "link": email_templates.Link(r["url"]),
+        })
+        ok = await _send_templated(cfg=smtp_cfg, ctx=ctx, to=r["email"], r=rendered)
+        sent_visitors += ok
+        emailed.append((r, ok))
     sent_contact = False
     if no_email:
-        body = _format_my_visit_contact_email(invitation, host_name=host_name, zone=zone, rows=no_email)
-        sent_contact = await _send_email(cfg=smtp_cfg, to=invitation.contact_email,
-                                         subject=MY_VISIT_CONTACT_SUBJECT, body=body)
-        if host and host.email:
-            copy = (f"This is a copy of the email sent to {invitation.contact_name} "
-                    f"<{invitation.contact_email}>.\n\n{body}")
-            await _send_email(cfg=smtp_cfg, to=host.email,
-                              subject=MY_VISIT_CONTACT_HOST_COPY_SUBJECT, body=copy)
+        links: list = []
+        for i, r in enumerate(no_email):
+            if i:
+                links.append("\n\n")
+            links += [f"{r['first_name']} {r['last_name']} ({fmt_date(r['visit_date'])}):\n",
+                      email_templates.Link(r["url"])]
+        rendered = _render(ctx.template("contact_links"), {
+            **common, "contact_name": inv.contact_name, "company_or_event": inv.company_or_event,
+            "visitor_links": links,
+        })
+        sent_contact = await _send_templated(cfg=smtp_cfg, ctx=ctx, to=inv.contact_email, r=rendered)
+
+    if host and host.email:
+        def _who(r):
+            return f"- {r['first_name']} {r['last_name']} ({fmt_date(r['visit_date'])})"
+        to_visitors = ("Emailed to the visitor:\n" + "\n".join(
+            f"{_who(r)} <{r['email']}>" + ("" if ok else " (not sent)") for r, ok in emailed
+        )) if emailed else ""
+        to_contact = (
+            f"Sent to the contact {inv.contact_name} <{inv.contact_email}>, as these visitors "
+            f"gave no email" + ("" if sent_contact else " (not sent)") + ":\n"
+            + "\n".join(_who(r) for r in no_email)
+        ) if no_email else ""
+        summary = ctx.template("check_in_summary")
+        rendered = _render(summary, {
+            "host_name": host.full_name, "company_or_event": inv.company_or_event, "zone": zone,
+            "visitor_count": str(len(rows)),
+            "sent_to_visitors": to_visitors, "sent_to_contact": to_contact,
+            "link": email_templates.Link(host_url) if host_url else "",
+        })
+        await _send_templated(cfg=smtp_cfg, ctx=ctx, to=host.email, r=rendered)
+        await _copies(db, cfg=smtp_cfg, ctx=ctx, eff=summary, r=rendered,
+                      zone_code=inv.access_area, host=host, host_subject=None,
+                      prefix=f"This is a copy of the email sent to the Host, {host.full_name}.",
+                      already=[host.email])
     return sent_visitors, sent_contact
 
 
@@ -830,25 +924,17 @@ async def notify_health_failed(db: AsyncSession, *, visit: Visit, visitor: Visit
     """Tell the Host and Quality that an invitation visitor's health
     declaration failed: who, which day, which area. Never the answers.
     Returns the addresses the email was handed to SMTP for."""
-    zone = await _area_text(db, visit)
+    ctx = await _template_context(db)
+    eff = ctx.template("health_failed")
     name = f"{visitor.first_name} {visitor.last_name}".strip()
     company = f" ({visitor.company_name})" if visitor.company_name else ""
-    body = "\n".join([
-        "Hello,",
-        "",
-        f"The health declaration of {name}{company} for their visit on "
-        f"{fmt_date(visit.visit_date)} to {zone} has failed. This visitor cannot "
-        "enter this area and their badge does not print. Other visitors of the "
-        "same invitation are not affected.",
-        "",
-        f"Host:            {host.full_name if host else '—'}",
-        "",
-        "The visit in VMS (login needed):",
-        url,
-        "",
-        "The answers are not in this email; they are on the visit in VMS.",
-        "",
-    ])
+    r = _render(eff, {
+        "visitor": f"{name}{company}",
+        "visit_date": fmt_date(visit.visit_date),
+        "zone": await _area_text(db, visit),
+        "host_name": host.full_name if host else "—",
+        "link": email_templates.Link(url),
+    })
     smtp_cfg = await _load_smtp_config(db)
     sent: list[str] = []
     targets = []
@@ -857,6 +943,25 @@ async def notify_health_failed(db: AsyncSession, *, visit: Visit, visitor: Visit
     if quality and quality.lower() not in {t.lower() for t in targets}:
         targets.append(quality)
     for to in targets:
-        if await _send_email(cfg=smtp_cfg, to=to, subject=HEALTH_FAILED_SUBJECT, body=body):
+        if await _send_templated(cfg=smtp_cfg, ctx=ctx, to=to, r=r):
             sent.append(to)
+    if targets:
+        await _copies(db, cfg=smtp_cfg, ctx=ctx, eff=eff, r=r, zone_code=visit.access_area,
+                      host=host, host_subject=None,
+                      prefix=f"This is a copy of the email sent to {', '.join(targets)}.",
+                      already=targets)
     return sent
+
+
+async def send_template_test(db: AsyncSession, *, key: str, subject: str, body: str,
+                             to: str) -> bool:
+    """VMS Admin → Email Templates → "Send test to me": the given subject and
+    body (already checked) with the sample values and the logo, to `to` (the
+    logged-in admin). True when it was handed to SMTP."""
+    ctx = await _template_context(db)
+    spec = email_templates.TEMPLATES[key]
+    eff = email_templates.Effective(spec=spec, subject=subject, body=body, copy_host=None,
+                                    copy_area_supervisor=None, is_default=False)
+    r = _render(eff, email_templates.sample_values(spec))
+    return await _send_templated(cfg=await _load_smtp_config(db), ctx=ctx, to=to, r=r,
+                                 subject=f"[Test] {r.subject}")

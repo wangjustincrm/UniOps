@@ -63,7 +63,9 @@ export default function RegistrationPage() {
         ) : (
           <FormBody token={token} form={form} onChange={setForm} />
         )}
-        <p className="mt-6 text-center text-xs text-fg-muted">{PRIVACY_LINE}</p>
+        {/* Plain text from VMS Admin → Privacy Notice (React escapes it); the
+            default line until the form has loaded or when it cannot load. */}
+        <p className="mt-6 whitespace-pre-line text-center text-xs text-fg-muted">{form?.privacy_notice || PRIVACY_LINE}</p>
       </div>
     </div>
   )
@@ -100,6 +102,8 @@ function FormBody({ token, form, onChange }: { token: string; form: PublicForm; 
       job_title: editing.data.job_title?.trim() || null,
       phone: editing.data.phone?.trim() || null,
       email: editing.data.email?.trim() || null,
+      // The notice this page showed; the row records its version.
+      privacy_notice_version: form.privacy_notice_version,
     }
     const id = editing.id
     void run(() => (id ? publicApi.update(token, id, data) : publicApi.add(token, data)),

@@ -145,3 +145,6 @@ class InvitationEntry(UUIDPrimaryKey, TimestampMixin, Base):
     )
     # The Host's optional reason when they removed the row.
     removed_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # The privacy notice version shown when the row was last submitted (added
+    # or changed) on the form; 0 = the default notice (none saved yet).
+    privacy_notice_version: Mapped[int | None] = mapped_column(Integer, nullable=True)

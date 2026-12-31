@@ -44,6 +44,9 @@ class Zone(UUIDPrimaryKey, TimestampMixin, Base):
     invitation_approval_required: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false",
     )
+    # The area supervisor: copied on the invitation emails whose template
+    # opts in (VMS Admin → Email Templates). Empty: no copy.
+    supervisor_email: Mapped[str | None] = mapped_column(String(200), nullable=True)
     updated_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
     )
