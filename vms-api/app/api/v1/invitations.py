@@ -17,12 +17,15 @@ No approval: the Host's invitation is the approval (phase 1 decision). The
 detail shows the link (and so its QR code) while the invitation is open; the
 link only lets someone add rows (see app.services.invitations). Only
 regenerate-link (and cancel) replace it.
+
+Release switch: every route here answers 404 when the feature is closed for
+the caller (app.services.invitations.feature_for).
 """
 import uuid
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func, select
 
 from app.api.v1.visits import CANCELLABLE_STATUSES, can_check_out, cancel_visit_row, check_out_visit_row
@@ -59,7 +62,15 @@ from app.services import area_rules
 from app.services import invitations as svc
 from app.services import notifications as notifications_svc
 
-router = APIRouter(prefix="/invitations", tags=["invitations"])
+async def _feature_gate(db: SessionDep, user: CurrentUserPayload) -> None:
+    """The release switch (VMS Admin → Invitations): when the feature is closed
+    for the caller, every route here answers FastAPI's own 404, as if it did
+    not exist. System admins too (they can put themselves on the pilot list)."""
+    if not await svc.feature_for(db, user.get("sub")):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+
+
+router = APIRouter(prefix="/invitations", tags=["invitations"], dependencies=[Depends(_feature_gate)])
 
 _NOT_FOUND = "Invitation not found"
 

@@ -14,7 +14,7 @@ Notable fields:
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, LargeBinary, String, func, text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, LargeBinary, String, func, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -23,6 +23,10 @@ from app.db.base import Base
 
 class VmsConfig(Base):
     __tablename__ = "vms_config"
+    __table_args__ = (
+        CheckConstraint("invitations_mode IN ('off', 'pilot', 'on')",
+                        name="ck_vms_config_invitations_mode"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4,
@@ -72,6 +76,18 @@ class VmsConfig(Base):
     # version 0. The version goes up by one on every save.
     privacy_notice: Mapped[dict] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb"),
+    )
+
+    # ── Invitations release switch (VMS Admin → Invitations) ────────────────
+    # 'off': the invitation feature is invisible and closed; 'pilot': only the
+    # users in invitations_pilot_user_ids (UniOps user UUIDs, as strings) can
+    # create and manage invitations; 'on': everyone. Read through
+    # app.services.invitations.feature_for / feature_public_open only.
+    invitations_mode: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="off", server_default=text("'off'"),
+    )
+    invitations_pilot_user_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"),
     )
 
     # ── Audit ───────────────────────────────────────────────────────────────

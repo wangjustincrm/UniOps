@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 import { CalendarCheck, ListChecks, UserCheck, Plus, ScanLine, User, LayoutDashboard, FileSearch, FileDown, Settings, Inbox, ClipboardCheck, Mail, Send } from 'lucide-react'
-import { useMyVmsTasks } from '@/services/api'
+import { useFeatures, useMyVmsTasks } from '@/services/api'
 import { signOut } from '@/lib/signOut'
 import { useBranding } from '@/hooks/useBranding'
 import { TabStoreProvider, TabHost, TabRouterSync, TabStrip, withTabRefresh, Sidebar as ShellSidebar, Topbar, UserMenu, roleLabel, useSidebarCollapsed } from '@uniops/shell'
@@ -49,6 +49,9 @@ const NAV = [
   { label: 'Check Out',      href: '/check-out', icon: ScanLine        },
 ]
 
+// Shown only when the invitations release switch is open for the user.
+const INVITATION_HREFS = new Set(['/invitations/new', '/invitations'])
+
 const AUDIT_NAV = [
   { label: 'Audit Log',           href: '/audit-log',           icon: FileSearch     },
   { label: 'Reports',             href: '/reports',             icon: FileDown       },
@@ -74,6 +77,10 @@ function Sidebar({ mobileOpen, onClose }: { mobileOpen: boolean; onClose: () => 
   const { data: tasks } = useMyVmsTasks()
   const taskCount = tasks?.length ?? 0
   const { data: branding } = useBranding()
+  // The invitations release switch (VMS Admin → Invitations): hidden until the
+  // server says the feature is open for this user.
+  const { data: features } = useFeatures()
+  const visitNav = NAV.filter((n) => !INVITATION_HREFS.has(n.href) || !!features?.invitations)
 
   // "/" matches Today's Visits exactly (not as a prefix of every route). A
   // longer entry wins over its prefix: /invitations/new is Invite Visitors,
@@ -95,7 +102,7 @@ function Sidebar({ mobileOpen, onClose }: { mobileOpen: boolean; onClose: () => 
         logoUrl: branding?.logo_data_url || null,
       }}
       sections={[
-        { title: 'Visits', items: NAV.map(item) },
+        { title: 'Visits', items: visitNav.map(item) },
         ...(canAudit ? [{ title: 'Compliance', items: AUDIT_NAV.map(item) }] : []),
         ...(canAdmin ? [{ title: 'Admin', items: ADMIN_NAV.map(item) }] : []),
       ]}

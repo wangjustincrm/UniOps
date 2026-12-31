@@ -23,6 +23,10 @@ visit that is cancelled, over or marked no-show.
 
 Printing the badge (which also checks in) stays POST /visits/{id}/print-badge
 with its gates (app.crud.badge); check-out stays POST /visits/{id}/check-out.
+
+Release switch (VMS Admin → Invitations): in mode 'off' every endpoint here
+answers the same 404 as an unknown token; in 'pilot' and 'on' they work. The
+visits themselves stay normal visits in every mode.
 """
 from datetime import datetime, timezone
 
@@ -80,7 +84,8 @@ class MyVisit(BaseModel):
 @public_router.get("/{token}", response_model=MyVisit)
 async def my_visit(token: str, request: Request, db: SessionDep):
     enforce(request, "load")
-    visit = await svc.visit_by_checkin_token(db, token)
+    # Release switch 'off': same 404 as an unknown token.
+    visit = await svc.visit_by_checkin_token(db, token) if await svc.feature_public_open(db) else None
     if visit is None or visit.status in _PUBLIC_GONE:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_PUBLIC_NOT_FOUND)
     first_name = (await db.execute(
@@ -149,7 +154,9 @@ class CheckInView(BaseModel):
 
 
 async def _visit_for(db, token: str, meta) -> Visit:
-    found = await svc.visit_by_checkin_token(db, token)
+    # Release switch 'off': same 404 as an unknown token. In 'pilot' whoever
+    # is at reception may check a pilot Host's visitor in.
+    found = await svc.visit_by_checkin_token(db, token) if await svc.feature_public_open(db) else None
     visit = await visit_crud.get_visit(db, found.id) if found is not None else None
     if visit is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_NOT_FOUND)

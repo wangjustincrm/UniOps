@@ -248,6 +248,7 @@ modules:
       - Invite a company or an event and let its contact enter the visitors (VMS → Invite Visitors, then Invitations)
       - Set up access zones and who approves each one (System Admin, VMS Admin → Zones)
       - Edit the invitation emails, the email logo and the privacy notice (System Admin, VMS Admin → Email Templates, Privacy Notice)
+      - Turn invitations off, on for a pilot group, or on for everyone (System Admin, VMS Admin → Invitations)
     notes:
       - >-
         The access zone decides the route. Zones, and who manages each, are
@@ -273,6 +274,22 @@ modules:
         approval. The Host can also cancel a visit someone else booked for
         them. A resubmitted visit goes straight back to the approver who
         returned it; earlier approvals stand.
+      - >-
+        Whether anyone can use invitations is one switch a System Admin sets
+        in VMS Admin → Invitations. Off: nobody sees Invite Visitors,
+        Invitations or the links to them, and the registration links, the
+        visitors' QR code pages and the check-in pages answer "not valid" or
+        "not found". Pilot: only the users on its pilot list (picked on the
+        same page; System Admins only if they add themselves) can create and
+        manage invitations; the links they send work, and anyone at reception
+        who can see the visit can check the visitor in. On: everyone. If
+        someone cannot find Invite Visitors, the switch is Off or they are not
+        on the pilot list. Visits already made from invitations stay normal
+        visits in every mode (visit page, badge, check-out, reports); with the
+        switch Off a GMP-zone visitor whose contact gave the health answers
+        answers the questions again on the visit page before the badge
+        prints. Email templates, the logo and the privacy notice can be
+        prepared while it is Off.
       - >-
         Invitations (VMS → Invite Visitors): the Host enters only the visit
         details — company or event, purpose, zone, the first and last day

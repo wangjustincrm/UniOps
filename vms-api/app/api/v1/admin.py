@@ -24,6 +24,10 @@ Invitation email templates, logo, privacy notice (VMS phase 1, slice D):
   GET    /api/v1/admin/privacy-notice
   PUT    /api/v1/admin/privacy-notice
 
+Invitations release switch (off / pilot / on, app.services.invitations):
+  GET    /api/v1/admin/invitations-switch
+  PUT    /api/v1/admin/invitations-switch
+
 Badge templates are managed via /api/v1/badge/templates (W5 stub) — same
 admin gate, different router.
 
@@ -72,6 +76,9 @@ from app.schemas.vms_config import (
     EmailTemplateTestResult,
     EmailTemplateUpdate,
     HealthQuestionsUpdate,
+    InvitationsPilotUser,
+    InvitationsSwitchOut,
+    InvitationsSwitchUpdate,
     NotificationContactsUpdate,
     PrivacyNoticeOut,
     PrivacyNoticeUpdate,
@@ -81,6 +88,7 @@ from app.schemas.vms_config import (
 )
 from app.services.health_questions import DEFAULT_HEALTH_QUESTIONS
 from app.services import email_templates
+from app.services import invitations as invitations_svc
 from app.services import notifications as notifications_svc
 from app.schemas.badge_config import BadgeConfig
 from app.services.badge_config import DEFAULT_BADGE_CONFIG, deep_merge
@@ -815,6 +823,52 @@ async def set_privacy_notice(payload: PrivacyNoticeUpdate, request: Request, db:
                         old={"privacy_notice": before}, new={"privacy_notice": new},
                         notes=f"version={new['version']}")
     return _notice_out(new)
+
+
+# ── Invitations release switch (off / pilot / on) ──────────────────────────-
+
+async def _switch_out(db, mode: str, ids: list[str]) -> InvitationsSwitchOut:
+    uids = [uuid.UUID(i) for i in ids]
+    users = {u.id: u for u in (await db.execute(
+        select(User).where(User.id.in_(uids))
+    )).scalars().all()} if uids else {}
+    return InvitationsSwitchOut(mode=mode, pilot_users=[
+        InvitationsPilotUser(id=u, name=users[u].full_name if u in users else "",
+                             email=users[u].email if u in users else "",
+                             is_active=bool(users[u].is_active) if u in users else False)
+        for u in uids
+    ])
+
+
+@router.get("/invitations-switch", response_model=InvitationsSwitchOut)
+async def get_invitations_switch(db: SessionDep, _: AdminDep):
+    mode, ids = await invitations_svc.feature_switch(db)
+    return await _switch_out(db, mode, ids)
+
+
+@router.put("/invitations-switch", response_model=InvitationsSwitchOut)
+async def set_invitations_switch(payload: InvitationsSwitchUpdate, request: Request, db: SessionDep,
+                                 user: AdminDep):
+    """off: the invitation feature is invisible and closed for everyone;
+    pilot: only the listed users create and manage invitations (the links
+    and check-in work); on: everyone. The list is kept in every mode."""
+    wanted = list(dict.fromkeys(payload.pilot_user_ids))  # de-dup, keep order
+    if wanted:
+        found = set((await db.execute(select(User.id).where(User.id.in_(wanted)))).scalars().all())
+        missing = [str(u) for u in wanted if u not in found]
+        if missing:
+            raise HTTPException(status_code=422, detail=f"Not UniOps users: {', '.join(missing)}")
+    cfg = await _load_config_locked(db)
+    before = {"mode": cfg.invitations_mode,
+              "pilot_user_ids": [str(u) for u in (cfg.invitations_pilot_user_ids or [])]}
+    new = {"mode": payload.mode, "pilot_user_ids": [str(u) for u in wanted]}
+    cfg.invitations_mode = new["mode"]
+    cfg.invitations_pilot_user_ids = new["pilot_user_ids"]
+    await db.flush()
+    await _audit_config(db, user, request, cfg, action="admin.invitations_switch.update",
+                        old=before, new=new,
+                        notes=f"mode {before['mode']} -> {new['mode']}")
+    return await _switch_out(db, new["mode"], new["pilot_user_ids"])
 
 
 # ── Manual scheduler trigger (ops) ──────────────────────────────────────────-

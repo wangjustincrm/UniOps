@@ -1,6 +1,7 @@
 """Pydantic schemas for VmsConfig (singleton, admin-managed)."""
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -168,3 +169,25 @@ class PrivacyNoticeOut(BaseModel):
 class PrivacyNoticeUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1, max_length=4000)
+
+
+# ── Invitations release switch (VMS Admin → Invitations) ───────────────────-
+
+class InvitationsPilotUser(BaseModel):
+    id: uuid.UUID
+    # Empty when the id is no longer in the users table.
+    name: str
+    email: str
+    is_active: bool
+
+
+class InvitationsSwitchOut(BaseModel):
+    mode: Literal["off", "pilot", "on"]
+    pilot_users: list[InvitationsPilotUser]
+
+
+class InvitationsSwitchUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["off", "pilot", "on"]
+    # Kept in every mode; used only in 'pilot'.
+    pilot_user_ids: list[uuid.UUID] = Field(default_factory=list, max_length=200)

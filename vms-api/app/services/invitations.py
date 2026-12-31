@@ -404,3 +404,42 @@ def notice_version_shown(sent: int | None, current: int) -> int:
     """The version the form says it showed, when it is a real one (0 up to
     the current version); otherwise the current version."""
     return sent if isinstance(sent, int) and 0 <= sent <= current else current
+
+
+# ── Release switch (VMS Admin → Invitations) ────────────────────────────────-
+# The only place that reads vms_config.invitations_mode. Every entry point of
+# the invitation feature asks one of the two questions below.
+
+INVITATION_MODES = ("off", "pilot", "on")
+
+
+async def feature_switch(db: AsyncSession) -> tuple[str, list[str]]:
+    """(mode, pilot user ids). No config row or an unknown value = 'off'."""
+    from app.models.vms_config import VmsConfig
+
+    row = (await db.execute(
+        select(VmsConfig.invitations_mode, VmsConfig.invitations_pilot_user_ids).limit(1)
+    )).first()
+    if row is None or row[0] not in INVITATION_MODES:
+        return "off", []
+    return row[0], [str(u) for u in (row[1] or [])]
+
+
+async def feature_for(db: AsyncSession, user_id) -> bool:
+    """May this logged-in user see and use invitations (create, list, manage)?
+    'on': everyone; 'pilot': only the users in the pilot list; 'off': nobody.
+    System admins follow the same rule (they can add themselves to the list)."""
+    mode, pilot = await feature_switch(db)
+    if mode == "on":
+        return True
+    if mode == "pilot" and user_id is not None:
+        return str(user_id) in pilot
+    return False
+
+
+async def feature_public_open(db: AsyncSession) -> bool:
+    """Do the links work: the registration form, the visitor's own page and
+    the check-in page? Closed only when the mode is 'off' (in 'pilot' an
+    invitation can only exist if a pilot Host made it)."""
+    mode, _ = await feature_switch(db)
+    return mode != "off"

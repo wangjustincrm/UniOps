@@ -16,6 +16,7 @@ import AdminPanel from '@/pages/admin/AdminPanel'
 import InvitationListPage from '@/pages/InvitationListPage'
 import InvitationCreatePage from '@/pages/InvitationCreatePage'
 import InvitationDetailPage from '@/pages/InvitationDetailPage'
+import { FeatureGate } from '@/components/FeatureGate'
 
 export const vmsRoutes: RouteDef[] = [
   { path: '/dashboard', element: <DashboardPage />, tab: { title: 'Dashboard', icon: 'LayoutDashboard', keyStrategy: 'static', pinned: true } },
@@ -24,9 +25,11 @@ export const vmsRoutes: RouteDef[] = [
   { path: '/all', element: <VisitListPage scope="all" />, tab: { title: 'All Visits', icon: 'ListChecks', keyStrategy: 'static' } },
   { path: '/active', element: <ActiveVisitsPage />, tab: { title: 'On-Site Now', icon: 'UserCheck', keyStrategy: 'static' } },
   { path: '/new', element: <VisitCreatePage />, tab: { title: 'New Visit', icon: 'Plus', keyStrategy: 'static', guardUnsaved: true } },
-  { path: '/invitations', element: <InvitationListPage />, tab: { title: 'Invitations', icon: 'Mail', keyStrategy: 'static' } },
-  { path: '/invitations/new', element: <InvitationCreatePage />, tab: { title: 'Invite Visitors', icon: 'Send', keyStrategy: 'static', guardUnsaved: true } },
-  { path: '/invitations/:invitationId', element: <InvitationDetailPage />, tab: { title: loadingTitle('Invitation'), icon: 'Mail', keyStrategy: 'param', paramName: 'invitationId' } },
+  // Invitation pages: shown only when the release switch is open for the user
+  // (VMS Admin → Invitations); otherwise the not-found state.
+  { path: '/invitations', element: <FeatureGate feature="invitations"><InvitationListPage /></FeatureGate>, tab: { title: 'Invitations', icon: 'Mail', keyStrategy: 'static' } },
+  { path: '/invitations/new', element: <FeatureGate feature="invitations"><InvitationCreatePage /></FeatureGate>, tab: { title: 'Invite Visitors', icon: 'Send', keyStrategy: 'static', guardUnsaved: true } },
+  { path: '/invitations/:invitationId', element: <FeatureGate feature="invitations"><InvitationDetailPage /></FeatureGate>, tab: { title: loadingTitle('Invitation'), icon: 'Mail', keyStrategy: 'param', paramName: 'invitationId' } },
   { path: '/check-out', element: <CheckOutPage />, tab: { title: 'Check Out', icon: 'ScanLine', keyStrategy: 'static' } },
   // Opened by the phone camera from a visitor's personal QR code (invitation visits).
   { path: '/check-in/:token', element: <CheckInPage />, tab: { title: loadingTitle('Check-in'), icon: 'UserCheck', keyStrategy: 'param', paramName: 'token' } },

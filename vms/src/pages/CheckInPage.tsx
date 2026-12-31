@@ -16,7 +16,7 @@ import { CheckOutConfirm } from '@/components/CheckOutConfirm'
 import { HealthDeclForm } from '@/components/HealthDeclForm'
 import { StatusBadge } from '@/components/StatusBadge'
 import { formatDate } from '@/lib/utils'
-import { useCheckOutVisit, useUserBrief, useVerifyVisitorId, useVisit, useVisitor } from '@/services/api'
+import { useCheckOutVisit, useFeatures, useUserBrief, useVerifyVisitorId, useVisit, useVisitor } from '@/services/api'
 import { useCheckIn, useConfirmDeclaration, type CheckInView } from '@/services/invitations'
 
 export default function CheckInPage() {
@@ -46,6 +46,7 @@ function CheckInBody({ token, view, reload }: { token: string; view: CheckInView
   const confirm = useConfirmDeclaration(token)
   const verifyId = useVerifyVisitorId()
   const { data: visit } = useVisit(view.visit_id)
+  const { data: features } = useFeatures()
   const { data: visitor } = useVisitor(view.visitor_id)
   const { data: host } = useUserBrief(visit?.host_id)
   const checkOut = useCheckOutVisit(view.visit_id)
@@ -76,7 +77,7 @@ function CheckInBody({ token, view, reload }: { token: string; view: CheckInView
         </dl>
         <p className="mt-3 flex gap-3 text-xs">
           <Link to={`/${view.visit_id}`} className="text-primary-700 hover:underline">Open the visit</Link>
-          {view.invitation_id && (
+          {view.invitation_id && features?.invitations && (
             <Link to={`/invitations/${view.invitation_id}`} className="text-primary-700 hover:underline">Open the invitation</Link>
           )}
         </p>

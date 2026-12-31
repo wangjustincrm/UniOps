@@ -1066,6 +1066,47 @@ export function useSetPrivacyNotice() {
   })
 }
 
+// ── Release switches (vms-api /features, VMS Admin → Invitations) ───────────
+
+/** What is open for the logged-in user (vms-api app/api/v1/features.py). */
+export interface Features {
+  /** May create and manage invitations: menu entries, routes, links to an invitation. */
+  invitations: boolean
+  /** The links of invitation visits work (visitor's QR code page, /check-in): every mode but Off. */
+  invitation_check_in: boolean
+}
+
+export function useFeatures() {
+  return useQuery<Features>({
+    queryKey: ['vms-features'],
+    queryFn: () => api.get<Features>('/api/v1/features'),
+    staleTime: 60_000,
+  })
+}
+
+export type InvitationsMode = 'off' | 'pilot' | 'on'
+export interface InvitationsPilotUser { id: string; name: string; email: string; is_active: boolean }
+export interface InvitationsSwitch { mode: InvitationsMode; pilot_users: InvitationsPilotUser[] }
+
+export function useInvitationsSwitch() {
+  return useQuery<InvitationsSwitch>({
+    queryKey: ['vms-admin-invitations-switch'],
+    queryFn: () => api.get<InvitationsSwitch>('/api/v1/admin/invitations-switch'),
+    staleTime: 30_000,
+  })
+}
+
+export function useSetInvitationsSwitch() {
+  const qc = useQueryClient()
+  return useMutation<InvitationsSwitch, Error, { mode: InvitationsMode; pilot_user_ids: string[] }>({
+    mutationFn: (body) => api.put<InvitationsSwitch>('/api/v1/admin/invitations-switch', body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['vms-admin-invitations-switch'] })
+      qc.invalidateQueries({ queryKey: ['vms-features'] })
+    },
+  })
+}
+
 export interface NotificationContacts {
   training_email: string | null
   ppe_email: string | null

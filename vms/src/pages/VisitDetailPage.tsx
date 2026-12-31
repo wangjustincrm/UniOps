@@ -7,7 +7,7 @@ import {
 import {
   useVisit, useVisitor, useUserBrief, useCancelVisit, useVerifyVisitorId,
   useBadgeHistory, useCheckOutVisit, useHealthDeclarations,
-  useMyVmsTasks, useVisitAction, isComplianceFresh, useAreaRules, useSubmitVisit,
+  useMyVmsTasks, useVisitAction, isComplianceFresh, useAreaRules, useSubmitVisit, useFeatures,
   type Visitor, type VisitApprovalAction, type HealthDeclaration,
 } from '@/services/api'
 import { StatusBadge, AccessAreaBadge, OverdueBadge, isVisitOverdue } from '@/components/StatusBadge'
@@ -48,6 +48,9 @@ export default function VisitDetailPage() {
   const { data: host }          = useUserBrief(visit?.host_id)
   const { data: prints }        = useBadgeHistory(visitId)
   const { data: healthDecls }   = useHealthDeclarations(visitId)
+  // Invitations release switch: the links to the invitation and to the
+  // visitor's QR code / check-in page show only while they work.
+  const { data: features }      = useFeatures()
   const { data: myTasks }       = useMyVmsTasks()
   const cancel                  = useCancelVisit(visitId)
   const dlg                     = useConfirmDialog()
@@ -256,17 +259,17 @@ export default function VisitDetailPage() {
           <Row label="Host"     value={host?.full_name ?? '—'} />
           <Row label="Health declaration" value={visit.health_decl_status ? healthDeclLabel(visit.health_decl_status) : '—'} />
           <Row label="Vehicle plate" value={visit.vehicle_plate ?? '—'} />
-          {visit.invitation_id && (
+          {visit.invitation_id && features?.invitations && (
             <Row label="Invitation" value={
               <Link to={`/invitations/${visit.invitation_id}`} className="text-primary-700 hover:underline">
                 Open the invitation
               </Link>
             } />
           )}
-          {visit.my_visit_url && (
+          {visit.my_visit_url && features?.invitation_check_in && (
             <Row label="Visitor's QR code" value={<PersonalLink url={visit.my_visit_url} />} />
           )}
-          {visit.my_visit_url && !isClosed && (
+          {visit.my_visit_url && features?.invitation_check_in && !isClosed && (
             // What the visitor's QR code opens, for when it cannot be scanned.
             <Row label="Check-in" value={
               <Link to={`/check-in/${visit.my_visit_url.split('/').pop()}`} className="text-primary-700 hover:underline">

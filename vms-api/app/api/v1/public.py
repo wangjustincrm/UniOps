@@ -29,7 +29,9 @@ Rules:
   - adding a row emails the Host, at most once per ROWS_EMAIL_INTERVAL per
     invitation;
   - a row is never matched to an existing visitor record;
-  - every change is written to the VMS audit log, as the public form actor.
+  - every change is written to the VMS audit log, as the public form actor;
+  - release switch 'off' (VMS Admin → Invitations): every link answers the
+    same 404 as an unknown one, after the rate limit.
 """
 import uuid
 from datetime import datetime, timezone
@@ -73,7 +75,8 @@ async def _notice_version(db, data: dict) -> int:
 
 
 async def _invitation(db, token: str) -> Invitation:
-    inv = await svc.by_token(db, token)
+    # Release switch 'off': every link looks unknown (same 404 and message).
+    inv = await svc.by_token(db, token) if await svc.feature_public_open(db) else None
     if inv is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_NOT_FOUND)
     return inv

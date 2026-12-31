@@ -81,6 +81,10 @@ async def test_engine():
             notification_contacts={},
             health_questions={},
             badge_templates={},
+            # The invitations release switch: production starts "off" (migration
+            # 20261231_0020); the suite runs "on", as built in slices A–D.
+            # tests/test_invitation_switch.py sets each mode and puts "on" back.
+            invitations_mode="on",
         ))
         # The six zones migration 20261021_0015 seeds, without managers.
         for code, name, gmp, order in SEED_ZONES:
