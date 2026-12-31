@@ -182,6 +182,7 @@ def _migrate():
             "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS vendor varchar(255)",
             "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS completed_by uuid",
             "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS created_by uuid",
+            "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS notified_at timestamptz",
         ):
             conn.execute(sa.text(stmt))
         conn.commit()

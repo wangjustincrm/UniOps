@@ -1,7 +1,9 @@
 # EPMS — Product Requirements Document
-**Version:** 2.64
-**Date:** 2026-12-26
+**Version:** 2.65
+**Date:** 2026-12-31
 **Status:** In Production
+
+> **v2.65 (2026-12-31)** — **Prepayments and Finance AP** (PP-017): approving a Settlement PA tells Finance to take the prepayment off the invoice's outstanding, and Finance raises an AP task for a prepaid order invoiced in full (FINANCE.md FIN-AP-10, FIN-AP-11). A `partially_paid` invoice is now sent to Finance as partially paid; it was sent as draft, which removed it from AP open items.
 
 > **v2.64 (2026-12-26)** — **Arrivals deleted in NC** (NC-011, NC-002, NC-006). A mirrored GR whose arrival NC has deleted is now cancelled, and the received quantity counts only arrivals that are approved and not deleted. PO-057-2610-01 showed 12,510 received for 6,300 delivered: DH2026121600024442 was deleted in NC and still counted, which also hid 3,700 from MRP's in-transit figure. Lines already overstated this way are recounted once by migration nc08.
 
@@ -1202,7 +1204,7 @@ The Task Inbox lists the open **EPMS** tasks the current user can act on. Tasks 
 | `process_pa` | Process Payment Application | Payment Officer pool | PA fully approved | PA processed (paid) or leaves approved |
 | `confirm_period` / `chase_agreement_invoice` | Confirm Service Period / Chase Missing Invoice | Agreement owner | Agreement billing period due / overdue (§3.17) | Period accepted / no overdue period |
 | `import_erp_vendor` / `resolve_nc_sync_error` | Import ERP Vendor / Resolve NC Sync Error | System Admin | NC purchase sync could not import a document (§3.12.6) | Next sync succeeds |
-| Not in the EPMS inbox: Finance `approve_budget_plan` / `revise_budget_plan` / `resolve_jv_validation` / `resolve_ap_duplicate_invoice`; OA `approve_<claim>` / `revise_<claim>` / `process_expense` (expense, mileage, travel expense, travel application, custom forms); VMS tasks | (other modules — Portal inbox and the owning module) | per module | per module | closed by the owning module |
+| Not in the EPMS inbox: Finance `approve_budget_plan` / `revise_budget_plan` / `resolve_jv_validation` / `resolve_ap_duplicate_invoice` / `resolve_ap_prepayment`; OA `approve_<claim>` / `revise_<claim>` / `process_expense` (expense, mileage, travel expense, travel application, custom forms); VMS tasks | (other modules — Portal inbox and the owning module) | per module | per module | closed by the owning module |
 
 **Inbox layout:** tabs **All / Urgent / Normal / Completed** (Completed = tasks completed today); stat cards Urgent / Normal / Completed today; tasks grouped by type in a fixed order; each card shows type, document number, vendor, amount and due date when known; NC-sync, JV-validation and duplicate-invoice cards also show the reason text. A **Refresh** button re-reads the inbox. There is no "Mark Done" button. A search box (document number, vendor, title) and a task-type filter work on every tab; group headers collapse, and a group over 20 shows 20 with **Show all N**. Approval cards show their step from the engine ("Step 1/2: …"); an over-budget pre-approval is titled *Over-Budget Pre-Approval* and shows the justification. Completed cards show when the task closed and, when recorded, who closed it.
 
@@ -2242,6 +2244,7 @@ Stage 3 — Settlement PA
 | **PP-014** | Approving a PO marked prepayment-required creates a *create_prepayment_pa* task for the PR requester (or, without a PR, the PO sign-off submitter / creator). |
 | **PP-015** | A prepayment PA's Detail offers **Settle** to a primary-role Requester or System Admin who may also create a PA for that PO under §3.15.2 (`epms.pa.write`; a plain Requester only on POs from their own PRs, unless they hold Procurement Officer or Dept Admin, or as ERP PA Officer on an NC-imported PO with no PR), opening New PA pre-filled as a settlement of that prepayment. Users who would be refused do not see the button. |
 | **PP-016** | **One settlement reconciles every stage.** A Settlement/Balance PA cannot be created while another Prepayment PA on the PO is still unpaid (not `processed`, `cancelled` or `rejected`) — it would be paid after the settlement and never reconciled (HTTP 409 naming it). When the settlement reconciles (approval, or PP-013), the referenced prepayment **and every other processed, pending prepayment on the PO** become `settled`; the variance (final value − total prepaid) is recorded once, on the referenced prepayment (the others carry 0), and each settlement note names the other stages. |
+| **PP-017** | On approval of a Settlement PA, EPMS asks Finance to deduct the prepayment from the AP outstanding of the PA's invoices (FINANCE.md FIN-AP-10). A failure does not block the approval; Finance applies it in its next sweep. |
 
 #### 3.15.5 PA Document Numbering
 

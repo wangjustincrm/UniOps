@@ -369,6 +369,7 @@ _TASK_NO_STATUS_INVARIANT: dict[str, str] = {
                  "sales_943_rejected", "sales_943_timeout", "sales_transfer_discrepancy", "sales_partial_receipt",
                  "sales_second_944", "sales_944_no_transfer", "sales_test",
                  "sales_partner_no_abbrev")},
+    "resolve_ap_prepayment": "finance-api 的 services/ap_prepayment.py refresh_tasks 每 10 分钟收口。",
     "resolve_nc_person_todos": "mdm-api 的 services/nc_readback.py sync_task 收口。",
 }
 

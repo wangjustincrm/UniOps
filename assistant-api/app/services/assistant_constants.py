@@ -95,6 +95,7 @@ TASK_TYPE_LABELS: dict[str, str] = {
     "resolve_nc_person_todos": "NC Person Updates",
     "resolve_jv_validation": "Resolve JV Validation Findings",
     "resolve_ap_duplicate_invoice": "Resolve Duplicate NC Invoices",
+    "resolve_ap_prepayment": "Check Prepaid Order Invoices",
 }
 
 

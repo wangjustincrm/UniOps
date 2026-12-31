@@ -378,6 +378,8 @@ const EPMS_TYPE_LABELS: Record<string, string> = {
   // document: services/jv_validation_tasks.py and ap_duplicate_invoice_tasks.py.
   resolve_jv_validation: 'Resolve JV Validation Findings',
   resolve_ap_duplicate_invoice: 'Resolve Duplicate NC Invoices',
+  // finance-api services/ap_prepayment.py: one task per prepaid order.
+  resolve_ap_prepayment: 'Check Prepaid Order Invoices',
 }
 
 // finance-api's standing tasks. document_id is the sync RUN that raised them,
@@ -386,6 +388,7 @@ const EPMS_TYPE_LABELS: Record<string, string> = {
 const FINANCE_TASK_PATH: Record<string, string> = {
   jv_validation: '/finance/jv-validation',
   ap_duplicate_invoice: '/finance/ap-duplicate-invoices',
+  ap_prepayment: '/finance/ap',
 }
 
 const VMS_DOC_LABELS: Record<string, string> = {

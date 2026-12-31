@@ -87,6 +87,7 @@ TASK_TYPE_LABELS: dict[str, str] = {
     "resolve_nc_person_todos": "NC Person Updates",
     "resolve_jv_validation": "Resolve JV Validation Findings",
     "resolve_ap_duplicate_invoice": "Resolve Duplicate NC Invoices",
+    "resolve_ap_prepayment": "Check Prepaid Order Invoices",
 }
 
 def task_type_label(task_type: str) -> str:
@@ -119,7 +120,7 @@ EPMS_INBOX_DOC_TYPES: frozenset[str] = frozenset({
 _OTHER_MODULE_BY_DOC_TYPE: dict[str, str] = {
     "exp": "OA", "mil": "OA", "trv": "OA", "tra": "OA", "pa_dir": "OA",
     "budget_plan": "Finance", "jv_validation": "Finance",
-    "ap_duplicate_invoice": "Finance",
+    "ap_duplicate_invoice": "Finance", "ap_prepayment": "Finance",
 }
 
 

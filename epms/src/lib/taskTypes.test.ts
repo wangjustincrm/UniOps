@@ -167,6 +167,19 @@ describe('taskHref — duplicate NC invoices', () => {
   })
 })
 
+describe('taskHref — prepaid order invoices', () => {
+  const PO_ID = '6d0ba258-4839-4565-b6fa-ec190fa79261'
+  const task = { type: 'resolve_ap_prepayment', document_type: 'ap_prepayment', document_id: PO_ID }
+
+  it('sends the task to Finance Accounts Payable, with a label', () => {
+    const href = taskHref(task)
+    expect(href).toMatch(/^https?:\/\//)
+    expect(href).toContain('/finance/ap')
+    expect(href).not.toContain(PO_ID)
+    expect(TASK_TYPE_LABELS.resolve_ap_prepayment).toBe('Check Prepaid Order Invoices')
+  })
+})
+
 describe('isEpmsInboxTask — EPMS inbox shows EPMS work only', () => {
   it('keeps every EPMS document type', () => {
     for (const docType of ['pr', 'po', 'gr', 'invoice', 'pa', 'agr', 'posign', 'nc_sync']) {
@@ -180,7 +193,7 @@ describe('isEpmsInboxTask — EPMS inbox shows EPMS work only', () => {
     // Manager's EPMS inbox (approve_tra etc., no label, dead link).
     for (const docType of [
       'exp', 'mil', 'trv', 'tra', 'cfm', 'cfm_travel_advance', 'pa_dir',
-      'budget_plan', 'jv_validation', 'ap_duplicate_invoice',
+      'budget_plan', 'jv_validation', 'ap_duplicate_invoice', 'ap_prepayment',
       'vms_visit', 'vms_train', 'vms_ppe',
     ]) {
       expect(isEpmsInboxTask({ document_type: docType })).toBe(false)

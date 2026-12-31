@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.plant_time import plant_today
 from uniops_numbering import next_number
 from app.models.number_counter import FinanceNumberCounter
-from app.models.ap_invoice import ApInvoice, ApInvoiceTaxLine, VOID
+from app.models.ap_invoice import PARTIALLY_PAID, POSTED, VOID, ApInvoice, ApInvoiceTaxLine
 
 _ZERO = Decimal("0")
 
@@ -90,6 +90,11 @@ async def upsert(db: AsyncSession, *, source: str, source_invoice_id: uuid.UUID,
         )
         db.add(inv)
     else:
+        # EPMS keeps saying "matched" while a prepayment has paid part of the
+        # invoice (services/ap_prepayment.py): a re-sync must not undo that.
+        if (fields["status"] == POSTED and inv.status == PARTIALLY_PAID
+                and inv.paid_amount > _ZERO):
+            fields["status"] = PARTIALLY_PAID
         for k, v in fields.items():
             setattr(inv, k, v)
     await db.flush()

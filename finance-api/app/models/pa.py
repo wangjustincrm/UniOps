@@ -41,6 +41,10 @@ class PaymentApplication(UUIDPrimaryKey, TimestampMixin, Base):
     invoice_ids: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     payment_amount: Mapped[Decimal] = mapped_column(Numeric(15, 2), nullable=False)
     currency: Mapped[str] = mapped_column(String(10), nullable=False)
+    # Settlement / balance PA: the prepayment it reconciles and how much of it
+    # is deducted (payment_amount is already net of it). ap_prepayment.py.
+    prepayment_pa_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    prepayment_applied: Mapped[Decimal | None] = mapped_column(Numeric(15, 2), nullable=True)
     expected_settlement_date: Mapped[str | None] = mapped_column(String(20), nullable=True)
     submitted_at: Mapped[datetime | None] = mapped_column(nullable=True)
     # Written by the payment executor when the PA is paid (see crud.payment_execute).

@@ -59,6 +59,10 @@ def _task_link(document_type: str, document_id: Any, task_type: str | None = Non
         "posign":      (settings.EPMS_URL,    "/po/{id}"),
         "pa_dir":      (settings.OA_URL,      "/pa/{id}"),          # OA Direct PA detail
         "budget_plan": (settings.FINANCE_URL, "/budget/plans/{id}"),
+        # finance-api's tasks about AP rows, not about one document: document_id
+        # is a PO (ap_prepayment) or a sync run, so they open the list.
+        "ap_prepayment":        (settings.FINANCE_URL, "/finance/ap"),
+        "ap_duplicate_invoice": (settings.FINANCE_URL, "/finance/ap-duplicate-invoices"),
         "vms_visit":   (settings.VMS_URL,     ""),                  # VMS routes by role from its root
         "vms_train":   (settings.VMS_URL,     ""),
         "vms_ppe":     (settings.VMS_URL,     ""),

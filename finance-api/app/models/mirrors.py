@@ -298,6 +298,9 @@ class PurchaseOrder(UUIDPrimaryKey, Base):
     # Budget account code (pure code since the 2026-09-18 clean-up) — the
     # AP list's GL Code column.
     budget_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # Pre-tax order amount — ap_prepayment.py compares it with what was invoiced.
+    subtotal: Mapped[Decimal | None] = mapped_column(Numeric(15, 2), nullable=True)
+    currency: Mapped[str | None] = mapped_column(String(10), nullable=True)
 
 
 class PurchaseAgreement(UUIDPrimaryKey, Base):

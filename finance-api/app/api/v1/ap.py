@@ -131,6 +131,27 @@ async def mark_settled(body: MarkSettledRequest, db: AsyncSession = Depends(get_
     return {"marked": marked}
 
 
+@router.post("/apply-prepayment")
+async def apply_prepayment(body: ResyncPaWritebackRequest,
+                           db: AsyncSession = Depends(get_db), _: CurrentUser = ...):
+    """EPMS calls this when a settlement PA is approved: take the prepayment it
+    deducts off its invoices' outstanding. Open to any signed-in user like
+    /mark-settled (the caller is whoever approved the PA); safe because the
+    amount is read from the PA here, so a call can only make the rows right."""
+    from sqlalchemy import select
+    from app.models.pa import PaymentApplication
+    from app.services import ap_prepayment
+
+    pa = (await db.execute(
+        select(PaymentApplication).where(PaymentApplication.id == body.pa_id)
+    )).scalar_one_or_none()
+    if pa is None:
+        raise HTTPException(status_code=404, detail="Payment application not found")
+    changed = 0 if pa.is_direct else await ap_prepayment.recompute(db, pa.invoice_ids or [])
+    await db.commit()
+    return {"updated": changed}
+
+
 @router.post("/resync-pa-writeback")
 async def resync_pa_writeback(body: ResyncPaWritebackRequest,
                               db: AsyncSession = Depends(get_db), _: CurrentUser = ...):

@@ -1398,6 +1398,8 @@ async def on_pa_approved(db, pa, actor_id: uuid.UUID, token: str) -> None:
         await pa_crud.mark_prepayment_settled(
             db, pa, actor_id=actor_id
         )
+        # Approval is already committed by approval-api, so finance reads it.
+        await finance_client.apply_ap_prepayment(pa_id=pa.id, bearer_token=token)
     from app.services.pdf_pa import generate_pa_pdf
     from app.models.pa_attachment import PaAttachment
     from app.models.config import CompanyConfig

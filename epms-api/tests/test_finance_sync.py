@@ -92,6 +92,7 @@ def test_ap_status_mapping():
     assert _ap_status("exception", False) == "draft"
     assert _ap_status("matched", False) == "posted"
     assert _ap_status("approved", False) == "posted"
+    assert _ap_status("partially_paid", False) == "partially_paid"
     assert _ap_status("paid", False) == "paid"
     assert _ap_status("matched", True) == "void"
 

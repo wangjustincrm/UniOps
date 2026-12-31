@@ -117,6 +117,27 @@ async def mark_ap_settled(*, invoice_ids: list[uuid.UUID], bearer_token: str) ->
         return None
 
 
+async def apply_ap_prepayment(*, pa_id: uuid.UUID, bearer_token: str) -> dict | None:
+    """A settlement PA was approved: have finance take the prepayment it deducts
+    off its invoices' outstanding. Finance reads the amounts from the PA itself.
+
+    Fail-open: it must not block the approval, and finance's own 10-minute
+    sweep (ap_prepayment_scheduler) applies a missed one.
+    """
+    url = f"{settings.FINANCE_API_URL}/finance/v1/ap/apply-prepayment"
+    try:
+        async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+            resp = await client.post(
+                url, json={"pa_id": str(pa_id)},
+                headers={"Authorization": f"Bearer {bearer_token}"},
+            )
+            resp.raise_for_status()
+            return resp.json()
+    except httpx.HTTPError as e:
+        logger.error("finance-api /ap/apply-prepayment failed for %s: %s — failing open", pa_id, e)
+        return None
+
+
 async def upsert_ap_invoice(*, payload: dict, bearer_token: str) -> dict | None:
     """Upsert a normalized AP invoice header+tax into finance ap_invoices.
 

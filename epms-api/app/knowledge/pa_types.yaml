@@ -144,6 +144,9 @@ values:
         amount (net payable 0, a credit note is expected for the difference)
         and a finance confirmation task gates the reconciliation rather than it
         going through silently.
+      - Once it is approved, Finance's Accounts Payable shows the invoice's
+        outstanding net of the prepayment. A prepaid order with a full invoice
+        and no settlement raises a task for the AP clerks.
       - >-
         A deposit's settlement is its refund (Record Refund on the paid deposit
         PA): the amount returned, 0 up to the deposit, with evidence and — when

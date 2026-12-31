@@ -45,6 +45,7 @@ from app.models.nc_push import NcPushLog
 from app.models.pa import PaymentApplication
 from app.models.posting import PostingEvent, PostingLine
 from app.services import fx_rates
+from app.services.ap_prepayment import deduction_on
 from app.services.nc_ap_sync import normalise_invoice_no
 
 logger = logging.getLogger(__name__)
@@ -391,6 +392,11 @@ async def plan_bill(db: AsyncSession, ap: ApInvoice, ref: _Ref | None = None,
     today = today or datetime.now(NC_TZ).date()
     if ap.status in (DRAFT, VOID):
         raise PushRefused(f"AP is {ap.status}")
+    if ap.source == "epms" and (ded := await deduction_on(db, ap.source_invoice_id)):
+        # The bill would go in at the invoice's full amount, prepaid part
+        # included. How to book the prepayment is the clerk's call, in NC.
+        raise PushRefused(f"A prepayment is deducted on {ded[0]}: {money(ded[1])} {ap.currency} is left "
+                          f"to pay of {money(ap.total_amount)}. Enter this one in NC by hand")
     if not await _has_accrual(db, ap.id):
         raise PushRefused("AP has no accrual posting")
     created = ap.created_at.astimezone(NC_TZ).date() if ap.created_at else today

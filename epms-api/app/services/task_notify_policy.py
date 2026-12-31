@@ -37,6 +37,9 @@ DEFAULT_IMMEDIATE: frozenset[str] = frozenset({
     "sign_po", "revise_po_signoff",
     "acknowledge_gr", "collect_goods", "confirm_service_gr", "gr_damage_report",
     "match_invoice", "review_match", "resolve_exception", "confirm_receipt",
+    # Added 2026-12-31 at the user's request as an alert: a prepaid order about
+    # to be paid or carried twice (finance-api services/ap_prepayment.py).
+    "resolve_ap_prepayment",
 })
 
 # Types whose creator already sends a dedicated email of its own and stamps the
@@ -59,7 +62,7 @@ _MODULE_BY_TOKEN = (
     ({"vms", "visitor", "ppe", "training"}, "VMS"),
     ({"exp", "mil", "trv", "cfm", "expense"}, "OA"),
     ({"budget"}, "Budget"),
-    ({"jv", "nc", "duplicate", "erp"}, "Finance"),
+    ({"jv", "nc", "ap", "duplicate", "erp"}, "Finance"),
 )
 
 

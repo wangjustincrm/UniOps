@@ -36,6 +36,8 @@ def _ap_status(invoice_status: str, void: bool) -> str:
         return "posted"
     if invoice_status == "paid":
         return "paid"
+    if invoice_status == "partially_paid":
+        return "partially_paid"     # a prepayment paid it; still an open payable
     return "draft"   # unmatched / exception / anything else
 
 

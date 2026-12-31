@@ -22,6 +22,7 @@ async def lifespan(app: FastAPI):
     from app.tasks.nc_cost_sync_scheduler import nc_cost_sync_loop
     from app.tasks.nc_sync_scheduler import nc_sync_loop
     from app.tasks.fx_rate_scheduler import fx_rate_loop
+    from app.tasks.ap_prepayment_scheduler import ap_prepayment_loop
     from app.core.plant_time import plant_tz_refresh_loop, refresh_plant_tz
     from app.db.base import engine
     # Plant time zone (Company Settings) before anything computes "today".
@@ -32,6 +33,7 @@ async def lifespan(app: FastAPI):
     ap_scheduler_task = asyncio.create_task(nc_ap_sync_loop())
     cost_scheduler_task = asyncio.create_task(nc_cost_sync_loop())
     fx_scheduler_task = asyncio.create_task(fx_rate_loop())
+    prepayment_task = asyncio.create_task(ap_prepayment_loop())
     plant_tz_task = asyncio.create_task(plant_tz_refresh_loop(engine))
     yield
     plant_tz_task.cancel()
@@ -39,6 +41,7 @@ async def lifespan(app: FastAPI):
     ap_scheduler_task.cancel()
     cost_scheduler_task.cancel()
     fx_scheduler_task.cancel()
+    prepayment_task.cancel()
 
 
 app = FastAPI(

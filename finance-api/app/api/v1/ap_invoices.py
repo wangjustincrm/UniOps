@@ -17,6 +17,7 @@ from app.crud import payment_execute
 from app.crud.ap_accrual import post_invoice_accrual, reverse_invoice_accrual
 from app.db.base import get_db
 from app.models.ap_invoice import OPEN_STATUSES, POSTED, VOID, ApInvoice
+from app.services import ap_prepayment
 
 router = APIRouter(prefix="/ap", tags=["accounts-payable-invoices"])
 
@@ -124,6 +125,9 @@ class InvoiceOut(BaseModel):
     # Budget account code(s) of the invoice's PO(s); None until it is on a PO.
     # Filled by the list endpoint only.
     gl_code: str | None = None
+    # On a prepaid order and needs AP's attention (services/ap_prepayment.py):
+    # {"kind", "urgent", "message"}. Filled by the list endpoint only.
+    prepayment_alert: dict | None = None
 
     @field_validator("amount", "tax_amount", "total_amount", "paid_amount", mode="before")
     @classmethod
@@ -193,6 +197,11 @@ async def list_invoices(_: CurrentUser, db: AsyncSession = Depends(get_db),
     docs = await nc_docs_for(db, rows)
     nc_flow = await crud.nc_flow_ids(db, [r.id for r in rows])
     gl = await crud.gl_codes(db, rows)
+    alerts: dict[uuid.UUID, dict] = {}
+    for f in await ap_prepayment.findings(db):      # worst first
+        for ap_id in f.ap_ids:
+            alerts.setdefault(ap_id, {"kind": f.kind, "message": f.message,
+                                      "urgent": f.kind in ap_prepayment.URGENT})
     items = []
     for r in rows:
         out = InvoiceOut.model_validate(r)
@@ -206,6 +215,7 @@ async def list_invoices(_: CurrentUser, db: AsyncSession = Depends(get_db),
         out.nc_docs = found
         out.nc_flow = r.id in nc_flow
         out.gl_code = gl.get(r.id)
+        out.prepayment_alert = alerts.get(r.id)
         items.append(out)
     return {"total": total, "items": items}
 

@@ -53,6 +53,7 @@ from app.models.vendor_credit import (
     VendorCredit,
     VendorCreditApplication,
 )
+from app.services import ap_prepayment
 
 CANCELLED = "cancelled"
 _PA_KINDS = ("pa", "pa_dir")
@@ -141,6 +142,9 @@ async def _undo_invoice_writeback(db: AsyncSession, pa: PaymentApplication,
                 # execute() set paid_amount to the total only when it closed the row
                 if ap.paid_amount == ap.total_amount:
                     ap.paid_amount = 0
+    # A settlement paid only what its prepayment had not: with the payment gone
+    # the invoice is owed net of that prepayment, not in full.
+    await ap_prepayment.recompute(db, [i for i in map(_uuid, ids) if i is not None])
 
 
 async def _give_back_credits(db: AsyncSession, record: PaymentRecord) -> None:

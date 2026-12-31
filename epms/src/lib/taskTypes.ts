@@ -85,6 +85,9 @@ export const TASK_TYPE_LABELS: Record<string, string> = {
   // services/ap_duplicate_invoice_tasks.py). ap_clerk, one standing task that
   // closes itself when nothing unreviewed is left.
   resolve_ap_duplicate_invoice: 'Resolve Duplicate NC Invoices',
+  // A prepaid order invoiced in full (finance-api services/ap_prepayment.py).
+  // ap_clerk, one task per order; closes itself once nothing is left to check.
+  resolve_ap_prepayment: 'Check Prepaid Order Invoices',
   // Sales (sales-api, document_type 'sales'): one task per problem, closed by
   // sales-api when the problem clears. The list is sales-api's
   // app/domain/notifications.py EVENT_TYPES, plus its rules' test notification.
@@ -310,6 +313,10 @@ export function taskHref(task: TaskHrefInput): string {
   // sync run.
   if (docType === 'ap_duplicate_invoice') {
     return financeHandoffHref('/finance/ap-duplicate-invoices')
+  }
+  // document_id is the PO, but the work is on the Accounts Payable list.
+  if (docType === 'ap_prepayment') {
+    return financeHandoffHref('/finance/ap')
   }
 
   // Sales tasks (sales-api). document_id is a key-derived UUID, not a record:

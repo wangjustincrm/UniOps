@@ -44,6 +44,8 @@ interface ApInvoice {
   nc_flow: boolean
   /** Budget account code(s) of the invoice's PO(s); null until it is on a PO. */
   gl_code: string | null
+  /** On a prepaid order and needs a look (finance-api services/ap_prepayment.py). */
+  prepayment_alert: { kind: string; urgent: boolean; message: string } | null
 }
 interface NcDoc {
   bill_no: string
@@ -367,7 +369,7 @@ export default function AccountsPayablePage() {
                     <SortTh label="Issue" sortKey="invoice_date" sort={sort} onSort={onSort} className="w-24" />
                     <SortTh label="Due" sortKey="due_date" sort={sort} onSort={onSort} className="w-24" />
                     <SortTh label="Total" sortKey="total_amount" sort={sort} onSort={onSort} align="right" className="w-32" />
-                    <SortTh label="Outstanding" sortKey="outstanding" sort={sort} onSort={onSort} align="right" className="w-32" />
+                    <SortTh label="Outstanding" sortKey="outstanding" sort={sort} onSort={onSort} align="right" className="w-36" />
                     <Th className="w-28" title="Budget account code — from the PO; for courier / Direct / agreement invoices, the one the NC push uses">GL Code</Th>
                     <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="w-28" />
                     <SortTh label="NC AP Doc" sortKey="nc_bill_no" sort={sort} onSort={onSort} className="w-48" />
@@ -402,7 +404,22 @@ export default function AccountsPayablePage() {
                         <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(inv.invoice_date)}</Td>
                         <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(inv.due_date)}</Td>
                         <Td align="right" className="font-mono">{fmtMoney(inv.total_amount, inv.currency)}</Td>
-                        <Td align="right" className="font-mono">{open ? fmtMoney(String(outstanding), inv.currency) : '—'}</Td>
+                        <Td align="right" className="font-mono">
+                          {open ? fmtMoney(String(outstanding), inv.currency) : '—'}
+                          {open && Number(inv.paid_amount) > 0 && (
+                            <span className="block whitespace-nowrap font-sans text-2xs text-fg-muted"
+                                  title="Already paid by the prepayment, deducted on the settlement PA">
+                              Prepaid {fmtMoney(inv.paid_amount, inv.currency)}
+                            </span>
+                          )}
+                          {inv.prepayment_alert && (
+                            <span className={cn('flex items-center justify-end gap-1 whitespace-nowrap font-sans text-2xs',
+                                    inv.prepayment_alert.urgent ? 'text-danger-fg' : 'text-warning-fg')}
+                                  title={inv.prepayment_alert.message}>
+                              <AlertTriangle className="h-3 w-3 shrink-0" /> Check prepayment
+                            </span>
+                          )}
+                        </Td>
                         <Td className="whitespace-nowrap font-mono text-xs text-fg-secondary">{inv.gl_code ?? ''}</Td>
                         <Td><StatusPill status={inv.status} /></Td>
                         <Td onClick={(e) => e.stopPropagation()}>
